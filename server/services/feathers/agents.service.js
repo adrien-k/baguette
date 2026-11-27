@@ -5,6 +5,7 @@ import { requireUser, scopeBySessionUser, only } from './hooks.js';
 import { getReviewAgentTurn, reviewTurnKey } from '../review-agent-turn.js';
 import { loadOwnedAgentConfig } from '../agent-config-resolver.js';
 import { stringifyModelParamsForStorage } from '../../../shared/agent-session-defaults.js';
+import { storedSessionIdColumns } from '../../agent-sdks/registry.js';
 import { dispatchReviewerAfterCreate } from '../reviewer-turn-prime.js';
 import {
   builderChatActiveKey,
@@ -735,6 +736,33 @@ async function resolveSdkOnConfigChange(context) {
   return context;
 }
 
+/**
+ * When an agent switches SDKs, clear any stored SDK session IDs and—if the agent
+ * already has prior user/assistant messages—flag the next turn to inject a hidden
+ * context-wiped hint.
+ */
+async function markSdkChangedHint(context) {
+  if (context.id == null || context.data?.agent_sdk === undefined) return context;
+  const nextSdk = context.data.agent_sdk;
+  if (!nextSdk) return context;
+  const db = context.app.get('db');
+  const existing = await getAgentById(db, context.id);
+  if (!existing?.agent_sdk || String(existing.agent_sdk) === String(nextSdk)) {
+    return context;
+  }
+  for (const col of storedSessionIdColumns()) {
+    context.data[col] = null;
+  }
+  const hasPriorMessages = await db('session_messages')
+    .where({ session_id: existing.session_id, agent_id: existing.id })
+    .whereIn('type', ['user', 'assistant'])
+    .first();
+  if (hasPriorMessages) {
+    context.data.sdk_context_wiped_hint = 1;
+  }
+  return context;
+}
+
 async function pickCreateFields(context) {
   if (!context.params?.provider) return context;
   const picked = {};
@@ -959,6 +987,7 @@ const agentsHooks = {
       restrictNamePatch,
       normalizeModelParams,
       resolveSdkOnConfigChange,
+      markSdkChangedHint,
       touchUpdatedAt,
     ],
     remove: [requireOwnSessionForWrite, beforeRemove],

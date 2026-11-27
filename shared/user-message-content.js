@@ -28,6 +28,69 @@ export function extractUserTextFromUserPayload(parsed) {
   return '';
 }
 
+/**
+ * Prepend a hidden system hint to both flattened `userText` and the in-memory
+ * `payload` passed to `driver.prompt`, without mutating `parsed` or persisting to DB.
+ */
+export function injectHiddenHintIntoUserTurn(parsed, hint) {
+  const baseText = extractUserTextFromUserPayload(parsed);
+  const trimmedHint = typeof hint === 'string' ? hint.trim() : '';
+  if (!trimmedHint) {
+    return { userText: baseText, payload: parsed };
+  }
+  const userText = baseText ? `${trimmedHint}\n\n${baseText}` : trimmedHint;
+  if (!parsed || typeof parsed !== 'object') {
+    return { userText, payload: parsed };
+  }
+  if (typeof parsed.content === 'string') {
+    return {
+      userText,
+      payload: {
+        ...parsed,
+        content: parsed.content ? `${trimmedHint}\n\n${parsed.content}` : trimmedHint,
+      },
+    };
+  }
+  if (Array.isArray(parsed.content)) {
+    return {
+      userText,
+      payload: {
+        ...parsed,
+        content: [{ type: 'text', text: trimmedHint }, ...parsed.content],
+      },
+    };
+  }
+  if (parsed.message && typeof parsed.message === 'object') {
+    if (typeof parsed.message.content === 'string') {
+      return {
+        userText,
+        payload: {
+          ...parsed,
+          message: {
+            ...parsed.message,
+            content: parsed.message.content
+              ? `${trimmedHint}\n\n${parsed.message.content}`
+              : trimmedHint,
+          },
+        },
+      };
+    }
+    if (Array.isArray(parsed.message.content)) {
+      return {
+        userText,
+        payload: {
+          ...parsed,
+          message: {
+            ...parsed.message,
+            content: [{ type: 'text', text: trimmedHint }, ...parsed.message.content],
+          },
+        },
+      };
+    }
+  }
+  return { userText, payload: parsed };
+}
+
 /** Plain text for copy buttons and simple display. */
 export function expandUserContentForAgent(content) {
   if (typeof content === 'string') return content;

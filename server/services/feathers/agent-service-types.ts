@@ -57,6 +57,7 @@ export type AgentRow = {
   cursor_agent_id?: string | null;
   pi_session_id?: string | null;
   antigravity_session_id?: string | null;
+  sdk_context_wiped_hint?: number | boolean | null;
   current_turn_id?: number;
   active_turn_id?: number | null;
   initial_prompt?: string | null;

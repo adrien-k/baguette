@@ -15,7 +15,10 @@ import { loadConfiguredSlackApps } from '../services/mcp/lib/slack.js';
 import { loadEnabledMcpServersForSession } from '../services/user-mcp-runtime.js';
 import { buildSystemPromptAppend } from '../services/session-prompt.js';
 import { emptyTurnUsage } from '../services/turn-usage.js';
-import { extractUserTextFromUserPayload } from '../../shared/user-message-content.js';
+import {
+  extractUserTextFromUserPayload,
+  injectHiddenHintIntoUserTurn,
+} from '../../shared/user-message-content.js';
 import { loadOwnedAgentConfigDecrypted } from '../services/agent-context.js';
 import { getReviewAgentTurn, reviewTurnKey } from '../services/review-agent-turn.js';
 import { agentWorktreeCwd } from '../services/subagent-worktree.js';
@@ -84,6 +87,24 @@ export const GENERIC_AGENT_SERVICE_METHODS = [
 
 function emptyDriverUsage(): DriverPromptUsage {
   return { ...emptyTurnUsage() };
+}
+
+function buildSdkContextWipedHint(
+  sessionId: number,
+  agentId: number,
+  channel: MessageChannel
+): string {
+  const base =
+    'Your agent SDK was changed since the previous turn, so your conversation context has been wiped out and this is a fresh SDK session.';
+  if (channel === 'review') {
+    return `<SYSTEM_MESSAGE>\n${base}\n</SYSTEM_MESSAGE>`;
+  }
+  return (
+    `<SYSTEM_MESSAGE>\n${base} ` +
+    `If you need prior context from this conversation, you can use the \`GetAgentMessages\` tool ` +
+    `(with \`session_id: ${sessionId}\`, \`agent_id: ${agentId}\`) to list previous user and assistant messages, ` +
+    `and \`GetSessionMessage\` to read a specific message body in full.\n</SYSTEM_MESSAGE>`
+  );
 }
 
 async function defaultRecordTurnUsage(
@@ -411,10 +432,18 @@ export class GenericAgentService {
           }
 
           streamStarted = true;
-          const userText = extractUserTextFromUserPayload(parsed);
+          const shouldClearSdkWipedHint = Boolean(agent.sdk_context_wiped_hint);
+          let userText = extractUserTextFromUserPayload(parsed);
+          let turnPayload = parsed;
+          if (shouldClearSdkWipedHint) {
+            const hint = buildSdkContextWipedHint(sessionId, agent.id, channel);
+            const hinted = injectHiddenHintIntoUserTurn(parsed, hint);
+            userText = hinted.userText;
+            turnPayload = hinted.payload;
+          }
           const promptResult = await driver.prompt(driverSessionId, userText, {
             signal: controller.signal,
-            payload: parsed,
+            payload: turnPayload,
           });
 
           if (promptResult.awaitingUser) {
@@ -454,6 +483,20 @@ export class GenericAgentService {
             applyOps(acpTurnResultOps('ok', null, cost));
           }
           await applyChain;
+          if (shouldClearSdkWipedHint) {
+            const latestAgent = await db('agents')
+              .where({ id: agent.id })
+              .first()
+              .catch(() => null);
+            if (latestAgent?.agent_sdk === sdk) {
+              await patchAgentInternal(
+                this.app,
+                agent.id,
+                { sdk_context_wiped_hint: 0 },
+                userId
+              ).catch(() => {});
+            }
+          }
           return {
             outcome: 'completed',
             turnUsage: promptResult.usage ?? emptyDriverUsage(),

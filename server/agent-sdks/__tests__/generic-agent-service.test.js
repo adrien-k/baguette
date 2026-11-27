@@ -10,7 +10,7 @@ registerSdkPlugin({
   toolCallBuilders: acpToolCallBuilders,
 });
 
-function makeFakeApp() {
+function makeFakeApp({ sdkContextWipedHint = 0, getAgentSdk = () => 'fake' } = {}) {
   const services = new Map();
   const messagesCreated = [];
   const messagesPatched = [];
@@ -64,8 +64,9 @@ function makeFakeApp() {
             agent_type: 'builder',
             is_primary: 1,
             status: 'idle',
-            agent_sdk: 'fake',
+            agent_sdk: getAgentSdk(),
             model: 'fake-model',
+            sdk_context_wiped_hint: sdkContextWipedHint,
           };
         }
         if (table === 'agent_configs') {
@@ -233,5 +234,144 @@ describe('GenericAgentService', () => {
     delete fakeDriver.completeText;
     const empty = await service.completeText({ userId: 10, prompt: 'Summarize' });
     expect(empty).toBe('');
+  });
+
+  it('injects a one-time hidden context-wiped hint when sdk_context_wiped_hint is set and clears the flag', async () => {
+    const { app, agentsPatched } = makeFakeApp({ sdkContextWipedHint: 1 });
+    const service = new GenericAgentService({
+      key: 'fake',
+      label: 'Fake',
+      servicePath: 'fake-agent',
+      storedSessionIdColumn: 'antigravity_session_id',
+      createDriver: () => fakeDriver,
+    });
+    service.setup(app);
+
+    await service.handleMessageCreated({
+      id: 51,
+      session_id: 1,
+      agent_id: 2,
+      turn_id: 8,
+      type: 'user',
+      agent_sdk: 'fake',
+      agent_config_id: 5,
+      model: 'fake-model',
+      message_json: JSON.stringify({
+        type: 'user',
+        subtype: 'human',
+        message: { role: 'user', content: 'Continue working' },
+      }),
+    });
+
+    await vi.waitFor(() => {
+      expect(fakeDriver.prompt).toHaveBeenCalledTimes(1);
+    });
+
+    const [, promptText, promptOpts] = fakeDriver.prompt.mock.calls[0];
+    expect(promptText).toContain('<SYSTEM_MESSAGE>');
+    expect(promptText).toContain('context has been wiped out');
+    expect(promptText).toContain('GetAgentMessages');
+    expect(promptText).toContain('session_id: 1');
+    expect(promptText).toContain('agent_id: 2');
+    expect(promptText).toContain('GetSessionMessage');
+    expect(promptText).toContain('Continue working');
+
+    const payloadContent = promptOpts.payload.content ?? promptOpts.payload.message?.content;
+    expect(payloadContent).toContain('<SYSTEM_MESSAGE>');
+    expect(payloadContent).toContain('Continue working');
+
+    expect(agentsPatched.some((p) => p.id === 2 && p.patch.sdk_context_wiped_hint === 0)).toBe(
+      true
+    );
+  });
+
+  it('keeps sdk_context_wiped_hint set if the turn fails before completing', async () => {
+    fakeDriver.prompt = vi.fn(async () => ({
+      stopReason: 'error',
+      errorMessage: 'Transient failure',
+      usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
+    }));
+    const { app, agentsPatched } = makeFakeApp({ sdkContextWipedHint: 1 });
+    const service = new GenericAgentService({
+      key: 'fake',
+      label: 'Fake',
+      servicePath: 'fake-agent',
+      storedSessionIdColumn: 'antigravity_session_id',
+      createDriver: () => fakeDriver,
+    });
+    service.setup(app);
+
+    await service.handleMessageCreated({
+      id: 52,
+      session_id: 1,
+      agent_id: 2,
+      turn_id: 9,
+      type: 'user',
+      agent_sdk: 'fake',
+      agent_config_id: 5,
+      model: 'fake-model',
+      message_json: JSON.stringify({
+        type: 'user',
+        subtype: 'human',
+        message: { role: 'user', content: 'Retry this' },
+      }),
+    });
+
+    await vi.waitFor(() => {
+      expect(fakeDriver.prompt).toHaveBeenCalledTimes(1);
+    });
+    await vi.waitFor(() => {
+      expect(service.getActiveSession(1)).toBeNull();
+    });
+
+    expect(agentsPatched.some((p) => p.patch.sdk_context_wiped_hint === 0)).toBe(false);
+  });
+
+  it('does not clear sdk_context_wiped_hint if the agent switched to a different SDK before the turn completed', async () => {
+    let currentAgentSdk = 'fake';
+    fakeDriver.prompt = vi.fn(async () => {
+      currentAgentSdk = 'other-sdk';
+      return {
+        stopReason: 'end_turn',
+        usage: { input_tokens: 5, output_tokens: 5, total_tokens: 10 },
+      };
+    });
+    const { app, agentsPatched } = makeFakeApp({
+      sdkContextWipedHint: 1,
+      getAgentSdk: () => currentAgentSdk,
+    });
+    const service = new GenericAgentService({
+      key: 'fake',
+      label: 'Fake',
+      servicePath: 'fake-agent',
+      storedSessionIdColumn: 'antigravity_session_id',
+      createDriver: () => fakeDriver,
+    });
+    service.setup(app);
+
+    await service.handleMessageCreated({
+      id: 53,
+      session_id: 1,
+      agent_id: 2,
+      turn_id: 10,
+      type: 'user',
+      agent_sdk: 'fake',
+      agent_config_id: 5,
+      model: 'fake-model',
+      message_json: JSON.stringify({
+        type: 'user',
+        subtype: 'human',
+        message: { role: 'user', content: 'In-flight turn' },
+      }),
+    });
+
+    await vi.waitFor(() => {
+      expect(fakeDriver.prompt).toHaveBeenCalledTimes(1);
+    });
+    await vi.waitFor(() => {
+      expect(service.getActiveSession(1)).toBeNull();
+    });
+
+    expect(agentsPatched.some((p) => p.patch.sdk_context_wiped_hint === 0)).toBe(false);
   });
 });
