@@ -27,6 +27,7 @@ RUN apt-get update && apt-get install -y \
     bubblewrap \
     cmake \
     curl \
+    dnsutils \
     git \
     git-lfs \
     gosu \
@@ -50,6 +51,7 @@ RUN apt-get update && apt-get install -y \
     ripgrep \
     rsync \
     socat \
+    whois \
     zlib1g-dev \
   && rm -rf /var/lib/apt/lists/*
 
