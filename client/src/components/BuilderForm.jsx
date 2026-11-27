@@ -200,9 +200,13 @@ export default function BuilderForm({
   const [branchName, setBranchName] = persistentState.useState('branchName', '', {
     persistWhen: hasPromptText,
   });
-  const [autoPush, setAutoPush] = persistentState.useState('autoPush', true, {
-    persistWhen: hasPromptText,
-  });
+  const [autoPush, setAutoPush] = persistentState.useState(
+    'autoPush',
+    editingLoop?.auto_push !== undefined ? !!editingLoop.auto_push : true,
+    {
+      persistWhen: hasPromptText,
+    }
+  );
   const [usageLimitAction, setUsageLimitAction] = persistentState.useState(
     'usageLimitAction',
     editingLoop?.usage_limit_action ?? DEFAULT_USAGE_LIMIT_ACTION,
@@ -658,7 +662,7 @@ export default function BuilderForm({
         is_shared: payload.isShared,
         enabled: loopEnabled,
         ...schedulePayload(schedule),
-        ...(payload.autoLoadSkills?.length ? { auto_load_skills: payload.autoLoadSkills } : {}),
+        auto_load_skills: selectedAutoLoadSkills,
       };
     }
     return {
@@ -676,7 +680,7 @@ export default function BuilderForm({
       model_params: payload.modelParams ?? null,
       plugins: payload.plugins ?? [],
       mcp_servers: payload.mcpServers ?? {},
-      ...(payload.autoLoadSkills?.length ? { auto_load_skills: payload.autoLoadSkills } : {}),
+      auto_load_skills: selectedAutoLoadSkills,
       is_shared: payload.isShared,
       enabled: loopEnabled,
       ...schedulePayload(schedule),
@@ -735,7 +739,7 @@ export default function BuilderForm({
       onModelChange={handleComposerModelChange}
       onAutoPushChange={setAutoPush}
       autoPushDisabled={localRepo}
-      showAutoPushParam={!isGlobal && !isLoop}
+      showAutoPushParam={!isGlobal}
       agentConfigOptions={agentConfigOptions}
       onAgentConfigChange={setAgentConfigId}
       configsLoading={configsLoading}
