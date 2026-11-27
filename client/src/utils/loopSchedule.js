@@ -18,9 +18,12 @@ export const INTERVAL_PRESETS = [
   { value: 240, label: 'Every 4 hours' },
   { value: 360, label: 'Every 6 hours' },
   { value: 720, label: 'Every 12 hours' },
-  { value: 1440, label: 'Every day' },
-  { value: 10080, label: 'Every week' },
 ];
+
+const LEGACY_INTERVAL_LABELS = {
+  1440: 'Every day',
+  10080: 'Every week',
+};
 
 function browserTimezone() {
   try {
@@ -32,10 +35,17 @@ function browserTimezone() {
 
 /** Recurrence a brand-new loop starts from, or the stored one when editing. */
 export function scheduleFromLoop(loop) {
+  const scheduleType = loop?.schedule_type ?? 'interval';
+  let timeOfDay;
+  if (scheduleType === 'interval') {
+    timeOfDay = loop ? (loop.time_of_day ? loop.time_of_day.slice(0, 5) : '') : '00:00';
+  } else {
+    timeOfDay = loop?.time_of_day ? loop.time_of_day.slice(0, 5) : '09:00';
+  }
   return {
-    schedule_type: loop?.schedule_type ?? 'interval',
+    schedule_type: scheduleType,
     interval_minutes: Number(loop?.interval_minutes) || 240,
-    time_of_day: loop?.time_of_day ?? '09:00',
+    time_of_day: timeOfDay,
     days_of_week:
       Array.isArray(loop?.days_of_week) && loop.days_of_week.length
         ? loop.days_of_week
@@ -56,10 +66,11 @@ export function schedulePayload(schedule) {
     };
   }
   const isInterval = schedule.schedule_type === 'interval';
+  const timeOfDay = schedule.time_of_day ? schedule.time_of_day.slice(0, 5) : null;
   return {
     schedule_type: schedule.schedule_type,
     interval_minutes: isInterval ? schedule.interval_minutes : null,
-    time_of_day: isInterval ? null : schedule.time_of_day,
+    time_of_day: timeOfDay,
     days_of_week:
       schedule.schedule_type === 'weekly' ? [...schedule.days_of_week].sort((a, b) => a - b) : null,
     timezone: schedule.timezone,
@@ -73,9 +84,10 @@ export function isScheduleComplete(schedule) {
   return schedule.schedule_type !== 'weekly' || schedule.days_of_week.length > 0;
 }
 
-function formatInterval(minutes) {
+export function formatInterval(minutes) {
   const preset = INTERVAL_PRESETS.find((p) => p.value === minutes);
   if (preset) return preset.label.toLowerCase();
+  if (LEGACY_INTERVAL_LABELS[minutes]) return LEGACY_INTERVAL_LABELS[minutes].toLowerCase();
   if (minutes % 60 === 0) {
     const hours = minutes / 60;
     return `every ${hours} hour${hours === 1 ? '' : 's'}`;
@@ -87,11 +99,15 @@ function formatInterval(minutes) {
 export function describeSchedule(loop) {
   if (!loop?.schedule_type) return '';
   if (loop.schedule_type === 'manual') return 'Manually';
+  const tz = loop.timezone && loop.timezone !== 'UTC' ? ` (${loop.timezone})` : ' (UTC)';
   if (loop.schedule_type === 'interval') {
     const text = formatInterval(Number(loop.interval_minutes));
-    return text.charAt(0).toUpperCase() + text.slice(1);
+    const base = text.charAt(0).toUpperCase() + text.slice(1);
+    if (loop.time_of_day) {
+      return `${base} starting at ${loop.time_of_day.slice(0, 5)}${tz}`;
+    }
+    return base;
   }
-  const tz = loop.timezone && loop.timezone !== 'UTC' ? ` (${loop.timezone})` : ' (UTC)';
   if (loop.schedule_type === 'daily') return `Daily at ${loop.time_of_day}${tz}`;
   const days = Array.isArray(loop.days_of_week) ? loop.days_of_week : [];
   const labels = WEEKDAYS.filter((d) => days.includes(d.value)).map((d) => d.label);

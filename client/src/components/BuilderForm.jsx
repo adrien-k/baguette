@@ -253,11 +253,25 @@ export default function BuilderForm({
   const mode = modeProp ?? modeState;
   const builderModeControlled = modeProp !== undefined;
   const [sessionStartMode, setSessionStartMode] = useState('new-branch');
-  const [loopName, setLoopName] = useState(editingLoop?.name ?? '');
-  const [singleSession, setSingleSession] = useState(!!editingLoop?.single_session);
-  const [newBranch, setNewBranch] = useState(editingLoop?.create_new_branch ?? true);
-  const [loopEnabled, setLoopEnabled] = useState(
-    editingLoop?.enabled === undefined ? true : !!editingLoop.enabled
+  const [loopName, setLoopName] = persistentState.useState('loopName', editingLoop?.name ?? '');
+  const [singleSession, setSingleSession] = persistentState.useState(
+    'singleSession',
+    !!editingLoop?.single_session,
+    { persistWhen: hasPromptText }
+  );
+  const [initialMessage, setInitialMessage] = persistentState.useState(
+    'initialMessage',
+    editingLoop?.initial_message ?? ''
+  );
+  const [newBranch, setNewBranch] = persistentState.useState(
+    'newBranch',
+    editingLoop?.create_new_branch ?? true,
+    { persistWhen: hasPromptText }
+  );
+  const [loopEnabled, setLoopEnabled] = persistentState.useState(
+    'loopEnabled',
+    editingLoop?.enabled === undefined ? true : !!editingLoop.enabled,
+    { persistWhen: hasPromptText }
   );
   const [isShared, setIsShared] = persistentState.useState('isShared', !!editingLoop?.is_shared, {
     persistWhen: hasPromptText,
@@ -265,7 +279,11 @@ export default function BuilderForm({
   const loopReadOnly = Boolean(
     editingLoop && userSettings && !isSessionOwner(editingLoop, userSettings)
   );
-  const [schedule, setSchedule] = useState(() => scheduleFromLoop(editingLoop));
+  const [schedule, setSchedule] = persistentState.useState(
+    'loopSchedule',
+    () => scheduleFromLoop(editingLoop),
+    { persistWhen: hasPromptText }
+  );
 
   useEffect(() => {
     if (!editingLoop) return;
@@ -569,6 +587,7 @@ export default function BuilderForm({
     setUsageLimitText(usageLimitInputText(userSettings?.default_usage_limit));
     setLoopName('');
     setSingleSession(false);
+    setInitialMessage('');
     setNewBranch(true);
     setLoopEnabled(true);
     setSessionStartMode('new-branch');
@@ -644,11 +663,13 @@ export default function BuilderForm({
   // of starting anything now. Attached files are per-run inputs and are not carried over.
   const buildLoopPayload = () => {
     const payload = buildPayload({ createNewBranch: true });
+    const initialMsg = singleSession ? initialMessage.trim() || null : null;
     if (payload.isGlobal) {
       return {
         is_global: true,
         name: loopName.trim() || null,
         prompt: payload.initialPrompt,
+        initial_message: initialMsg,
         single_session: singleSession,
         create_new_branch: false,
         auto_push: false,
@@ -670,6 +691,7 @@ export default function BuilderForm({
       base_branch: payload.branch,
       name: loopName.trim() || null,
       prompt: payload.initialPrompt,
+      initial_message: initialMsg,
       single_session: singleSession,
       create_new_branch: newBranch,
       auto_push: autoPushEnabledForRepo(payload.repoFullName, payload.autoPush, linkedRepo),
@@ -784,7 +806,7 @@ export default function BuilderForm({
   const showModeTabs = onCreateLoop && !builderModeControlled;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {showNewFormClear && !showModeTabs ? (
         <div className="flex justify-end -mt-1">
           <button
@@ -954,7 +976,29 @@ export default function BuilderForm({
         </div>
       )}
 
+      {isLoop && singleSession && (
+        <div>
+          <label className="block text-sm font-medium text-secondary mb-1">
+            Initial message{' '}
+            <span className="text-faint font-normal">
+              (optional — sent before the prompt only on new sessions)
+            </span>
+          </label>
+          <textarea
+            rows={3}
+            value={initialMessage}
+            onChange={(e) => setInitialMessage(e.target.value)}
+            disabled={loopReadOnly}
+            placeholder="Instructions sent before the prompt when starting a new session…"
+            className={`${INPUT_CLASS} resize-y`}
+          />
+        </div>
+      )}
+
       <div>
+        {isLoop && singleSession && (
+          <label className="block text-sm font-medium text-secondary mb-1">Recurring prompt</label>
+        )}
         {!isLoop && (
           <div className="flex flex-wrap items-baseline justify-end gap-2 mb-1">
             <Link
@@ -982,74 +1026,106 @@ export default function BuilderForm({
         )}
       </div>
 
-      <Toggle
-        checked={isShared}
-        onChange={setIsShared}
-        disabled={loopReadOnly}
-        label="Shared"
-        title="Everyone on this Baguette instance can open this."
-        className="gap-2"
-      />
-
       {isLoop && (
-        <>
-          <Toggle
-            checked={loopEnabled}
-            onChange={setLoopEnabled}
-            disabled={loopReadOnly}
-            label="Enabled"
-            title="When off, the loop is paused and will not run on a schedule or via Run now."
-            className="gap-2"
-          />
+        <LoopScheduleFields schedule={schedule} onChange={setSchedule} disabled={loopReadOnly} />
+      )}
 
-          <LoopScheduleFields schedule={schedule} onChange={setSchedule} disabled={loopReadOnly} />
-
-          <div className="flex items-center gap-4">
+      <div className="space-y-4 border-t border-line pt-4">
+        <div className="text-sm font-medium text-heading">Options</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="flex items-center gap-2">
             <Toggle
-              checked={singleSession}
-              onChange={setSingleSession}
+              checked={isShared}
+              onChange={setIsShared}
               disabled={loopReadOnly}
-              label="Single session"
+              label="Shared"
               className="gap-2"
             />
             <Tooltip
               content={
                 <span className="block max-w-xs whitespace-normal leading-relaxed">
-                  On: every run continues in the same session, on one worktree and branch — the
-                  conversation is compacted first, then the prompt is sent again, so the agent keeps
-                  a summary of what it already did.
+                  On: everyone on this Baguette instance can open this {isLoop ? 'loop' : 'session'}
+                  .
                   <br />
-                  Off: each run starts a fresh session on its own branch.
-                </span>
-              }
-            >
-              <HelpCircle className="w-3.5 h-3.5 text-faint hover:text-fg-muted transition-colors" />
-            </Tooltip>
-            <Toggle
-              checked={!isGlobal && newBranch}
-              onChange={setNewBranch}
-              disabled={isGlobal}
-              label="Create new branch"
-              title={isGlobal ? 'Global loops have no repository or branch' : undefined}
-              className="gap-2"
-            />
-            <Tooltip
-              content={
-                <span className="block max-w-xs whitespace-normal leading-relaxed">
-                  On: runs branch out of the selected branch, which creates a new PR.
-                  <br />
-                  Off: runs work directly on the selected branch.
+                  Off: only you can access it.
                 </span>
               }
             >
               <HelpCircle className="w-3.5 h-3.5 text-faint hover:text-fg-muted transition-colors" />
             </Tooltip>
           </div>
-        </>
-      )}
 
-      <div className="space-y-4">
-        <div className="text-sm font-medium text-heading">Options</div>
+          {isLoop && (
+            <>
+              <div className="flex items-center gap-2">
+                <Toggle
+                  checked={loopEnabled}
+                  onChange={setLoopEnabled}
+                  disabled={loopReadOnly}
+                  label="Enabled"
+                  className="gap-2"
+                />
+                <Tooltip
+                  content={
+                    <span className="block max-w-xs whitespace-normal leading-relaxed">
+                      On: the loop runs on its configured schedule and can be triggered with Run
+                      now.
+                      <br />
+                      Off: the loop is paused and will not run automatically or via Run now.
+                    </span>
+                  }
+                >
+                  <HelpCircle className="w-3.5 h-3.5 text-faint hover:text-fg-muted transition-colors" />
+                </Tooltip>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Toggle
+                  checked={singleSession}
+                  onChange={setSingleSession}
+                  disabled={loopReadOnly}
+                  label="Single session"
+                  className="gap-2"
+                />
+                <Tooltip
+                  content={
+                    <span className="block max-w-xs whitespace-normal leading-relaxed">
+                      On: every run continues in the same session, on one worktree and branch — the
+                      conversation is compacted first, then the prompt is sent again, so the agent
+                      keeps a summary of what it already did.
+                      <br />
+                      Off: each run starts a fresh session on its own branch.
+                    </span>
+                  }
+                >
+                  <HelpCircle className="w-3.5 h-3.5 text-faint hover:text-fg-muted transition-colors" />
+                </Tooltip>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Toggle
+                  checked={!isGlobal && newBranch}
+                  onChange={setNewBranch}
+                  disabled={isGlobal}
+                  label="Create new branch"
+                  title={isGlobal ? 'Global loops have no repository or branch' : undefined}
+                  className="gap-2"
+                />
+                <Tooltip
+                  content={
+                    <span className="block max-w-xs whitespace-normal leading-relaxed">
+                      On: runs branch out of the selected branch, which creates a new PR.
+                      <br />
+                      Off: runs work directly on the selected branch.
+                    </span>
+                  }
+                >
+                  <HelpCircle className="w-3.5 h-3.5 text-faint hover:text-fg-muted transition-colors" />
+                </Tooltip>
+              </div>
+            </>
+          )}
+        </div>
         <div>
           <label className="block text-sm font-medium text-secondary mb-1">
             When a usage limit is reached

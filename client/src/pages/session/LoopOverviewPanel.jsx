@@ -113,7 +113,9 @@ export default function LoopOverviewPanel({
         )}
 
         <div>
-          <p className={`mb-1 text-xs font-medium ${TEXT_FAINT}`}>Prompt</p>
+          <p className={`mb-1 text-xs font-medium ${TEXT_FAINT}`}>
+            {loop.single_session ? 'Recurring prompt' : 'Prompt'}
+          </p>
           <div
             className={`rounded-md border border-line bg-page p-3 text-sm min-w-0 ${TEXT_SECONDARY}`}
           >
@@ -130,6 +132,25 @@ export default function LoopOverviewPanel({
               <p className="text-faint">No prompt</p>
             )}
           </div>
+          {loop.single_session && loop.initial_message?.trim() ? (
+            <>
+              <p className={`mb-1 mt-3 text-xs font-medium ${TEXT_FAINT}`}>
+                Initial message (new sessions)
+              </p>
+              <div
+                className={`rounded-md border border-line bg-page p-3 text-sm min-w-0 ${TEXT_SECONDARY}`}
+              >
+                <CollapsibleMarkdown
+                  key={loop.id != null ? `loop-init-${loop.id}` : 'loop-init'}
+                  previewLines={12}
+                  simpleToggle
+                  hardBreaks
+                >
+                  {loop.initial_message.trim()}
+                </CollapsibleMarkdown>
+              </div>
+            </>
+          ) : null}
           <p className={`mb-1 mt-3 text-xs font-medium ${TEXT_FAINT}`}>Agent</p>
           <div className="min-w-0">
             <LoopOverviewModelRow loop={loop} />

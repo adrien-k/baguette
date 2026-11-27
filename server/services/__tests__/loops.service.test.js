@@ -784,6 +784,32 @@ describe('Loops service', () => {
       expect(row.last_session_id).toBe(77);
     });
 
+    it('prepends initial_message only when starting a new session on a single-session loop', async () => {
+      const loop = await makeDueSingleSessionLoop({
+        initial_message: 'Read CONTRIBUTING.md first.',
+      });
+
+      await app.service('loops').runDue();
+
+      expect(sessionsCreate).toHaveBeenCalledOnce();
+      expect(sessionsCreate.mock.calls[0][0].initial_prompt).toBe(
+        'Read CONTRIBUTING.md first.\n\nCheck the dependencies'
+      );
+
+      // Subsequent run in the tied session sends only the regular prompt.
+      const sessionId = await seedSession();
+      await db('loops')
+        .where({ id: loop.id })
+        .update({
+          session_id: sessionId,
+          next_run_at: new Date(Date.now() - 60_000).toISOString(),
+        });
+      await app.service('loops').runDue();
+
+      expect(sessionsCreate).toHaveBeenCalledOnce();
+      expect(sentContent(queuedCreate)).toBe('Check the dependencies');
+    });
+
     it('compacts then re-sends the prompt into the tied session on later runs', async () => {
       const sessionId = await seedSession();
       const loop = await makeDueSingleSessionLoop();

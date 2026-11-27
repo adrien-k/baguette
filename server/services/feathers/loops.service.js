@@ -36,6 +36,7 @@ const WRITABLE_FIELDS = [
   'name',
   'base_branch',
   'prompt',
+  'initial_message',
   'create_new_branch',
   'auto_push',
   'usage_limit_action',
@@ -275,9 +276,12 @@ function loopSchedule(loop) {
 
 /** The `sessions.create` payload for one run of `loop`. */
 function sessionDataFromLoop(loop) {
+  const initialMessage =
+    loop.single_session && loop.initial_message?.trim() ? loop.initial_message.trim() : null;
+  const initialPrompt = initialMessage ? `${initialMessage}\n\n${loop.prompt}` : loop.prompt;
   const data = {
     loop_id: loop.id,
-    initial_prompt: loop.prompt,
+    initial_prompt: initialPrompt,
     create_new_branch: !!loop.create_new_branch,
     auto_push: !!loop.auto_push,
     usage_limit_action: loop.usage_limit_action ?? 'stop',
@@ -466,6 +470,7 @@ function normalizeCreate(context) {
     throw new BadRequest('base_branch is required');
   }
   if (!data.prompt?.trim()) throw new BadRequest('prompt is required');
+  data.initial_message = data.initial_message?.trim() ? String(data.initial_message) : null;
   assertUsageLimitFields(data);
 
   applySchedule(data, normalizeSchedulePayload(data));
@@ -537,6 +542,9 @@ function normalizePatch(context) {
   if (context.params.provider && 'session_id' in data) delete data.session_id;
 
   if ('prompt' in data && !data.prompt?.trim()) throw new BadRequest('prompt is required');
+  if ('initial_message' in data) {
+    data.initial_message = data.initial_message?.trim() ? String(data.initial_message) : null;
+  }
   assertUsageLimitFields(data);
   for (const field of [
     'enabled',
@@ -610,6 +618,7 @@ function formatLoop(loop) {
     created_from_session: !!loop.created_from_session,
     session_id: loop.session_id ?? null,
     last_session_id: loop.last_session_id ?? null,
+    initial_message: loop.initial_message ?? null,
   };
 }
 

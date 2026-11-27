@@ -60,17 +60,57 @@ describe('normalizeSchedule', () => {
       time_of_day: '09:00',
       days_of_week: [1],
     });
-    expect(s).toMatchObject({ time_of_day: null, days_of_week: null });
+    expect(s).toMatchObject({ time_of_day: '09:00', days_of_week: null });
+  });
+
+  it('accepts optional HH:MM starting time for interval schedules and rejects invalid times', () => {
+    expect(
+      normalizeSchedule({ type: 'interval', interval_minutes: 60, time_of_day: '09:15' })
+    ).toMatchObject({ time_of_day: '09:15' });
+    expect(
+      normalizeSchedule({ type: 'interval', interval_minutes: 60, time_of_day: '' })
+    ).toMatchObject({ time_of_day: null });
+    expect(() =>
+      normalizeSchedule({ type: 'interval', interval_minutes: 60, time_of_day: '25:00' })
+    ).toThrow(/time_of_day/);
   });
 });
 
 describe('computeNextRun', () => {
-  it('adds the interval for interval schedules', () => {
+  it('adds the interval for interval schedules without a starting time', () => {
     const next = computeNextRun(
       { type: 'interval', interval_minutes: 90 },
       at('2026-03-01T10:00:00Z')
     );
     expect(next).toBe('2026-03-01T11:30:00.000Z');
+  });
+
+  it('aligns interval schedules to the configured HH:MM starting time in the loop timezone', () => {
+    // Starting at 09:15 UTC, every 60m -> at 08:10 next is 08:15, at 09:15 next is 10:15.
+    expect(
+      computeNextRun(
+        { type: 'interval', interval_minutes: 60, time_of_day: '09:15', timezone: 'UTC' },
+        at('2026-03-01T08:10:00Z')
+      )
+    ).toBe('2026-03-01T08:15:00.000Z');
+    expect(
+      computeNextRun(
+        { type: 'interval', interval_minutes: 60, time_of_day: '09:15', timezone: 'UTC' },
+        at('2026-03-01T09:15:00Z')
+      )
+    ).toBe('2026-03-01T10:15:00.000Z');
+    // Paris winter is UTC+1, so 09:15 Paris = 08:15 UTC.
+    expect(
+      computeNextRun(
+        {
+          type: 'interval',
+          interval_minutes: 120,
+          time_of_day: '09:15',
+          timezone: 'Europe/Paris',
+        },
+        at('2026-01-10T08:00:00Z')
+      )
+    ).toBe('2026-01-10T08:15:00.000Z');
   });
 
   it('picks today for a daily schedule that has not passed yet', () => {

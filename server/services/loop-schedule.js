@@ -98,10 +98,17 @@ export function normalizeSchedule(input) {
     if (minutes > MAX_INTERVAL_MINUTES) {
       throw new Error(`interval_minutes must be at most ${MAX_INTERVAL_MINUTES}`);
     }
+    let timeOfDay = null;
+    if (input?.time_of_day != null && input?.time_of_day !== '') {
+      if (typeof input.time_of_day !== 'string' || !TIME_OF_DAY_RE.test(input.time_of_day)) {
+        throw new Error('time_of_day must be a HH:MM time between 00:00 and 23:59');
+      }
+      timeOfDay = input.time_of_day;
+    }
     return {
       type,
       interval_minutes: minutes,
-      time_of_day: null,
+      time_of_day: timeOfDay,
       days_of_week: null,
       timezone,
     };
@@ -159,7 +166,18 @@ export function computeNextRun(schedule, fromMs = Date.now()) {
   const s = normalizeSchedule(schedule);
   if (s.type === 'manual') return null;
   if (s.type === 'interval') {
-    return new Date(fromMs + s.interval_minutes * 60_000).toISOString();
+    const stepMs = s.interval_minutes * 60_000;
+    if (!s.time_of_day) {
+      return new Date(fromMs + stepMs).toISOString();
+    }
+    const [hour, minute] = s.time_of_day.split(':').map(Number);
+    const today = partsInZone(fromMs, s.timezone);
+    const anchorToday = zonedToUtcMs(
+      { year: today.year, month: today.month, day: today.day, hour, minute },
+      s.timezone
+    );
+    const k = Math.floor((fromMs - anchorToday) / stepMs) + 1;
+    return new Date(anchorToday + k * stepMs).toISOString();
   }
 
   const [hour, minute] = s.time_of_day.split(':').map(Number);

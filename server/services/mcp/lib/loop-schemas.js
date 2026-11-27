@@ -6,7 +6,13 @@ const loopScheduleSchema = {
     .enum(['interval', 'daily', 'weekly', 'manual'])
     .describe('Recurrence type (manual = run only when triggered)'),
   interval_minutes: z.number().int().optional().describe('For schedule_type interval'),
-  time_of_day: z.string().optional().describe('HH:MM for daily/weekly schedules'),
+  time_of_day: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      'HH:MM for daily/weekly schedules, or optional HH:MM starting time for interval schedules'
+    ),
   days_of_week: z
     .array(z.number().int().min(0).max(6))
     .optional()
@@ -19,6 +25,13 @@ function loopBodySchema(modelFields) {
     name: z.string().optional(),
     base_branch: z.string().optional(),
     prompt: z.string().optional(),
+    initial_message: z
+      .string()
+      .nullable()
+      .optional()
+      .describe(
+        'Optional initial message prepended to prompt when starting a new session in a single-session loop'
+      ),
     create_new_branch: z.boolean().optional(),
     auto_push: z.boolean().optional(),
     single_session: z.boolean().optional(),
