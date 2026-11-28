@@ -121,6 +121,90 @@ describe('SessionAgentTree', () => {
     expect(screen.queryByText('Scout')).toBeNull();
   });
 
+  it('shows the 10 most recently active subagents and reveals the rest with Load more', () => {
+    const subagents = Array.from({ length: 12 }, (_, i) => ({
+      id: 10 + i,
+      ref: 10 + i,
+      name: `Sub ${i + 1}`,
+      agent_type: 'subagent',
+      is_primary: 0,
+      parent_agent_id: 1,
+      status: 'stopped',
+      updated_at: `2026-01-01T${String(i).padStart(2, '0')}:00:00Z`,
+    }));
+    render(
+      <SessionAgentTree
+        agents={[sampleAgents[0], ...subagents]}
+        currentAgentId={1}
+        canManage
+        onSelectAgent={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId('builder-subagents-toggle'));
+    const listed = () =>
+      screen
+        .getAllByTestId('agent-tree-row')
+        .map((row) => row.getAttribute('data-agent-name'))
+        .filter((name) => name.startsWith('Sub '));
+    expect(listed()).toEqual([
+      'Sub 12',
+      'Sub 11',
+      'Sub 10',
+      'Sub 9',
+      'Sub 8',
+      'Sub 7',
+      'Sub 6',
+      'Sub 5',
+      'Sub 4',
+      'Sub 3',
+    ]);
+    expect(screen.getByText('Builder')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more subagents' }));
+    expect(listed()).toEqual([
+      'Sub 12',
+      'Sub 11',
+      'Sub 10',
+      'Sub 9',
+      'Sub 8',
+      'Sub 7',
+      'Sub 6',
+      'Sub 5',
+      'Sub 4',
+      'Sub 3',
+      'Sub 2',
+      'Sub 1',
+    ]);
+    expect(screen.queryByRole('button', { name: 'Load more subagents' })).toBeNull();
+  });
+
+  it('keeps the open subagent visible when it is older than the first page', () => {
+    const subagents = Array.from({ length: 12 }, (_, i) => ({
+      id: 10 + i,
+      ref: 10 + i,
+      name: `Sub ${i + 1}`,
+      agent_type: 'subagent',
+      is_primary: 0,
+      parent_agent_id: 1,
+      status: 'stopped',
+      updated_at: `2026-01-01T${String(i).padStart(2, '0')}:00:00Z`,
+    }));
+    render(
+      <SessionAgentTree
+        agents={[sampleAgents[0], ...subagents]}
+        currentAgentId={10}
+        canManage
+        onSelectAgent={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Sub 1')).toBeTruthy();
+    expect(screen.getByText('Sub 12')).toBeTruthy();
+    expect(screen.queryByText('Sub 2')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Load more subagents' })).toBeTruthy();
+  });
+
   it('auto-expands the parent builder when a nested subagent is currently selected', () => {
     render(
       <SessionAgentTree

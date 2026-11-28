@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Bot, Loader2 } from 'lucide-react';
 import SessionModelSelect from './SessionModelSelect.jsx';
 import ComposerTextarea from './ComposerTextarea.jsx';
@@ -16,6 +16,7 @@ import {
   isSubagentBuilder,
   otherAgentsRunningLabel,
 } from '../utils/sessionAgents.js';
+import { agentsWithSubagentWindow, SUBAGENT_PAGE_SIZE } from '../utils/sessionAgentList.js';
 import ComposerRecipesDropdown from './ComposerRecipesDropdown.tsx';
 
 const COMPOSER_SUBMIT_SUBTITLE_CLASS =
@@ -190,6 +191,16 @@ export default function AgentMessageComposer({
   const submitPadding = submitSubtitle ? 'px-2 sm:px-2.5 md:px-3' : COMPOSER_SUBMIT_BUTTON_PADDING;
 
   const sessionAgents = useMemo(() => (Array.isArray(agents) ? agents : []), [agents]);
+  const [subagentLimit, setSubagentLimit] = useState(SUBAGENT_PAGE_SIZE);
+  const agentSessionKey = sessionAgents[0]?.session_id ?? null;
+  useEffect(() => {
+    setSubagentLimit(SUBAGENT_PAGE_SIZE);
+  }, [agentSessionKey]);
+  const { agents: switcherAgents, hasMoreSubagents } = useMemo(
+    () =>
+      agentsWithSubagentWindow(sessionAgents, subagentLimit, { pinnedAgentId: selectedAgentId }),
+    [sessionAgents, subagentLimit, selectedAgentId]
+  );
   const agentFromList =
     sessionAgents.length && selectedAgentId != null
       ? sessionAgents.find((a) => a.id === selectedAgentId)
@@ -228,7 +239,7 @@ export default function AgentMessageComposer({
   );
 
   const agentSwitcherSections = useMemo(() => {
-    return agentSwitcherDropdownSections(sessionAgents, (a) => {
+    return agentSwitcherDropdownSections(switcherAgents, (a) => {
       const costLabel = agentOptionCostLabel?.(a);
       const base = agentMenuOptionLabel(a);
       return {
@@ -237,11 +248,11 @@ export default function AgentMessageComposer({
         icon: <AgentTypeIcon agentType={a.agent_type} subagent={isSubagentBuilder(a)} />,
       };
     });
-  }, [sessionAgents, agentOptionCostLabel]);
+  }, [switcherAgents, agentOptionCostLabel]);
 
   const agentSwitcherOptions = useMemo(() => {
     if (agentSwitcherSections) return undefined;
-    return sessionAgents.map((a) => {
+    return switcherAgents.map((a) => {
       const costLabel = agentOptionCostLabel?.(a);
       const base = agentMenuOptionLabel(a);
       return {
@@ -250,7 +261,23 @@ export default function AgentMessageComposer({
         icon: <AgentTypeIcon agentType={a.agent_type} subagent={isSubagentBuilder(a)} />,
       };
     });
-  }, [sessionAgents, agentOptionCostLabel, agentSwitcherSections]);
+  }, [switcherAgents, agentOptionCostLabel, agentSwitcherSections]);
+
+  const loadMoreSubagentsFooter = hasMoreSubagents ? (
+    <button
+      type="button"
+      data-testid="agent-switcher-load-more"
+      aria-label="Load more subagents"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setSubagentLimit((current) => current + SUBAGENT_PAGE_SIZE);
+      }}
+      className="w-full px-3 py-2 text-left text-xs text-faint transition-colors hover:bg-control/50 hover:text-fg"
+    >
+      Load more
+    </button>
+  ) : null;
 
   const agentHeader = showAgentHeader ? (
     <div
@@ -271,6 +298,7 @@ export default function AgentMessageComposer({
               }}
               options={agentSwitcherOptions}
               sections={agentSwitcherSections ?? undefined}
+              footer={loadMoreSubagentsFooter}
               selectedDisplay={{
                 icon: (
                   <AgentTypeIcon

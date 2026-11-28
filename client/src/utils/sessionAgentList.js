@@ -8,6 +8,9 @@ import {
   sortSessionAgentsByRefAsc,
 } from './sessionAgents.js';
 
+/** How many subagents to show before the next "Load more" page. */
+export const SUBAGENT_PAGE_SIZE = 10;
+
 /**
  * @typedef {{ agent: object; children: SessionAgentTreeNode[] }} SessionAgentTreeNode
  */
@@ -95,6 +98,68 @@ export function buildSessionAgentTree(agents) {
     builders: builders.map((a) => nodeById.get(a.id)),
     reviewers: reviewers.map((a) => nodeById.get(a.id)),
     orphans: orphanNodes,
+  };
+}
+
+/**
+ * Direct children to render under one parent: the `limit` most recently active
+ * ones (callers pass children already ordered that way), plus the child that
+ * contains `currentAgentId` when that branch sits outside the page.
+ *
+ * @param {SessionAgentTreeNode[]} children
+ * @param {{ limit: number, currentAgentId?: number | string | null }} options
+ * @returns {{ visible: SessionAgentTreeNode[], hasMore: boolean }}
+ */
+export function selectVisibleSubagentChildren(children, { limit, currentAgentId }) {
+  const list = Array.isArray(children) ? children : [];
+  const capped = Number.isFinite(limit) ? Math.max(0, limit) : 0;
+  const page = list.slice(0, capped);
+  const pageIds = new Set(page.map((child) => child.agent.id));
+  let extra = null;
+  if (currentAgentId != null && currentAgentId !== '') {
+    extra =
+      list.find((child) => {
+        if (pageIds.has(child.agent.id)) return false;
+        if (Number(child.agent.id) === Number(currentAgentId)) return true;
+        return nodeHasDescendantAgent(child, currentAgentId);
+      }) ?? null;
+  }
+  const visible = extra ? [...page, extra] : page;
+  return { visible, hasMore: visible.length < list.length };
+}
+
+/**
+ * Switcher / list payload: every builder and reviewer, plus the `limit` most
+ * recently active subagents. `pinnedAgentId` stays visible when the open
+ * subagent is older than that window.
+ *
+ * @param {Array<object> | null | undefined} agents
+ * @param {number} limit
+ * @param {{ pinnedAgentId?: number | string | null }} [options]
+ * @returns {{ agents: object[], hasMoreSubagents: boolean }}
+ */
+export function agentsWithSubagentWindow(agents, limit, { pinnedAgentId = null } = {}) {
+  const list = Array.isArray(agents) ? agents : [];
+  const rest = [];
+  const subagents = [];
+  for (const agent of list) {
+    if (isSubagentBuilder(agent)) subagents.push(agent);
+    else rest.push(agent);
+  }
+  const ranked = sortSessionAgentsByLastActivityDesc(sortSessionAgentsByRefAsc(subagents));
+  const capped = Number.isFinite(limit) ? Math.max(0, limit) : 0;
+  const visible = ranked.slice(0, capped);
+  const visibleIds = new Set(visible.map((agent) => agent.id));
+  if (pinnedAgentId != null && pinnedAgentId !== '') {
+    const pinned = ranked.find((agent) => Number(agent.id) === Number(pinnedAgentId));
+    if (pinned && !visibleIds.has(pinned.id)) {
+      visible.push(pinned);
+      visibleIds.add(pinned.id);
+    }
+  }
+  return {
+    agents: [...rest, ...visible],
+    hasMoreSubagents: ranked.some((agent) => !visibleIds.has(agent.id)),
   };
 }
 

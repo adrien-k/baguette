@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { agentsService } from '../feathers.js';
+import { findAllPages } from '../utils/feathersFindAll.js';
 import { toastFeathersError } from '../utils/toastError.jsx';
 import {
   boundScopeLoading,
@@ -10,10 +11,6 @@ import {
 } from '../utils/boundScope.js';
 import { mergeAgentServicePatch } from '../utils/sessionAgents.js';
 import { useScopeRequest } from './useScopeRequest.js';
-
-function normalizeList(res) {
-  return Array.isArray(res) ? res : (res?.data ?? []);
-}
 
 export function useSessionAgents(sessionId) {
   const requestedKey = sessionId == null ? '' : scopeKeyOf(sessionId);
@@ -33,11 +30,13 @@ export function useSessionAgents(sessionId) {
     const key = requestedKey;
     const isCurrent = begin(key);
     setLoading(true);
-    agentsService
-      .find({ query: { session_id: sessionId, $sort: { ref: 1 }, $limit: 100 } })
-      .then((res) => {
+    // Page through every agent. A single `$limit: 100` sorted by ref drops
+    // everyone past the first hundred, so the primary builder (or a later
+    // subagent) can no longer be opened.
+    findAllPages(agentsService, { session_id: sessionId, $sort: { ref: 1 } })
+      .then((rows) => {
         if (!isCurrent()) return;
-        setAgents(normalizeList(res));
+        setAgents(rows);
         setLoadedKey(key);
       })
       .catch((err) => {

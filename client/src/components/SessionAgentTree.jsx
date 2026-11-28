@@ -20,6 +20,8 @@ import SetPrimaryConfirmModal from './SetPrimaryConfirmModal.jsx';
 import {
   buildSessionAgentTree,
   nodeHasDescendantAgent,
+  selectVisibleSubagentChildren,
+  SUBAGENT_PAGE_SIZE,
   summarizeNodeDescendants,
 } from '../utils/sessionAgentList.js';
 import {
@@ -212,6 +214,23 @@ function AgentTreeEdit({
         <Pencil className="w-3 h-3" aria-hidden />
       </button>
     </span>
+  );
+}
+
+function LoadMoreSubagentsButton({ onClick }) {
+  return (
+    <button
+      type="button"
+      data-testid="agent-tree-load-more-subagents"
+      aria-label="Load more subagents"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      className="w-full rounded-md px-1 py-1 text-left text-[11px] font-medium text-faint transition-colors hover:bg-control/50 hover:text-fg"
+    >
+      Load more
+    </button>
   );
 }
 
@@ -463,11 +482,17 @@ function AgentTreeNode({ node, ...rest }) {
     sessionHighlighted,
     expandedByParentId,
     onToggleParentExpanded,
+    subagentChildLimit,
+    onLoadMoreSubagents,
   } = rest;
 
   const isCurrent = currentAgentId != null && Number(currentAgentId) === agent.id;
   const renaming = renamingAgentId === agent.id;
   const hasChildren = children.length > 0;
+  const { visible: visibleChildren, hasMore: hasMoreChildren } = selectVisibleSubagentChildren(
+    children,
+    { limit: subagentChildLimit(agent.id), currentAgentId }
+  );
   const hasSelectedDescendant = hasChildren && nodeHasDescendantAgent(node, currentAgentId);
   const isExpanded = expandedByParentId[agent.id] ?? hasSelectedDescendant;
 
@@ -556,9 +581,14 @@ function AgentTreeNode({ node, ...rest }) {
           data-testid="builder-subagents-list"
           className="ml-2.5 mt-0.5 space-y-0.5 border-l border-line/70 pl-2"
         >
-          {children.map((childNode) => (
+          {visibleChildren.map((childNode) => (
             <AgentTreeNode key={childNode.agent.id} node={childNode} {...rest} />
           ))}
+          {hasMoreChildren ? (
+            <li>
+              <LoadMoreSubagentsButton onClick={() => onLoadMoreSubagents(agent.id)} />
+            </li>
+          ) : null}
         </ul>
       ) : null}
     </li>
@@ -569,7 +599,8 @@ function AgentTreeNode({ node, ...rest }) {
  * Agent tree shown for the selected session (desktop) or expanded session (mobile):
  * - Optional "+ Add builder" button at the very top of the list.
  * - Builders ordered by most recent last activity first, with subagents nested
- *   under their parent builder behind a toggle pill.
+ *   under their parent builder behind a toggle pill. Each parent shows its 10
+ *   most recently active subagents; the rest sit behind Load more.
  * - Session reviewer listed after builders.
  */
 export default function SessionAgentTree({
@@ -590,6 +621,11 @@ export default function SessionAgentTree({
   const [pendingPrimaryAgent, setPendingPrimaryAgent] = useState(null);
   const [setPrimarySaving, setSetPrimarySaving] = useState(false);
   const [expandedByParentId, setExpandedByParentId] = useState({});
+  const [childLimitByParentId, setChildLimitByParentId] = useState({});
+  const sessionKey = agents?.[0]?.session_id ?? null;
+  useEffect(() => {
+    setChildLimitByParentId({});
+  }, [sessionKey]);
 
   const prevCurrentAgentIdRef = useRef(currentAgentId);
   useEffect(() => {
@@ -627,6 +663,20 @@ export default function SessionAgentTree({
   const toggleParentExpanded = (parentId, nextExpanded) => {
     setExpandedByParentId((prev) => ({ ...prev, [parentId]: nextExpanded }));
   };
+
+  const subagentChildLimit = (parentKey) => childLimitByParentId[parentKey] ?? SUBAGENT_PAGE_SIZE;
+
+  const loadMoreSubagents = (parentKey) => {
+    setChildLimitByParentId((prev) => ({
+      ...prev,
+      [parentKey]: (prev[parentKey] ?? SUBAGENT_PAGE_SIZE) + SUBAGENT_PAGE_SIZE,
+    }));
+  };
+
+  const { visible: visibleOrphans, hasMore: hasMoreOrphans } = selectVisibleSubagentChildren(
+    orphans,
+    { limit: subagentChildLimit('orphans'), currentAgentId }
+  );
 
   const startRename = (agent) => {
     if (!isRenamableBuilder(agent)) return;
@@ -694,6 +744,8 @@ export default function SessionAgentTree({
     sessionHighlighted,
     expandedByParentId,
     onToggleParentExpanded: toggleParentExpanded,
+    subagentChildLimit,
+    onLoadMoreSubagents: loadMoreSubagents,
   };
 
   const canShowAddBuilder = showAddBuilder && canManage && Boolean(onAddBuilder);
@@ -746,11 +798,16 @@ export default function SessionAgentTree({
             ))}
           </ul>
         )}
-        {orphans.length > 0 && (
+        {visibleOrphans.length > 0 && (
           <ul className="mt-0.5 space-y-0.5">
-            {orphans.map((node) => (
+            {visibleOrphans.map((node) => (
               <AgentTreeNode key={node.agent.id} node={node} {...nodeProps} />
             ))}
+            {hasMoreOrphans ? (
+              <li>
+                <LoadMoreSubagentsButton onClick={() => loadMoreSubagents('orphans')} />
+              </li>
+            ) : null}
           </ul>
         )}
       </div>
