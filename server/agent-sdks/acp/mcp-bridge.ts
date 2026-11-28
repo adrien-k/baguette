@@ -4,6 +4,11 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { ZodRawShapeCompat } from '@modelcontextprotocol/sdk/server/zod-compat.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { MCP_AWAIT_TIMEOUT_MS } from '../../../shared/mcp-await-timeout.js';
+import {
+  withAcpMcpProgressKeepalive,
+  type McpBridgeToolHandlerExtra,
+} from './mcp-bridge-progress.ts';
 
 export type AcpMcpToolDescriptor = {
   name: string;
@@ -25,6 +30,8 @@ export type AcpMcpBridge = {
     name: string;
     url: string;
     headers: Array<{ name: string; value: string }>;
+    /** Honored by Antigravity `agy` when supported (default MCP tool call limit is 180s). */
+    timeoutSeconds: number;
   };
   consumeToolResult: (toolName: string) => CapturedMcpToolResult | null;
   close: () => Promise<void>;
@@ -128,13 +135,16 @@ export async function startAcpMcpBridge(
           description: tool.description ?? '',
           inputSchema: schema,
         },
-        async (args) => {
+        async (args, extra) => {
           const parsedArgs =
             args && typeof args === 'object' && !Array.isArray(args)
               ? (args as Record<string, unknown>)
               : {};
           try {
-            const raw = await tool.handler(parsedArgs);
+            const raw = await withAcpMcpProgressKeepalive(
+              extra as McpBridgeToolHandlerExtra | undefined,
+              () => tool.handler(parsedArgs)
+            );
             const normalized = normalizeToCallToolResult(raw);
             recordResult(tool.name, normalized.content, Boolean(normalized.isError));
             return normalized;
@@ -197,6 +207,7 @@ export async function startAcpMcpBridge(
       name: serverName,
       url,
       headers: [{ name: 'Authorization', value: `Bearer ${token}` }],
+      timeoutSeconds: Math.ceil(MCP_AWAIT_TIMEOUT_MS / 1000),
     },
     consumeToolResult(toolName: string): CapturedMcpToolResult | null {
       const queue = recentResultsByTool.get(toolName);

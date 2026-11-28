@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { MCP_AWAIT_TIMEOUT_MS } from '../../../../shared/mcp-await-timeout.js';
 import { startAcpMcpBridge } from '../../acp/mcp-bridge.ts';
 
 describe('startAcpMcpBridge', () => {
@@ -65,6 +66,7 @@ describe('startAcpMcpBridge', () => {
       name: 'baguette',
       url: bridge.url,
       headers: [{ name: 'Authorization', value: `Bearer ${bridge.token}` }],
+      timeoutSeconds: Math.ceil(MCP_AWAIT_TIMEOUT_MS / 1000),
     });
 
     client = new Client({ name: 'test-client', version: '1.0.0' });
