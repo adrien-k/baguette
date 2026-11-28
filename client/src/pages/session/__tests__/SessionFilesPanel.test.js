@@ -73,6 +73,8 @@ describe('SessionFilesPanel', () => {
     expect(html).toContain('Showing 2 of 3 files');
     expect(html).toContain('Clear filters');
     expect(html).toContain('opacity-50');
+    expect(html).toContain('Filtered out');
+    expect(html).toContain('aria-disabled="true"');
   });
 
   it('applies the exclude regex on top of the include regex', () => {

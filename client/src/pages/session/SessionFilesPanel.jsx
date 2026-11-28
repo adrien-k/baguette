@@ -5,9 +5,10 @@ import { buildFilesPanelList, countFilesMatchingFilters } from '../../utils/file
 
 const SELECTED_FILE_BG = 'bg-brand/10';
 
-function fileRowClass(selected) {
+function fileRowClass(selected, filterExcluded = false) {
+  const hover = filterExcluded ? '' : 'hover:bg-control';
   return `w-full flex items-start justify-between gap-2 px-3 py-2 text-left transition-colors border-b border-line/50 ${
-    selected ? SELECTED_FILE_BG : 'hover:bg-control'
+    selected ? SELECTED_FILE_BG : hover
   }`;
 }
 
@@ -46,6 +47,30 @@ function filterExcludedTextClass(selected) {
   return 'text-faint';
 }
 
+function FileRowContent({ file, selected, filterExcluded }) {
+  const displayPath = diffFileDisplayPath(file);
+  const { basename, dirname } = splitRepoPath(displayPath);
+  const nameClass = filterExcluded ? filterExcludedTextClass(selected) : 'text-secondary';
+  const dirnameClass = filterExcluded && !selected ? 'text-faint/70' : 'text-faint';
+  const statsClass = filterExcluded && !selected ? 'opacity-50' : '';
+  return (
+    <>
+      <div className="min-w-0 flex-1">
+        <span className={`font-mono text-xs truncate block ${nameClass}`}>{basename}</span>
+        {dirname ? (
+          <span className={`font-mono text-[10px] truncate block mt-0.5 ${dirnameClass}`}>
+            {dirname}
+          </span>
+        ) : null}
+      </div>
+      <div className={`flex shrink-0 items-center gap-1 pt-0.5 ${statsClass}`}>
+        <span className="text-xs text-success">+{file.addedCount}</span>
+        <span className="text-xs text-danger">-{file.removedCount}</span>
+      </div>
+    </>
+  );
+}
+
 /** Scrollable file list, or empty when there are no changed files. */
 function FilesList({ waitingForFiles, files, selectedFilePath, onSelectFile }) {
   if (waitingForFiles) {
@@ -60,38 +85,65 @@ function FilesList({ waitingForFiles, files, selectedFilePath, onSelectFile }) {
   }
   return (
     <div className="flex-1 overflow-auto min-h-0">
-      {files.map((file) => {
+      {files.map((file, index) => {
         const displayPath = diffFileDisplayPath(file);
-        const { basename, dirname } = splitRepoPath(displayPath);
         const selected = Boolean(selectedFilePath && selectedFilePath === displayPath);
         const filterExcluded = Boolean(file.filterExcluded);
-        const nameClass = filterExcluded ? filterExcludedTextClass(selected) : 'text-secondary';
-        const dirnameClass = filterExcluded && !selected ? 'text-faint/70' : 'text-faint';
-        const statsClass = filterExcluded && !selected ? 'opacity-50' : '';
+        const showFilteredSeparator =
+          filterExcluded && (index === 0 || !files[index - 1].filterExcluded);
+        const rowClass = `${fileRowClass(selected, filterExcluded)}${filterExcluded ? ' cursor-default' : ''}`;
         return (
-          <button
+          <FileListRow
             key={displayPath}
-            type="button"
-            onClick={() => onSelectFile?.(file)}
-            className={fileRowClass(selected)}
-            aria-current={selected ? 'true' : undefined}
-          >
-            <div className="min-w-0 flex-1">
-              <span className={`font-mono text-xs truncate block ${nameClass}`}>{basename}</span>
-              {dirname ? (
-                <span className={`font-mono text-[10px] truncate block mt-0.5 ${dirnameClass}`}>
-                  {dirname}
-                </span>
-              ) : null}
-            </div>
-            <div className={`flex shrink-0 items-center gap-1 pt-0.5 ${statsClass}`}>
-              <span className="text-xs text-success">+{file.addedCount}</span>
-              <span className="text-xs text-danger">-{file.removedCount}</span>
-            </div>
-          </button>
+            showFilteredSeparator={showFilteredSeparator}
+            filterExcluded={filterExcluded}
+            rowClass={rowClass}
+            selected={selected}
+            file={file}
+            onSelectFile={onSelectFile}
+          />
         );
       })}
     </div>
+  );
+}
+
+function FileListRow({
+  showFilteredSeparator,
+  filterExcluded,
+  rowClass,
+  selected,
+  file,
+  onSelectFile,
+}) {
+  return (
+    <>
+      {showFilteredSeparator && (
+        <div
+          className="shrink-0 border-t-2 border-strong bg-inset/40 px-3 py-1.5"
+          role="separator"
+          aria-label="Filtered out"
+        >
+          <span className="text-[10px] font-medium uppercase tracking-wide text-faint">
+            Filtered out
+          </span>
+        </div>
+      )}
+      {filterExcluded ? (
+        <div className={rowClass} aria-disabled="true">
+          <FileRowContent file={file} selected={selected} filterExcluded />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onSelectFile?.(file)}
+          className={rowClass}
+          aria-current={selected ? 'true' : undefined}
+        >
+          <FileRowContent file={file} selected={selected} filterExcluded={false} />
+        </button>
+      )}
+    </>
   );
 }
 
@@ -189,12 +241,13 @@ export default function SessionFilesPanel({
             error={compiled.excludeError}
             placeholder="e.g. package-lock|\.snap$"
           />
-          {filtersActive && (
-            <p className="text-[10px] text-faint">
-              Showing {matchingCount} of {totalCount} files
-            </p>
-          )}
         </div>
+      )}
+
+      {filtersActive && (
+        <p className="shrink-0 border-b border-line/50 px-3 py-1.5 text-[10px] text-faint">
+          Showing {matchingCount} of {totalCount} files
+        </p>
       )}
 
       <FilesList
