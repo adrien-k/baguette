@@ -85,17 +85,13 @@ describe('deliverGitPushOutcomeToAgent', () => {
     expect(parsed.content).toMatch(/completed successfully/i);
   });
 
-  it('queues into queued-messages without mutating endTurnAwaitingUser when an active turn is still running', async () => {
-    const createMessage = vi.fn();
-    const createQueued = vi.fn().mockResolvedValue({ id: 701 });
-    const activeSessionState = { endTurnAwaitingUser: true };
-    const getActiveSession = vi.fn(() => activeSessionState);
+  it('reports queued when messages.create queues the reply for a still-open turn', async () => {
+    const create = vi.fn().mockResolvedValue({ queued: true });
     const agent = {
       id: 9,
       session_id: 7,
       agent_sdk: 'mock',
       agent_type: 'builder',
-      is_primary: 1,
       model: 'mock',
       agent_config_id: null,
       active_turn_id: 12,
@@ -108,12 +104,7 @@ describe('deliverGitPushOutcomeToAgent', () => {
     };
     const app = {
       get: (key) => (key === 'db' ? db : undefined),
-      service: (name) => {
-        if (name === 'messages') return { create: createMessage };
-        if (name === 'queued-messages') return { create: createQueued };
-        if (name === 'mock-agent') return { getActiveSession };
-        return null;
-      },
+      service: (name) => (name === 'messages' ? { create } : null),
     };
 
     const result = await deliverGitPushOutcomeToAgent(
@@ -121,71 +112,17 @@ describe('deliverGitPushOutcomeToAgent', () => {
       { id: 7, user_id: 3 },
       {
         row: { agent_id: 9 },
-        prevData: {
-          request_id: 'req-early',
-          target_branch: 'development',
-        },
+        prevData: { request_id: 'req-early', target_branch: 'development' },
         outcome: 'canceled',
       }
     );
 
     expect(result).toEqual({ delivered: true, queued: true });
-    expect(getActiveSession).toHaveBeenCalledWith(7);
-    expect(activeSessionState.endTurnAwaitingUser).toBe(true);
-    expect(createMessage).not.toHaveBeenCalled();
-    expect(createQueued).toHaveBeenCalledOnce();
-    const queuedPayload = createQueued.mock.calls[0][0];
-    expect(queuedPayload.kind).toBe('turn');
-    expect(queuedPayload.session_id).toBe(7);
-    expect(queuedPayload.agent_id).toBe(9);
-    const parsed = JSON.parse(queuedPayload.message_json);
+    expect(create).toHaveBeenCalledOnce();
+    const payload = create.mock.calls[0][0];
+    expect(payload.subtype).toBe('git_push_outcome');
+    const parsed = JSON.parse(payload.message_json);
     expect(parsed.subtype).toBe('git_push_outcome');
     expect(parsed.outcome).toBe('canceled');
-  });
-
-  it('queues into queued-messages when active_turn_id is already cleared but active session state still exists', async () => {
-    const createMessage = vi.fn();
-    const createQueued = vi.fn().mockResolvedValue({ id: 702 });
-    const getActiveSession = vi.fn(() => ({ endTurnAwaitingUser: true }));
-    const agent = {
-      id: 9,
-      session_id: 7,
-      agent_sdk: 'mock',
-      agent_type: 'builder',
-      is_primary: 1,
-      model: 'mock',
-      agent_config_id: null,
-      active_turn_id: null,
-    };
-    const db = (table) => {
-      if (table === 'agents') {
-        return { where: () => ({ first: async () => agent }) };
-      }
-      return { where: () => ({ first: async () => null }) };
-    };
-    const app = {
-      get: (key) => (key === 'db' ? db : undefined),
-      service: (name) => {
-        if (name === 'messages') return { create: createMessage };
-        if (name === 'queued-messages') return { create: createQueued };
-        if (name === 'mock-agent') return { getActiveSession };
-        return null;
-      },
-    };
-
-    const result = await deliverGitPushOutcomeToAgent(
-      app,
-      { id: 7, user_id: 3 },
-      {
-        row: { agent_id: 9 },
-        prevData: { request_id: 'req-gap', target_branch: 'development' },
-        outcome: 'pushed',
-      }
-    );
-
-    expect(result).toEqual({ delivered: true, queued: true });
-    expect(getActiveSession).toHaveBeenCalledWith(7);
-    expect(createMessage).not.toHaveBeenCalled();
-    expect(createQueued).toHaveBeenCalledOnce();
   });
 });

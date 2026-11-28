@@ -9,6 +9,23 @@ describe('resolveTurnIdForUserCreate', () => {
     current_turn_id: 4,
   };
 
+  it('reuses an approval-batch turn instead of allocating another', () => {
+    const agent = { agent_type: 'builder', status: 'approval', active_turn_id: null };
+    const r = resolveTurnIdForUserCreate(
+      agent,
+      {
+        type: 'user',
+        message_json: JSON.stringify({
+          type: 'user',
+          subtype: 'git_push_outcome',
+          content: 'pushed',
+        }),
+      },
+      { batchTurnId: 9 }
+    );
+    expect(r).toEqual({ turnId: 9, increment: false });
+  });
+
   it('allocates a new turn when idle', () => {
     const agent = { agent_type: 'builder', status: 'stopped', active_turn_id: null };
     const r = resolveTurnIdForUserCreate(

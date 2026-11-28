@@ -187,7 +187,10 @@ export type UserMessagePayload = {
   /** `baguette` / `loop` / `mcp` = injected; absent = provider echo or composer. */
   source?: 'baguette' | 'loop' | 'mcp';
   title?: string;
-  /** `null` is allowed to mirror the nullable `session_messages.subtype` column. */
+  /**
+   * `null` is allowed to mirror the nullable `session_messages.subtype` column.
+   * Approval replies use `ask_user_answer`, `plan_proceed`, or `git_push_outcome`.
+   */
   subtype?: string | null;
   /** Populated for `subtype: ask_user_answer` (AskUserQuestions replies). */
   answers?: { question?: string; value?: string }[];

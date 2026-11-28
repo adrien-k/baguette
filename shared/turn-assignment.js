@@ -41,6 +41,11 @@ export function resolveTurnIdForUserCreate(agent, data, opts) {
   const isUserTurn = data.type === 'user' && isTurnStartingUserMessage(normalized);
   if (!isUserTurn) return { turnId: data.turn_id ?? null, increment: false };
 
+  if (opts.batchTurnId != null) {
+    const batchTurnId = Number(opts.batchTurnId);
+    if (Number.isFinite(batchTurnId)) return { turnId: batchTurnId, increment: false };
+  }
+
   const running = agent.status === 'running';
   const activeTurn = agent.active_turn_id;
   const isReviewer = agent.agent_type === 'reviewer';
@@ -85,6 +90,7 @@ export async function assignTurnOnUserMessageCreate(context) {
 
   const { turnId, increment } = resolveTurnIdForUserCreate(agent, data, {
     force: context.params._force,
+    batchTurnId: context.params._approvalBatchTurnId,
   });
 
   if (increment) {

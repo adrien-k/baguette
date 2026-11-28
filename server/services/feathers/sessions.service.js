@@ -149,9 +149,15 @@ import {
 } from '../../../shared/loop-user-message.js';
 import {
   buildAskUserAnswerMessageJson,
+  buildPlanProceedMessageJson,
   buildUserTurnMessageJson,
   sessionMessageIdentity,
 } from './message-create-fields.js';
+import {
+  isApprovalResponseMessage,
+  isApprovalResponseMessageJson,
+} from '../../../shared/turn-model.js';
+import { extractUserTextFromUserPayload } from '../../../shared/user-message-content.js';
 import { hooks as schemaHooks } from '@feathersjs/schema';
 import { createDefaultBuilderMessageDataValidator } from './schemas/create-default-builder-message.schema.js';
 import { normalizeCreateDefaultBuilderMessageData } from './hooks/normalize-create-default-builder-message.js';
@@ -1253,10 +1259,12 @@ export class SessionsService extends KnexService {
         : await getPrimaryBuilderAgent(db, session.id);
     if (!builder) throw new BadRequest('Agent not found');
 
-    const messageJson =
-      data.subtype === 'ask_user_answer'
-        ? buildAskUserAnswerMessageJson(data.content, data.answers ?? [])
-        : buildUserTurnMessageJson(data.content);
+    let messageJson = buildUserTurnMessageJson(data.content);
+    if (data.subtype === 'ask_user_answer') {
+      messageJson = buildAskUserAnswerMessageJson(data.content, data.answers ?? []);
+    } else if (data.subtype === 'plan_proceed') {
+      messageJson = buildPlanProceedMessageJson(data.content);
+    }
 
     const payload = {
       session_id: session.id,
@@ -2179,8 +2187,8 @@ export class SessionsService extends KnexService {
     }
 
     if (isBuilderAgentAwaitingUser(agent)) {
-      if (agent?.id != null && (await this.hasQueuedGitPushOutcome(db, sessionId, agent.id))) {
-        await this.flushNextQueuedTurn(sessionId, agent.id);
+      if (agent?.id != null) {
+        await this.flushQueuedApprovalResponses(sessionId, agent.id);
       }
       this.emit('turn:complete', { session_id: sessionId, user_id: session.user_id });
       return;
@@ -2258,28 +2266,67 @@ export class SessionsService extends KnexService {
     );
   }
 
-  /** Check whether `queued_messages` has a pending `git_push_outcome` turn for this agent. */
-  async hasQueuedGitPushOutcome(db, sessionId, agentId) {
+  /**
+   * Deliver every queued approval reply in one follow-up turn.
+   * Ordinary queued chat stays queued. Each reply is stored on its own, and the agent
+   * receives them together as a single prompt.
+   */
+  async flushQueuedApprovalResponses(sessionId, agentId) {
+    if (agentId == null) return;
+    const db = this.app.get('db');
+    const ready = await this.prepareQueuedTurnFlush(sessionId, agentId);
+    if (!ready) return;
+
     const rows = await db('queued_messages')
       .where({ session_id: sessionId, kind: 'turn', agent_id: agentId })
-      .select('message_json');
-    return rows.some((r) => {
-      try {
-        const parsed = JSON.parse(r.message_json || '{}');
-        return parsed?.type === 'user' && parsed.subtype === 'git_push_outcome';
-      } catch {
-        return false;
-      }
-    });
+      .orderBy('created_at', 'asc')
+      .orderBy('id', 'asc');
+    const approvals = rows.filter((row) => isApprovalResponseMessageJson(row.message_json));
+    if (!approvals.length) return;
+
+    const created = [];
+    for (const queued of approvals) {
+      const batchTurnId = created[0]?.turn_id ?? null;
+      const row = await this.releaseQueuedTurn(queued, ready.agentRow, {
+        skipAgentDispatch: true,
+        skipTurnQueue: true,
+        batchTurnId,
+      });
+      created.push(row);
+    }
+
+    const dispatchRow = approvalBatchDispatchRow(created);
+    if (!dispatchRow || !this.app.services?.['agent-configs']) return;
+    try {
+      await this.app.service('agent-configs').dispatchCreatedMessage(dispatchRow);
+    } catch (err) {
+      logger.error(
+        { err: err.message, sessionId },
+        'Failed to dispatch approval replies to agent SDK'
+      );
+    }
   }
 
   /** Flush the oldest queued turn message for this session and agent. */
   async flushNextQueuedTurn(sessionId, agentId) {
     if (agentId == null) return;
     const db = this.app.get('db');
+    const ready = await this.prepareQueuedTurnFlush(sessionId, agentId);
+    if (!ready) return;
+    const queued = await db('queued_messages')
+      .where({ session_id: sessionId, kind: 'turn', agent_id: agentId })
+      .orderBy('created_at', 'asc')
+      .orderBy('id', 'asc')
+      .first();
+    if (!queued) return;
+    await this.releaseQueuedTurn(queued, ready.agentRow);
+  }
+
+  async prepareQueuedTurnFlush(sessionId, agentId) {
+    const db = this.app.get('db');
     const session = await db('sessions').where({ id: sessionId }).first();
     const agentRow = await db('agents').where({ id: agentId, session_id: sessionId }).first();
-    if (!agentRow) return;
+    if (!agentRow) return null;
     if (session) {
       await patchAgentInternal(
         this.app,
@@ -2288,30 +2335,25 @@ export class SessionsService extends KnexService {
         session.user_id
       ).catch(() => {});
     }
-    const queued = await db('queued_messages')
-      .where({ session_id: sessionId, kind: 'turn', agent_id: agentId })
-      .orderBy('created_at', 'asc')
-      .first();
-    if (!queued) return;
+    return { agentRow };
+  }
+
+  async releaseQueuedTurn(
+    queued,
+    agentRow,
+    { skipAgentDispatch = false, skipTurnQueue = false, batchTurnId = null } = {}
+  ) {
     await this.app.service('queued-messages').remove(queued.id, {
       user: { id: queued.user_id },
     });
-    const loopSubtype = loopUserRowSubtypeFromMessageJson(queued.message_json);
-    let gitPushSubtype = null;
-    if (!loopSubtype) {
-      try {
-        const parsed = JSON.parse(queued.message_json || '{}');
-        if (parsed?.type === 'user' && parsed.subtype === 'git_push_outcome') {
-          gitPushSubtype = 'git_push_outcome';
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-    const rowSubtype = loopSubtype ?? gitPushSubtype;
-    await this.app.service('messages').create(
+    const rowSubtype = queuedTurnRowSubtype(queued.message_json);
+    const params = { user: { id: queued.user_id } };
+    if (skipAgentDispatch) params._skipAgentDispatch = true;
+    if (skipTurnQueue) params._skipTurnQueue = true;
+    if (batchTurnId != null) params._approvalBatchTurnId = batchTurnId;
+    return this.app.service('messages').create(
       {
-        session_id: sessionId,
+        session_id: queued.session_id,
         type: 'user',
         ...(rowSubtype ? { subtype: rowSubtype } : {}),
         message_json: queued.message_json,
@@ -2321,9 +2363,50 @@ export class SessionsService extends KnexService {
         ...(queued.model_params != null ? { model_params: queued.model_params } : {}),
         ...(queued.agent_config_id != null ? { agent_config_id: queued.agent_config_id } : {}),
       },
-      { user: { id: queued.user_id } }
+      params
     );
   }
+}
+
+function approvalReplyText(messageJson) {
+  try {
+    return extractUserTextFromUserPayload(JSON.parse(messageJson || '{}')).trim();
+  } catch {
+    return '';
+  }
+}
+
+/** One agent prompt for a batch of approval replies. A single reply keeps its stored payload. */
+function approvalBatchDispatchRow(rows) {
+  const withText = [];
+  for (const row of rows) {
+    const text = approvalReplyText(row.message_json);
+    if (text) withText.push({ row, text });
+  }
+  if (withText.length <= 1) return withText[0]?.row ?? rows[rows.length - 1];
+  const content = withText.map((item) => item.text).join('\n\n');
+  const last = withText[withText.length - 1].row;
+  return {
+    ...last,
+    subtype: null,
+    message_json: JSON.stringify({
+      type: 'user',
+      content,
+      message: { role: 'user', content },
+    }),
+  };
+}
+
+function queuedTurnRowSubtype(messageJson) {
+  const loopSubtype = loopUserRowSubtypeFromMessageJson(messageJson);
+  if (loopSubtype) return loopSubtype;
+  try {
+    const parsed = JSON.parse(messageJson || '{}');
+    if (isApprovalResponseMessage(parsed)) return parsed.subtype;
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 async function requireOwnSession(context) {

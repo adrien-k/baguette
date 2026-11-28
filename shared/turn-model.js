@@ -26,6 +26,24 @@ export function isGitPushOutcomeMessage(parsed) {
   return parsed?.type === 'user' && parsed.subtype === 'git_push_outcome';
 }
 
+/**
+ * Reply that continues a turn paused for user approval (questions, plan confirmation, GitPush).
+ * These may arrive while that turn is still finishing, or after it has ended.
+ */
+const APPROVAL_RESPONSE_SUBTYPES = new Set(['ask_user_answer', 'plan_proceed', 'git_push_outcome']);
+
+export function isApprovalResponseMessage(parsed) {
+  return parsed?.type === 'user' && APPROVAL_RESPONSE_SUBTYPES.has(parsed.subtype);
+}
+
+export function isApprovalResponseMessageJson(messageJson) {
+  try {
+    return isApprovalResponseMessage(JSON.parse(messageJson || '{}'));
+  } catch {
+    return false;
+  }
+}
+
 /** User or MCP message that can be steered into the active turn (`force` on messages.create). */
 export function isSteerableUserMessage(parsed) {
   return isHumanUserMessage(parsed) || isMcpUserMessage(parsed);
@@ -57,7 +75,7 @@ export function isTurnStartingUserMessage(msg) {
     isBaguetteUserMessage(msg) ||
     isLoopUserMessage(msg) ||
     isMcpUserMessage(msg) ||
-    isGitPushOutcomeMessage(msg)
+    isApprovalResponseMessage(msg)
   );
 }
 

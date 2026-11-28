@@ -537,6 +537,17 @@ export async function runAgentTurnLifecycle<TState extends BaseTurnSessionState,
     activeSessions.delete(activeKey);
   }
 
+  if (awaitingUser && channel === 'review' && agent?.id != null) {
+    try {
+      await app.service('sessions').flushQueuedApprovalResponses(sessionId, agent.id);
+    } catch (err) {
+      logger.warn(
+        { sessionId, err: (err as Error).message },
+        `${logPrefix}: failed to send queued approval response`
+      );
+    }
+  }
+
   if (turnFinishedOk && channel !== 'review') {
     try {
       await app.service('sessions').onTurnComplete(sessionId, agent.id);

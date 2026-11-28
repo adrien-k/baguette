@@ -33,6 +33,16 @@ export function buildAskUserAnswerMessageJson(content, answers = []) {
   });
 }
 
+/** "Run the plan" reply after an interactive CreatePlan / EditPlan. */
+export function buildPlanProceedMessageJson(content) {
+  return JSON.stringify({
+    type: 'user',
+    subtype: 'plan_proceed',
+    content: String(content),
+    message: { role: 'user', content: String(content) },
+  });
+}
+
 /** GitPush approval resolution posted back to the agent (server-initiated). */
 export function buildGitPushOutcomeMessageJson(content, outcomeFields = {}) {
   return JSON.stringify({

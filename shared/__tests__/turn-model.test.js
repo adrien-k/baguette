@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   attachSessionTurnModelFields,
   findLastTurnStartIndex,
+  isApprovalResponseMessage,
   isGitPushOutcomeMessage,
   isHumanUserMessage,
   isMcpUserMessage,
@@ -184,8 +185,32 @@ describe('isGitPushOutcomeMessage', () => {
       content: 'GitPush approval resolved.\nOutcome: pushed.',
     };
     expect(isGitPushOutcomeMessage(msg)).toBe(true);
+    expect(isApprovalResponseMessage(msg)).toBe(true);
     expect(isHumanUserMessage(msg)).toBe(false);
     expect(isTurnStartingUserMessage(msg)).toBe(true);
+  });
+});
+
+describe('isApprovalResponseMessage', () => {
+  it('covers question answers and plan confirmation', () => {
+    expect(
+      isApprovalResponseMessage({
+        type: 'user',
+        subtype: 'ask_user_answer',
+        content: 'A',
+      })
+    ).toBe(true);
+    expect(
+      isApprovalResponseMessage({
+        type: 'user',
+        subtype: 'plan_proceed',
+        content: 'Proceed with the plan.',
+      })
+    ).toBe(true);
+    expect(
+      isTurnStartingUserMessage({ type: 'user', subtype: 'plan_proceed', content: 'go' })
+    ).toBe(true);
+    expect(isApprovalResponseMessage({ type: 'user', content: 'hello' })).toBe(false);
   });
 });
 

@@ -33,6 +33,7 @@ import { patchAgentInternal, registerAgentsService } from '../feathers/agents.se
 import * as sessionGitStatus from '../session-git-status.js';
 import * as sessionPushWorktree from '../session-push-worktree.js';
 import { registerMessagesService } from '../feathers/messages.service.js';
+import { registerQueuedMessagesService } from '../feathers/queued-messages.service.js';
 import { registerReposService } from '../feathers/repos.service.js';
 import { registerSessionImagesService } from '../feathers/session-images.service.js';
 import { mountAgentConfigs } from '../../test-utils/agent-sdks.js';
@@ -266,6 +267,7 @@ function makeApp(db) {
   registerSessionsService(app);
   registerAgentsService(app);
   registerMessagesService(app);
+  registerQueuedMessagesService(app);
   registerSessionImagesService(app);
   return app;
 }
@@ -547,6 +549,22 @@ describe('Sessions service - custom methods', () => {
       expect(parsed.subtype).toBe('ask_user_answer');
       expect(parsed.content).toBe('**Pick one**: A');
       expect(parsed.answers).toEqual(answers);
+    });
+
+    it('creates plan_proceed for Run the plan', async () => {
+      const result = await app.service('sessions').createDefaultBuilderMessage(
+        {
+          id: sessId,
+          content: 'Proceed with plan #2.',
+          subtype: 'plan_proceed',
+        },
+        params({ id: userId })
+      );
+
+      expect(result.subtype).toBe('plan_proceed');
+      const parsed = JSON.parse(result.message_json);
+      expect(parsed.subtype).toBe('plan_proceed');
+      expect(parsed.content).toBe('Proceed with plan #2.');
     });
 
     it('rejects malformed ask_user_answer rows', async () => {
@@ -3722,7 +3740,7 @@ describe('Sessions service - find, get, create', () => {
       flushSpy.mockRestore();
     });
 
-    it('flushes queued git_push_outcome when onTurnComplete runs on an approval session', async () => {
+    it('flushes queued approval replies and leaves ordinary queued chat when the turn ends awaiting user', async () => {
       const created = await app
         .service('sessions')
         .create(sessionData({ repo_id: repoId }), params({ id: userId1 }));
@@ -3730,38 +3748,77 @@ describe('Sessions service - find, get, create', () => {
       const builderAgent = await db('agents')
         .where({ session_id: created.id, is_primary: 1 })
         .first();
+      const queueRow = (message_json, created_at) => ({
+        session_id: created.id,
+        user_id: userId1,
+        kind: 'turn',
+        agent_id: builderAgent.id,
+        agent_sdk: builderAgent.agent_sdk,
+        model: builderAgent.model,
+        message_json: JSON.stringify(message_json),
+        created_at,
+      });
       await app
         .get('db')('queued_messages')
-        .insert({
-          session_id: created.id,
-          user_id: userId1,
-          kind: 'turn',
-          agent_id: builderAgent.id,
-          agent_sdk: builderAgent.agent_sdk,
-          model: builderAgent.model,
-          message_json: JSON.stringify({
-            type: 'user',
-            subtype: 'git_push_outcome',
-            content: 'GitPush approval resolved.\nOutcome: pushed.',
-            message: {
-              role: 'user',
-              content: 'GitPush approval resolved.\nOutcome: pushed.',
+        .insert([
+          queueRow(
+            { type: 'user', message: { role: 'user', content: 'queued chat' } },
+            '2026-01-01T00:00:03.000Z'
+          ),
+          queueRow(
+            {
+              type: 'user',
+              subtype: 'ask_user_answer',
+              content: '**Pick one**: A',
+              answers: [{ question: 'Pick one', value: 'A' }],
             },
-          }),
-          created_at: new Date().toISOString(),
-        });
+            '2026-01-01T00:00:04.000Z'
+          ),
+          queueRow(
+            {
+              type: 'user',
+              subtype: 'git_push_outcome',
+              content: 'GitPush approval resolved.\nOutcome: pushed.',
+              message: {
+                role: 'user',
+                content: 'GitPush approval resolved.\nOutcome: pushed.',
+              },
+            },
+            '2026-01-01T00:00:05.000Z'
+          ),
+        ]);
 
       await db('agents')
         .where({ session_id: created.id, is_primary: 1 })
         .update({ status: 'approval' });
 
-      const flushSpy = vi
-        .spyOn(app.service('sessions'), 'flushNextQueuedTurn')
-        .mockResolvedValue(undefined);
+      const flushNextSpy = vi.spyOn(app.service('sessions'), 'flushNextQueuedTurn');
+      claudeHandleMessageCreated.mockClear();
       await app.service('sessions').onTurnComplete(created.id);
 
-      expect(flushSpy).toHaveBeenCalledWith(created.id, builderAgent.id);
-      flushSpy.mockRestore();
+      expect(flushNextSpy).not.toHaveBeenCalled();
+      flushNextSpy.mockRestore();
+
+      const delivered = await db('session_messages')
+        .where({ session_id: created.id, type: 'user' })
+        .whereIn('subtype', ['ask_user_answer', 'git_push_outcome'])
+        .orderBy('id', 'asc');
+      expect(delivered).toHaveLength(2);
+      expect(delivered[0].subtype).toBe('ask_user_answer');
+      expect(delivered[1].subtype).toBe('git_push_outcome');
+      expect(delivered[0].turn_id).toBe(delivered[1].turn_id);
+
+      const prompt = JSON.parse(claudeHandleMessageCreated.mock.calls.at(-1)[0].message_json);
+      expect(prompt.content).toContain('**Pick one**: A');
+      expect(prompt.content).toContain('GitPush approval resolved.');
+      expect(claudeHandleMessageCreated).toHaveBeenCalledTimes(1);
+
+      const remaining = await app
+        .get('db')('queued_messages')
+        .where({ session_id: created.id, kind: 'turn' })
+        .orderBy('created_at', 'asc');
+      expect(remaining).toHaveLength(1);
+      expect(JSON.parse(remaining[0].message_json).message.content).toBe('queued chat');
     });
 
     it('does not flush queued messages when onTurnComplete runs on a stopped session', async () => {

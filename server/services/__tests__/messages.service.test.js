@@ -12,6 +12,7 @@ import { registerSessionsService } from '../feathers/sessions.service.js';
 import { registerQueuedMessagesService } from '../feathers/queued-messages.service.js';
 import { registerReviewAgentTurn } from '../review-agent-turn.js';
 import { buildMcpUserMessageJson } from '../mcp/lib/session-resolution.js';
+import { registerSdkPlugin } from '../../agent-sdks/registry.js';
 
 vi.mock('../baguette-config.js', async (importOriginal) => {
   const actual = await importOriginal();
@@ -412,6 +413,121 @@ describe('Messages service - agent_id scoping and queue', () => {
     expect(queued[0].kind).toBe('turn');
     expect(queued[0].agent_sdk).toBe('claude');
     expect(queued[0].model).toBe('sonnet');
+  });
+
+  it('queues an approval reply while the agent is awaiting user and the turn is still open', async () => {
+    await db('agents')
+      .where({ session_id: sessionId, is_primary: 1 })
+      .update({ status: 'approval', active_turn_id: 4 });
+
+    const result = await app.service('messages').create(
+      {
+        session_id: sessionId,
+        type: 'user',
+        subtype: 'ask_user_answer',
+        message_json: JSON.stringify({
+          type: 'user',
+          subtype: 'ask_user_answer',
+          content: '**Pick one**: A',
+          answers: [{ question: 'Pick one', value: 'A' }],
+        }),
+        ...(await builderFields()),
+      },
+      params({ id: userId })
+    );
+
+    expect(result).toEqual({ queued: true });
+    const queued = await db('queued_messages').where({ session_id: sessionId, kind: 'turn' });
+    expect(queued).toHaveLength(1);
+    expect(JSON.parse(queued[0].message_json).subtype).toBe('ask_user_answer');
+  });
+
+  it('queues an internal approval reply when only the SDK session is still open', async () => {
+    registerSdkPlugin({
+      key: 'approval-queue-test',
+      label: 'Approval',
+      servicePath: 'approval-queue-agent',
+    });
+    app.use(
+      'approval-queue-agent',
+      {
+        async getActiveSession() {
+          return { endTurnAwaitingUser: true };
+        },
+      },
+      { methods: ['getActiveSession'] }
+    );
+    await db('agents')
+      .where({ session_id: sessionId, is_primary: 1 })
+      .update({ status: 'approval', active_turn_id: null, agent_sdk: 'approval-queue-test' });
+
+    const result = await app.service('messages').create(
+      {
+        session_id: sessionId,
+        type: 'user',
+        subtype: 'git_push_outcome',
+        message_json: JSON.stringify({
+          type: 'user',
+          subtype: 'git_push_outcome',
+          content: 'GitPush approval resolved.\nOutcome: canceled.',
+        }),
+        ...(await builderFields({ agent_sdk: 'approval-queue-test' })),
+      },
+      { user: { id: userId } }
+    );
+
+    expect(result).toEqual({ queued: true });
+  });
+
+  it('sends an approval reply immediately once the approving turn has ended', async () => {
+    await db('agents')
+      .where({ session_id: sessionId, is_primary: 1 })
+      .update({ status: 'approval', active_turn_id: null });
+
+    const result = await app.service('messages').create(
+      {
+        session_id: sessionId,
+        type: 'user',
+        subtype: 'plan_proceed',
+        message_json: JSON.stringify({
+          type: 'user',
+          subtype: 'plan_proceed',
+          content: 'Proceed with the plan.',
+        }),
+        ...(await builderFields()),
+      },
+      params({ id: userId })
+    );
+
+    expect(result.queued).toBeUndefined();
+    expect(result.type).toBe('user');
+    expect(result.subtype).toBe('plan_proceed');
+    const queued = await db('queued_messages').where({ session_id: sessionId });
+    expect(queued).toHaveLength(0);
+  });
+
+  it('does not queue an ordinary chat message while the agent is awaiting user', async () => {
+    await db('agents')
+      .where({ session_id: sessionId, is_primary: 1 })
+      .update({ status: 'approval', active_turn_id: 4 });
+
+    const result = await app.service('messages').create(
+      {
+        session_id: sessionId,
+        type: 'user',
+        message_json: JSON.stringify({
+          type: 'user',
+          message: { role: 'user', content: 'meanwhile' },
+        }),
+        ...(await builderFields()),
+      },
+      params({ id: userId })
+    );
+
+    expect(result.type).toBe('user');
+    expect(result.queued).toBeUndefined();
+    const queued = await db('queued_messages').where({ session_id: sessionId });
+    expect(queued).toHaveLength(0);
   });
 
   it('rejects create without required identity fields', async () => {

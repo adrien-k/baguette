@@ -1,8 +1,5 @@
 import logger from '../logger.js';
-import { builderChatActiveKey, getAgentById } from './agents-db.js';
-import { reviewTurnKey } from './review-agent-turn.js';
-import { servicePathForSdk } from '../agent-sdks/registry.js';
-import { ensureBuiltInSdkPluginsRegistered } from '../agent-sdks/ensure-builtins-registered.js';
+import { getAgentById } from './agents-db.js';
 import {
   sessionMessageIdentity,
   buildGitPushOutcomeMessageJson,
@@ -62,28 +59,10 @@ export function buildGitPushOutcomeAgentText({ outcome, prevData, errorMessage }
   return lines.join('\n');
 }
 
-async function resolveActiveAgentSessionState(app, agent) {
-  if (!agent?.agent_sdk) return null;
-  let path = servicePathForSdk(agent.agent_sdk);
-  if (!path) {
-    await ensureBuiltInSdkPluginsRegistered();
-    path = servicePathForSdk(agent.agent_sdk);
-  }
-  if (!path) return null;
-  let agentService = null;
-  try {
-    agentService = app.service(path);
-  } catch {
-    return null;
-  }
-  if (!agentService?.getActiveSession) return null;
-  const key =
-    agent.agent_type === 'reviewer' ? reviewTurnKey(agent.id) : builderChatActiveKey(agent);
-  return agentService.getActiveSession(key) ?? null;
-}
-
 /**
  * Post a user message that starts the next agent turn after GitPush approval resolves.
+ * `messages.create` queues it when the approving turn is still open, and dispatches it
+ * immediately once that turn has ended.
  * @param {import('feathers').Application} app
  * @param {{ id: number; user_id: number }} session
  * @param {{ row: object; prevData: Record<string, unknown>; outcome: string; errorMessage?: string | null }} opts
@@ -111,21 +90,7 @@ export async function deliverGitPushOutcomeToAgent(
   });
 
   try {
-    const activeState = await resolveActiveAgentSessionState(app, agent);
-    if (agent.active_turn_id != null || activeState != null) {
-      await app.service('queued-messages').create(
-        {
-          session_id: session.id,
-          message_json,
-          kind: 'turn',
-          ...sessionMessageIdentity(agent),
-        },
-        { user: { id: session.user_id } }
-      );
-      return { delivered: true, queued: true };
-    }
-
-    await app.service('messages').create(
+    const created = await app.service('messages').create(
       {
         session_id: session.id,
         type: 'user',
@@ -135,6 +100,7 @@ export async function deliverGitPushOutcomeToAgent(
       },
       { provider: undefined, user: { id: session.user_id } }
     );
+    if (created?.queued) return { delivered: true, queued: true };
     return { delivered: true };
   } catch (err) {
     logger.warn(

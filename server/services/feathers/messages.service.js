@@ -4,7 +4,9 @@ import { requireUser, scopeBySessionUser } from './hooks.js';
 import { attachMessageAuthors, requireOwnSessionForWrite } from './shared-access.js';
 import { MESSAGES_PAGINATE } from '../../config.js';
 import { assignTurnOnUserMessageCreate } from '../../../shared/turn-assignment.js';
+import { isApprovalResponseMessage } from '../../../shared/turn-model.js';
 import { scopeAgentDefaultFind, requireMessageIdentity } from './message-identity.js';
+import { agentSdkTurnStillOpen } from '../active-agent-session.js';
 import { getAgentById } from '../agents-db.js';
 import { rejectNonMcpMessageToSubagentBuilder } from '../agent-subagent-messages.js';
 import { primeReviewerUserMessageCreate } from '../reviewer-turn-prime.js';
@@ -53,13 +55,28 @@ async function queueTurnMessage(context) {
   return context;
 }
 
+function parsedUserMessage(data) {
+  try {
+    return JSON.parse(data?.message_json || '{}');
+  } catch {
+    return null;
+  }
+}
+
 async function queueIfRunning(context) {
-  if (!context.params?.provider || context.data?.type !== 'user') return context;
+  if (context.data?.type !== 'user') return context;
+  if (context.params._force || context.params._skipTurnQueue) return context;
+
+  const parsed = parsedUserMessage(context.data);
+  const approvalResponse = isApprovalResponseMessage(parsed);
+  // Internal creates (no provider) dispatch immediately, except approval replies:
+  // those share the client path so they queue while the approving turn is still open
+  // and start a turn as soon as it has ended.
+  if (!context.params?.provider && !approvalResponse) return context;
+
   const db = context.app.get('db');
   const session = await db('sessions').where({ id: context.data.session_id }).first();
   if (!session) return context;
-
-  if (context.params._force) return context;
 
   const agentId = context.data.agent_id;
   const agent = agentId ? await getAgentById(db, agentId) : null;
@@ -69,8 +86,12 @@ async function queueIfRunning(context) {
     agent.status === 'running' ||
     (session.status === 'provisioning' &&
       (agent.agent_type === 'builder' || agent.agent_type === 'subagent'));
-  if (!queueable) return context;
-  return queueTurnMessage(context);
+  if (queueable) return queueTurnMessage(context);
+
+  if (approvalResponse && (await agentSdkTurnStillOpen(context.app, agent))) {
+    return queueTurnMessage(context);
+  }
+  return context;
 }
 
 async function afterCreateNotifySessions(context) {

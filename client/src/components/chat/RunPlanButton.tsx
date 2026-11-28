@@ -32,6 +32,7 @@ export default function RunPlanButton({
       await sessionsService.createDefaultBuilderMessage({
         id: sessionId,
         content: runPlanMessage(planRef),
+        subtype: 'plan_proceed',
         ...(agentId != null ? { agent_id: agentId } : {}),
       });
     } catch (err) {
