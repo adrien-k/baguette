@@ -2,30 +2,61 @@ import { z } from 'zod';
 import { ok, fail } from '../lib/result.js';
 import { requireOwnedSessionById, buildMcpUserMessageJson } from '../lib/session-resolution.js';
 import { resolveMcpMessageSender } from '../lib/mcp-message-sender.js';
-import { getAgentBySessionRef } from '../../agents-db.js';
+import { getAgentById, getAgentBySessionRef } from '../../agents-db.js';
 import { sessionMessageIdentity } from '../../feathers/message-create-fields.js';
 
-export function createCreateSessionMessageTool(ctx) {
+async function resolveMessageAgent(db, sessionId, { agent_id, agent_ref }) {
+  if (agent_id != null && agent_ref != null) {
+    const byId = await getAgentById(db, agent_id);
+    if (!byId || byId.session_id !== sessionId) return { error: 'Agent not found' };
+    if (Number(byId.ref) !== Number(agent_ref)) {
+      return { error: 'agent_id and agent_ref refer to different agents' };
+    }
+    return { agent: byId };
+  }
+  if (agent_id != null) {
+    const agent = await getAgentById(db, agent_id);
+    if (!agent || agent.session_id !== sessionId) return { error: 'Agent not found' };
+    return { agent };
+  }
+  if (agent_ref != null) {
+    const agent = await getAgentBySessionRef(db, sessionId, agent_ref);
+    if (!agent) return { error: 'Agent not found' };
+    return { agent };
+  }
+  const agent = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();
+  if (!agent) return { error: 'Agent not found' };
+  return { agent };
+}
+
+export function createCreateAgentMessageTool(ctx) {
   const { app, userId } = ctx;
   return {
-    name: 'CreateSessionMessage',
+    name: 'CreateAgentMessage',
     description:
-      'IMPORTANT: Do not use this tool unless the user explicitly asks you to send or schedule a message to a session. ' +
-      'Send a user message to a session now, or schedule it with send_at (ISO timestamp in the future). ' +
+      'IMPORTANT: Do not use this tool unless the user explicitly asks you to send or schedule a message to an agent. ' +
+      'Send a user message now, or schedule it with send_at (ISO timestamp in the future). ' +
       'You may post to any of your sessions (session_id must belong to your account). ' +
+      'Omit agent_id and agent_ref to message that session’s primary builder. ' +
       'Immediate sends while the agent is running are queued for the next turn, like the UI Send button. ' +
       'Set force to deliver into the active turn now (steering), same as force-send in chat. ' +
-      'Optional agent_ref targets a builder agent; omit to send to the primary builder. ' +
       'Uses that agent’s stored configuration and model (no preset_model_id or other model overrides).',
     schema: {
       session_id: z.number().int().describe('Target session id'),
       text: z.string().trim().min(1).describe('User message text (non-empty)'),
+      agent_id: z
+        .number()
+        .int()
+        .optional()
+        .describe('Agent database id. Omit with agent_ref to message the primary builder'),
       agent_ref: z
         .number()
         .int()
         .min(1)
         .optional()
-        .describe('Session-relative agent ref; defaults to the primary builder'),
+        .describe(
+          'Session-relative agent ref from ListAgents. Omit with agent_id for the primary builder'
+        ),
       send_at: z
         .string()
         .optional()
@@ -38,23 +69,18 @@ export function createCreateSessionMessageTool(ctx) {
         ),
     },
     handler: async (args) => {
-      const { session_id, text, send_at, force, agent_ref } = args;
+      const { session_id, text, send_at, force, agent_id, agent_ref } = args;
       const body = String(text ?? '').trim();
       if (!body) return fail('text is required');
       const owned = await requireOwnedSessionById(app, session_id, userId);
       if (owned.error) return fail(owned.error);
 
       const db = app.get('db');
-      let agent;
-      if (agent_ref != null) {
-        agent = await getAgentBySessionRef(db, session_id, agent_ref);
-        if (!agent) return fail('Agent not found');
-        if (agent.agent_type !== 'builder' && agent.agent_type !== 'subagent') {
-          return fail('Only builder and subagent agents accept messages');
-        }
-      } else {
-        agent = await db('agents').where({ session_id, is_primary: 1 }).first();
-        if (!agent) return fail('Agent not found');
+      const resolved = await resolveMessageAgent(db, session_id, { agent_id, agent_ref });
+      if (resolved.error) return fail(resolved.error);
+      const agent = resolved.agent;
+      if (agent.agent_type !== 'builder' && agent.agent_type !== 'subagent') {
+        return fail('Only builder and subagent agents accept messages');
       }
 
       let identity;
@@ -78,6 +104,7 @@ export function createCreateSessionMessageTool(ctx) {
             queued_message_id: row.id,
             send_at: row.send_at,
             session_id,
+            agent_id: agent.id,
           });
         } catch (err) {
           return fail(err.message);
@@ -97,9 +124,9 @@ export function createCreateSessionMessageTool(ctx) {
           userParams
         );
         if (result?.queued) {
-          return ok({ queued: true, session_id });
+          return ok({ queued: true, session_id, agent_id: agent.id });
         }
-        return ok({ message_id: result.id, session_id });
+        return ok({ message_id: result.id, session_id, agent_id: agent.id });
       } catch (err) {
         return fail(err.message);
       }

@@ -44,7 +44,7 @@ export async function resolveAgentInSession(db, sessionId, { agent_id, agent_ref
   return null;
 }
 
-/** @deprecated Use resolveAgentInSession — subagent-only guard for StopSubagent. */
+/** @deprecated Use resolveAgentInSession. */
 export async function resolveSubagentInSession(db, sessionId, ids) {
   const agent = await resolveAgentInSession(db, sessionId, ids);
   if (!agent || agent.agent_type !== 'subagent') return null;

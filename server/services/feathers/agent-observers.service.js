@@ -47,8 +47,16 @@ class AgentObserversService extends KnexService {
       .where({ id: observerAgentId, session_id: observerSessionId })
       .first();
     if (!observerAgent) throw new NotFound('Observer agent not found');
-    const observed = await getPrimaryBuilderAgent(db, sessionId);
-    if (!observed) throw new NotFound('Session has no primary builder to observe');
+    let observed;
+    if (data?.agent_id != null) {
+      const agentId = Number(data.agent_id);
+      if (!Number.isFinite(agentId)) throw new BadRequest('agent_id is invalid');
+      observed = await db('agents').where({ id: agentId, session_id: sessionId }).first();
+      if (!observed) throw new NotFound('Agent not found');
+    } else {
+      observed = await getPrimaryBuilderAgent(db, sessionId);
+      if (!observed) throw new NotFound('Session has no primary builder to observe');
+    }
 
     const rowId = await insertAgentObserver(db, {
       agentId: observed.id,
@@ -78,20 +86,29 @@ class AgentObserversService extends KnexService {
       const session = await db('sessions').where({ id, user_id: userId }).first();
       if (!session) throw new NotFound(`Session ${id} not found`);
     }
-    const observed = await getPrimaryBuilderAgent(db, sessionId);
-    if (!observed) throw new NotFound('Session has no primary builder to observe');
-
-    // Remove every observer row the caller's session holds for this observed agent
-    // (any agent in the observer session may have subscribed).
+    // Remove every observer row the caller's session holds for agents in the
+    // target session (any agent in the observer session may have subscribed).
+    // Pass agent_id to clear only that agent.
+    let observedAgentIds;
+    if (data?.agent_id != null) {
+      const agentId = Number(data.agent_id);
+      if (!Number.isFinite(agentId)) throw new BadRequest('agent_id is invalid');
+      const observed = await db('agents').where({ id: agentId, session_id: sessionId }).first();
+      if (!observed) throw new NotFound('Agent not found');
+      observedAgentIds = [observed.id];
+    } else {
+      observedAgentIds = await db('agents').where({ session_id: sessionId }).pluck('id');
+    }
     const observerAgentIds = await db('agents')
       .where({ session_id: observerSessionId })
       .pluck('id');
-    const removed = observerAgentIds.length
-      ? await db('agent_observers')
-          .where({ agent_id: observed.id })
-          .whereIn('observer_agent_id', observerAgentIds)
-          .delete()
-      : 0;
+    const removed =
+      observerAgentIds.length && observedAgentIds.length
+        ? await db('agent_observers')
+            .whereIn('agent_id', observedAgentIds)
+            .whereIn('observer_agent_id', observerAgentIds)
+            .delete()
+        : 0;
     return { ok: true, removed };
   }
 }

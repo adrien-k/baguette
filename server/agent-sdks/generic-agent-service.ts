@@ -103,7 +103,7 @@ function buildSdkContextWipedHint(
     `<SYSTEM_MESSAGE>\n${base} ` +
     `If you need prior context from this conversation, you can use the \`GetAgentMessages\` tool ` +
     `(with \`session_id: ${sessionId}\`, \`agent_id: ${agentId}\`) to list previous user and assistant messages, ` +
-    `and \`GetSessionMessage\` to read a specific message body in full.\n</SYSTEM_MESSAGE>`
+    `and \`GetAgentMessages\` with \`message_id\` to read a specific message body in full.\n</SYSTEM_MESSAGE>`
   );
 }
 

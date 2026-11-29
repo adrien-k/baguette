@@ -1,6 +1,6 @@
 /**
  * Per-call wall-clock limit for Baguette MCP wait tools
- * (StartSubagent with attach, AwaitAgent, AwaitDetachedTask, RunTask without detach).
+ * (StartSubagent with attach, WatchAgent with sync, AwaitDetachedTask, RunTask without detach).
  * On timeout the call hands back to the calling agent — the underlying agent or
  * task is *not* cancelled: the wait is virtually detached and it keeps running.
  * The timeout response tells the agent to check progress and continue awaiting
@@ -24,13 +24,13 @@ export function agentTurnWaitTimeoutMessage(agent) {
   const minutes = mcpAwaitTimeoutMinutes();
   const stopHint =
     agent?.agent_type === 'subagent'
-      ? ' Use StopSubagent only if it looks stuck for no good reason.'
+      ? ' Use StopAgent with that agent_id only if it looks stuck for no good reason.'
       : '';
   return (
     `Timed out after ${minutes} minutes waiting for ${idPart}${refPart} to finish. ` +
     'The agent was not cancelled — the wait is detached and the turn keeps running in the background. ' +
     'Read its last assistant message in the session (GetAgentMessages for that agent) to check progress, ' +
-    'then call AwaitAgent again to continue waiting.' +
+    'then call WatchAgent again with sync true and end_of_turn true.' +
     stopHint
   );
 }

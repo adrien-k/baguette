@@ -29,13 +29,11 @@ export function resolveCreateSessionBaseBranch(baseBranch, branch) {
 
 function createSessionDescription(mode) {
   return (
-    'IMPORTANT: Do not use this tool unless the user explicitly asks you to create a new session. ' +
-    'Create a new Baguette agent session (same fields as the dashboard form). Use ListBranches for base_branch. ' +
+    'Only create a session when the user asks. For stacked PRs, pass branch as the parent remote_branch (create_new_branch defaults to true). ' +
+    'Pass is_global for a global session and omit repo_id and base_branch. ' +
+    'notify_parent true wakes you when that builder turn finishes or waits for approval — global sessions only — then end your turn. ' +
     `${agentCreatedModelClause(mode, 'session')} ` +
-    'For follow-up work and stacked PRs, pass `branch` (or base_branch) set to the parent session `remote_branch` from CurrentSessionInfo so the new session branches off that head (create_new_branch defaults to true). ' +
-    'Pass is_global to start a global session from the shared repos folder (omit base_branch and repo_id when is_global). ' +
-    'For orchestration: pass notify_parent: true to get a wake-up message each time the new session’s builder turn finishes (completed/failed) or waits for user input — then end your turn instead of blocking. ' +
-    'Only global sessions may observe the sessions they create; a repo session must create children without notify_parent.'
+    'Use ListBranches for base_branch. Same fields as the dashboard form.'
   );
 }
 
@@ -91,7 +89,7 @@ export function createCreateSessionTool(ctx) {
         .boolean()
         .optional()
         .describe(
-          'When true, subscribe this agent to the new session’s turn-end notifications (wake-up messages on completed/failed turns and on approval). Only global sessions may observe the sessions they create — a repo session must pass false. Prefer ending your turn right after creating; use UnwatchSession to stop notifications.'
+          'Wake this agent when the new session turn ends or waits for approval. Global sessions only.'
         ),
     },
     handler: async ({
@@ -244,7 +242,7 @@ export function createCreateSessionTool(ctx) {
             return ok({
               sessionId: session.id,
               sessionPath: `/sessions/${session.id}`,
-              message: `${message} Warning: turn-end notifications could not be armed (re-arm with WatchSession).`,
+              message: `${message} Warning: turn-end notifications could not be armed (re-arm with WatchAgent).`,
             });
           }
         }

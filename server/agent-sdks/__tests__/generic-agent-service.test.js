@@ -273,7 +273,7 @@ describe('GenericAgentService', () => {
     expect(promptText).toContain('GetAgentMessages');
     expect(promptText).toContain('session_id: 1');
     expect(promptText).toContain('agent_id: 2');
-    expect(promptText).toContain('GetSessionMessage');
+    expect(promptText).toContain('message_id');
     expect(promptText).toContain('Continue working');
 
     const payloadContent = promptOpts.payload.content ?? promptOpts.payload.message?.content;

@@ -18,11 +18,11 @@ When the plan is done, **`CompletePlan`**.
 
 Use **`StartSubagent`** for parallel or isolated work:
 
-| Pattern                      | How                                                                                                             |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Wait for result in this turn | `attach: true` (default) — same idea as `RunTask` without detach                                                |
-| Fire-and-forget this turn    | `attach: false`, then **`AwaitAgent`** if you stay, or `notify_parent: true` if you end your turn while it runs |
-| Isolated git work            | `isolated_worktree: true` when changes must not collide with the parent worktree                                |
+| Pattern                      | How                                                                                                                                                 |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wait for result in this turn | `attach: true` (default) — same idea as `RunTask` without detach                                                                                    |
+| Fire-and-forget this turn    | `attach: false`, then **`WatchAgent`** (`sync: true`, `end_of_turn: true`) if you stay, or `notify_parent: true` if you end your turn while it runs |
+| Isolated git work            | `isolated_worktree: true` when changes must not collide with the parent worktree                                                                    |
 
 Follow **`ListPresetModels`** with `context: "subagent"` when Settings → Agent limits subagent models.
 
@@ -121,8 +121,8 @@ flowchart TD
 Typical turn boundaries:
 
 - After **`CreatePlan`** with `interactive: true` — end turn with no extra message.
-- After spawning detached subagents without `notify_parent` — **`AwaitAgent`** or end turn consciously; do not leave orphan agents.
-- After **`StartReview`** / **`ContinueReview`** without `notify_parent`, use **`AwaitAgent`** on the reviewer if you need the outcome in this turn.
+- After spawning detached subagents without `notify_parent` — **`WatchAgent`** (`sync: true`, `end_of_turn: true`) or end turn consciously; do not leave orphan agents.
+- After **`StartReview`** / **`ContinueReview`** without `notify_parent`, use **`WatchAgent`** (`sync: true`, `end_of_turn: true`) on the reviewer if you need the outcome in this turn.
 - Builder sessions still **commit + `UpdateSession`** before the final message each turn unless the user forbids it.
 
 ## 6. When _not_ to delegate

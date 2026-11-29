@@ -158,13 +158,14 @@ describe('baguette session MCP tools', () => {
     expect(out.session.short_id).toBeUndefined();
   });
 
-  it('GetSessionMessage supports byte ranges', async () => {
+  it('GetAgentMessages reads one message body by message_id', async () => {
     const [msgId] = await db('session_messages')
       .where({ session_id: sessionId, type: 'assistant' })
       .pluck('id');
-    const getMsg = tools.find((t) => t.name === 'GetSessionMessage');
+    const getMsg = tools.find((t) => t.name === 'GetAgentMessages');
     const out = parseOk(await getMsg.handler({ session_id: sessionId, message_id: msgId }));
     expect(out.message_json).toContain('hello');
+    expect(out.message_id).toBe(msgId);
   });
 
   it('GetAgentMessages defaults to the primary builder when agent_id is omitted or null', async () => {
@@ -238,8 +239,8 @@ describe('baguette session MCP tools', () => {
     expect(out.error).toBe('Agent not found');
   });
 
-  it('CreateSessionMessage rejects empty or whitespace-only text', async () => {
-    const create = tools.find((t) => t.name === 'CreateSessionMessage');
+  it('CreateAgentMessage rejects empty or whitespace-only text', async () => {
+    const create = tools.find((t) => t.name === 'CreateAgentMessage');
     for (const text of ['', '   ']) {
       const out = parseResult(await create.handler({ session_id: sessionId, text }));
       expect(out.ok).toBe(false);
@@ -251,8 +252,8 @@ describe('baguette session MCP tools', () => {
     expect(Number(count.c)).toBe(1);
   });
 
-  it('CreateSessionMessage sends immediately when session is idle', async () => {
-    const create = tools.find((t) => t.name === 'CreateSessionMessage');
+  it('CreateAgentMessage sends immediately when session is idle', async () => {
+    const create = tools.find((t) => t.name === 'CreateAgentMessage');
     const out = parseOk(await create.handler({ session_id: sessionId, text: 'ping' }));
     expect(out.message_id).toBeTruthy();
     const row = await db('session_messages').where({ id: out.message_id }).first();
@@ -270,7 +271,7 @@ describe('baguette session MCP tools', () => {
     expect(row.model).toBe(primary.model);
   });
 
-  it('CreateSessionMessage uses target agent model without Settings builder defaults', async () => {
+  it('CreateAgentMessage uses target agent model without Settings builder defaults', async () => {
     await db('users').where({ id: userId }).update({
       agent_default_config_id: null,
       agent_default_model: null,
@@ -292,7 +293,7 @@ describe('baguette session MCP tools', () => {
       model_params: null,
       current_turn_id: 0,
     });
-    const create = tools.find((t) => t.name === 'CreateSessionMessage');
+    const create = tools.find((t) => t.name === 'CreateAgentMessage');
     const out = parseOk(
       await create.handler({ session_id: sessionId, text: 'follow-up', agent_ref: 2 })
     );
@@ -302,9 +303,9 @@ describe('baguette session MCP tools', () => {
     expect(row.agent_config_id).toBe(altConfigId);
   });
 
-  it('CreateSessionMessage schedules with send_at', async () => {
+  it('CreateAgentMessage schedules with send_at', async () => {
     const sendAt = new Date(Date.now() + 120_000).toISOString();
-    const create = tools.find((t) => t.name === 'CreateSessionMessage');
+    const create = tools.find((t) => t.name === 'CreateAgentMessage');
     const out = parseOk(
       await create.handler({ session_id: sessionId, text: 'later', send_at: sendAt })
     );
@@ -315,7 +316,7 @@ describe('baguette session MCP tools', () => {
     expect(JSON.parse(queued.message_json).content).toBe('later');
   });
 
-  it('CreateSessionMessage allows repo agent to post to another owned session', async () => {
+  it('CreateAgentMessage allows repo agent to post to another owned session', async () => {
     const otherId = await insertTestSession(db, {
       user_id: userId,
       repo_id: (await db('repos').where({ full_name: 'o/r' }).first()).id,
@@ -328,12 +329,12 @@ describe('baguette session MCP tools', () => {
       status: 'stopped',
       ...testSessionAgentDefaults,
     });
-    const create = tools.find((t) => t.name === 'CreateSessionMessage');
+    const create = tools.find((t) => t.name === 'CreateAgentMessage');
     const out = parseOk(await create.handler({ session_id: otherId, text: 'from repo agent' }));
     expect(out.message_id).toBeTruthy();
   });
 
-  it('CreateSessionMessage allows global agent to post to another session', async () => {
+  it('CreateAgentMessage allows global agent to post to another session', async () => {
     const globalId = await insertTestSession(db, {
       user_id: userId,
       is_global: true,
@@ -361,14 +362,14 @@ describe('baguette session MCP tools', () => {
     const globalTools = buildBaguetteSessionMcpTools({ id: userId }, app, {
       callerSession: { id: globalId, is_global: true },
     });
-    const create = globalTools.find((t) => t.name === 'CreateSessionMessage');
+    const create = globalTools.find((t) => t.name === 'CreateAgentMessage');
     const out = parseOk(await create.handler({ session_id: targetId, text: 'from global' }));
     expect(out.message_id).toBeTruthy();
   });
 
-  it('CreateSessionMessage allows external MCP to post to an owned session', async () => {
+  it('CreateAgentMessage allows external MCP to post to an owned session', async () => {
     const externalTools = buildBaguetteSessionMcpTools({ id: userId }, app);
-    const create = externalTools.find((t) => t.name === 'CreateSessionMessage');
+    const create = externalTools.find((t) => t.name === 'CreateAgentMessage');
     const out = parseOk(await create.handler({ session_id: sessionId, text: 'from external mcp' }));
     expect(out.message_id).toBeTruthy();
     const row = await db('session_messages').where({ id: out.message_id }).first();
@@ -594,19 +595,25 @@ describe('baguette session MCP tools', () => {
     expect(out.ok).toBe(false);
   });
 
-  it('AwaitSessionTurn returns immediately when the builder is not running', async () => {
-    const tool = tools.find((t) => t.name === 'AwaitSessionTurn');
-    const out = parseOk(await tool.handler({ session_id: sessionId }));
+  it('WatchAgent sync returns immediately when the builder is not running', async () => {
+    const tool = tools.find((t) => t.name === 'WatchAgent');
+    const out = parseOk(
+      await tool.handler({ session_id: sessionId, sync: true, end_of_turn: true })
+    );
     expect(out.status).toBe('stopped');
     expect(out.timed_out).toBe(false);
     expect(out.agent_id).toBe(await getPrimaryBuilderAgentId(db, sessionId));
+    const rows = await db('agent_observers');
+    expect(rows).toHaveLength(0);
   });
 
-  it('AwaitSessionTurn waits for a running turn to finish', async () => {
+  it('WatchAgent sync waits for a running turn to finish', async () => {
     const primaryAgentId = await getPrimaryBuilderAgentId(db, sessionId);
     await db('agents').where({ id: primaryAgentId }).update({ status: 'running' });
-    const tool = tools.find((t) => t.name === 'AwaitSessionTurn');
-    const pending = tool.handler({ session_id: sessionId }).then(parseOk);
+    const tool = tools.find((t) => t.name === 'WatchAgent');
+    const pending = tool
+      .handler({ session_id: sessionId, sync: true, end_of_turn: true })
+      .then(parseOk);
     await new Promise((resolve) => setTimeout(resolve, 50));
     await db('agents').where({ id: primaryAgentId }).update({ status: 'completed' });
     const out = await pending;
@@ -614,13 +621,15 @@ describe('baguette session MCP tools', () => {
     expect(out.timed_out).toBe(false);
   });
 
-  it('AwaitSessionTurn reports timed_out without cancelling on wait expiry', async () => {
+  it('WatchAgent sync reports timed_out without cancelling on wait expiry', async () => {
     vi.useFakeTimers();
     try {
       const primaryAgentId = await getPrimaryBuilderAgentId(db, sessionId);
       await db('agents').where({ id: primaryAgentId }).update({ status: 'running' });
-      const tool = tools.find((t) => t.name === 'AwaitSessionTurn');
-      const pending = tool.handler({ session_id: sessionId }).then(parseOk);
+      const tool = tools.find((t) => t.name === 'WatchAgent');
+      const pending = tool
+        .handler({ session_id: sessionId, sync: true, end_of_turn: true })
+        .then(parseOk);
       await vi.advanceTimersByTimeAsync(31 * 60_000);
       const out = await pending;
       expect(out.timed_out).toBe(true);
@@ -631,7 +640,7 @@ describe('baguette session MCP tools', () => {
     }
   });
 
-  it('AwaitSessionTurn rejects another user’s session', async () => {
+  it('WatchAgent sync rejects another user’s session', async () => {
     const [otherUserId] = await db('users').insert({
       github_id: 1001,
       username: 'other2',
@@ -649,15 +658,17 @@ describe('baguette session MCP tools', () => {
       status: 'stopped',
       ...testSessionAgentDefaults,
     });
-    const tool = tools.find((t) => t.name === 'AwaitSessionTurn');
-    const out = parseResult(await tool.handler({ session_id: otherSessionId }));
+    const tool = tools.find((t) => t.name === 'WatchAgent');
+    const out = parseResult(
+      await tool.handler({ session_id: otherSessionId, sync: true, end_of_turn: true })
+    );
     expect(out.ok).toBe(false);
   });
 
-  it('StopSession stops the primary builder and the session', async () => {
+  it('StopAgent without an agent id stops the primary builder and the session', async () => {
     const primaryAgentId = await getPrimaryBuilderAgentId(db, sessionId);
     await db('agents').where({ id: primaryAgentId }).update({ status: 'running' });
-    const tool = tools.find((t) => t.name === 'StopSession');
+    const tool = tools.find((t) => t.name === 'StopAgent');
     const out = parseOk(await tool.handler({ session_id: sessionId }));
     expect(out.stopped).toBe(true);
     const primary = await db('agents').where({ id: primaryAgentId }).first();
@@ -666,7 +677,7 @@ describe('baguette session MCP tools', () => {
     expect(session.status).toBe('stopped');
   });
 
-  it('StopSession rejects another user’s session', async () => {
+  it('StopAgent rejects another user’s session', async () => {
     const [otherUserId] = await db('users').insert({
       github_id: 1002,
       username: 'other3',
@@ -684,12 +695,12 @@ describe('baguette session MCP tools', () => {
       status: 'stopped',
       ...testSessionAgentDefaults,
     });
-    const tool = tools.find((t) => t.name === 'StopSession');
+    const tool = tools.find((t) => t.name === 'StopAgent');
     const out = parseResult(await tool.handler({ session_id: otherSessionId }));
     expect(out.ok).toBe(false);
   });
 
-  describe('WatchSession', () => {
+  describe('WatchAgent', () => {
     let watchTools;
     let watcherAgentId;
     let watcherSessionId;
@@ -718,6 +729,15 @@ describe('baguette session MCP tools', () => {
       });
     });
 
+    it('rejects sync without end_of_turn and does not register a watcher', async () => {
+      const tool = watchTools.find((t) => t.name === 'WatchAgent');
+      const out = parseResult(await tool.handler({ session_id: sessionId, sync: true }));
+      expect(out.ok).toBe(false);
+      expect(out.error).toMatch(/end_of_turn/);
+      const rows = await db('agent_observers').where({ observer_agent_id: watcherAgentId });
+      expect(rows).toHaveLength(0);
+    });
+
     it('rejects a repo-session caller — watching is global-only', async () => {
       const targetId = await insertTestSession(db, {
         user_id: userId,
@@ -735,7 +755,7 @@ describe('baguette session MCP tools', () => {
         callerSession: { id: sessionId, is_global: false },
         callerAgent: { id: watcherAgentId },
       });
-      const tool = repoTools.find((t) => t.name === 'WatchSession');
+      const tool = repoTools.find((t) => t.name === 'WatchAgent');
       const out = parseResult(await tool.handler({ session_id: targetId }));
       expect(out.ok).toBe(false);
       expect(out.error).toMatch(/Only global sessions/);
@@ -767,7 +787,7 @@ describe('baguette session MCP tools', () => {
           }),
         })
       );
-      const tool = watchTools.find((t) => t.name === 'WatchSession');
+      const tool = watchTools.find((t) => t.name === 'WatchAgent');
       const out = parseOk(await tool.handler({ session_id: targetId }));
       expect(out.observed.status).toBe('stopped');
       expect(out.observed.last_assistant_message.message.content).toBe('already finished');
@@ -808,7 +828,7 @@ describe('baguette session MCP tools', () => {
           }),
         })
       );
-      const tool = watchTools.find((t) => t.name === 'WatchSession');
+      const tool = watchTools.find((t) => t.name === 'WatchAgent');
       const out = parseOk(await tool.handler({ session_id: targetId }));
       expect(out.observed.status).toBe('failed');
       expect(out.observed.error_message).toBe('Quota exceeded');
@@ -830,7 +850,7 @@ describe('baguette session MCP tools', () => {
       await db('agents')
         .where({ session_id: targetId, is_primary: 1 })
         .update({ status: 'approval' });
-      const tool = watchTools.find((t) => t.name === 'WatchSession');
+      const tool = watchTools.find((t) => t.name === 'WatchAgent');
       const out = parseOk(await tool.handler({ session_id: targetId }));
       expect(out.observed.status).toBe('approval');
     });
@@ -848,7 +868,7 @@ describe('baguette session MCP tools', () => {
         status: 'stopped',
         ...testSessionAgentDefaults,
       });
-      const tool = watchTools.find((t) => t.name === 'WatchSession');
+      const tool = watchTools.find((t) => t.name === 'WatchAgent');
       const first = parseOk(await tool.handler({ session_id: targetId }));
       const second = parseOk(await tool.handler({ session_id: targetId }));
       expect(second.row_id).toBe(first.row_id);
@@ -890,13 +910,13 @@ describe('baguette session MCP tools', () => {
         status: 'stopped',
         ...testSessionAgentDefaults,
       });
-      const tool = watchTools.find((t) => t.name === 'WatchSession');
+      const tool = watchTools.find((t) => t.name === 'WatchAgent');
       const out = parseResult(await tool.handler({ session_id: otherSessionId }));
       expect(out.ok).toBe(false);
     });
 
     it('rejects watching your own session (self-watch would loop)', async () => {
-      const tool = watchTools.find((t) => t.name === 'WatchSession');
+      const tool = watchTools.find((t) => t.name === 'WatchAgent');
       const out = parseResult(await tool.handler({ session_id: watcherSessionId }));
       expect(out.ok).toBe(false);
       expect(out.error).toMatch(/cannot observe itself/);
@@ -925,7 +945,7 @@ describe('baguette session MCP tools', () => {
         notify_on: 'turn_end',
       });
 
-      const tool = watchTools.find((t) => t.name === 'WatchSession');
+      const tool = watchTools.find((t) => t.name === 'WatchAgent');
       const out = parseResult(await tool.handler({ session_id: targetSessionId }));
       expect(out.ok).toBe(false);
       expect(out.error).toMatch(/wake-up loop/);

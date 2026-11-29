@@ -32,12 +32,12 @@ That makes global sessions the natural **orchestrator**: run several repo sessio
 
 Every session has up to four kinds of agents:
 
-| Agent               | Count | What it does                                                                                                                |
-| ------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------- |
-| Primary builder     | 1     | The main chat agent; owns the session's turns and PR flow                                                                   |
-| Additional builders | 0+    | Added from the Agents panel; run in the same worktree with their own config/model                                           |
-| Reviewer            | 0/1   | Reviews the session's diff on demand; posts review issues, does not chat                                                    |
-| Subagents           | 0+    | MCP-only workers spawned by an agent via `StartSubagent`; UI chat is disabled, follow-ups go through `CreateSessionMessage` |
+| Agent               | Count | What it does                                                                                                              |
+| ------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------- |
+| Primary builder     | 1     | The main chat agent; owns the session's turns and PR flow                                                                 |
+| Additional builders | 0+    | Added from the Agents panel; run in the same worktree with their own config/model                                         |
+| Reviewer            | 0/1   | Reviews the session's diff on demand; posts review issues, does not chat                                                  |
+| Subagents           | 0+    | MCP-only workers spawned by an agent via `StartSubagent`; UI chat is disabled, follow-ups go through `CreateAgentMessage` |
 
 Subagents are ideal for background subtasks inside one session (explore the codebase while the builder keeps working, run an isolated analysis, …). They inherit the session's context scope and cannot take UI chat messages — everything is MCP-driven.
 
@@ -93,12 +93,12 @@ When **`source_branch`** is pushed onto the **session branch**, Baguette first t
 Turn-end notifications are first-class subscriptions stored in the `agent_observers` table (observed agent → watcher agent, unique per pair). One mechanism covers both delegation scenarios:
 
 - **Subagent `notify_parent`** — `StartSubagent(notify_parent: true)` inserts an observer row; when the subagent's turn ends (`completed` / `failed`), Baguette posts its result summary back to the parent agent as a user message. Use it when you will end your turn while the subagent still runs; `attach: false` returns immediately instead of waiting up to 30 minutes.
-- **Cross-session watches** — one session's primary agent observes another session's primary agent. Only global sessions can observe other sessions — a repo session cannot watch the sessions it creates, so supervision belongs to a global orchestrator (repo sessions create child sessions without subscriptions). `CreateSession(notify_parent: true)` subscribes atomically when spawning; `WatchSession(session_id, notify_on?)` / `UnwatchSession(session_id)` manage subscriptions on existing sessions (idempotent). Wake-ups fire on transitions only, so `WatchSession` returns the observed agent's current status in its result — if a turn already ended (or the agent is already waiting on user input) by the time you subscribe, handle that state right away instead of waiting for a ping that will not come. Watches that would close a wake-up loop are rejected — an agent cannot observe itself, and mutual or transitive watch cycles are refused because every wake-up starts a real turn for the observer.
+- **Cross-session watches** — one session's primary agent observes another session's primary agent. Only global sessions can observe other sessions — a repo session cannot watch the sessions it creates, so supervision belongs to a global orchestrator (repo sessions create child sessions without subscriptions). `CreateSession(notify_parent: true)` subscribes atomically when spawning; `WatchAgent` (omit `agent_id` for the primary builder; `end_of_turn: true` removes the watcher after one turn) / `UnwatchSession(session_id)` manage subscriptions on existing sessions (idempotent). `sync: true` with `end_of_turn: true` waits inline and does not register a watcher. Wake-ups fire on transitions only, so `WatchAgent` returns the observed agent's current status in its result — if a turn already ended (or the agent is already waiting on user input) by the time you subscribe, handle that state right away instead of waiting for a ping that will not come. Watches that would close a wake-up loop are rejected — an agent cannot observe itself, and mutual or transitive watch cycles are refused because every wake-up starts a real turn for the observer.
 
 A wake-up message carries the observed agent's label, its status, the `/sessions/<id>` path for sessions, a truncated copy of its last assistant message, and the queued-message count. Two extras:
 
 - **Approval pings** — when a watched agent is waiting for user input (an `AskUserQuestions` answer or a plan awaiting review), observers get a "waiting for user input" ping.
-- **`notify_on: "once"`** — the subscription is consumed by the first notification.
+- **`end_of_turn: true`** — the subscription is consumed by the first notification (`notify_on: "once"` on the observer row).
 
 If the watcher is mid-turn when a wake-up lands, the message queues for its next turn. `stopped` turns (user-initiated stops) and archived observer sessions never trigger messages.
 
@@ -106,21 +106,20 @@ If the watcher is mid-turn when a wake-up lands, the message queues for its next
 
 A global-session agent orchestrating child sessions:
 
-1. **Start** each child with `CreateSession(notify_parent: true)`, then **end the turn** — do not block on it. User messages keep queueing normally while the children run. (To manage a session that already exists, `WatchSession` — its result includes the child's current status, so a turn that finished in the meantime can be handled right away.)
+1. **Start** each child with `CreateSession(notify_parent: true)`, then **end the turn** — do not block on it. User messages keep queueing normally while the children run. (To manage a session that already exists, `WatchAgent` — its result includes the child's current status, so a turn that finished in the meantime can be handled right away.)
 2. **Wake-ups arrive automatically** when a child's builder turn finishes or waits for user input. On a wake-up, check `GetSessionStatus` for the cheap snapshot (agent statuses, queued messages, tasks, todo/plan rollup), or `GetAgentMessages` for message bodies; check `PrRead` / `PrWorkflows` for PR/CI state.
-3. **Report to the user**, coalescing several finished children into one progress report, and follow up with `CreateSessionMessage` when needed.
+3. **Report to the user**, coalescing several finished children into one progress report, and follow up with `CreateAgentMessage` when needed.
 
 | Tool                                                                                         | Purpose                                                                                                                       |
 | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `CreateSession(notify_parent: true)`                                                         | Start a child session and subscribe to its turn-end notifications in one call                                                 |
-| `WatchSession(session_id, notify_on?)` / `UnwatchSession(session_id)`                        | Manage turn-end subscriptions (idempotent)                                                                                    |
+| `WatchAgent` / `UnwatchSession(session_id)`                                                  | Subscribe to an agent's turn ends (`end_of_turn` drops the watcher after one), or `sync` + `end_of_turn` to wait inline       |
 | `GetSessionStatus(session_id)`                                                               | Cheap progress snapshot: agent statuses, queued-message counts, last message pointers, running/failed tasks, todo/plan rollup |
 | `SearchSessions`                                                                             | Fleet view — each result includes `builder_status` and `builder_agent_id`                                                     |
-| `AwaitSessionTurn(session_id)`                                                               | Block up to 30 minutes for a child's current turn to finish (non-cancelling on timeout); prefer wake-ups for long waits       |
-| `StopSession(session_id)`                                                                    | Stop a child session's running turns without archiving it                                                                     |
+| `StopAgent`                                                                                  | Stop one agent, or the whole session when `agent_id` is omitted, without archiving it                                         |
 | `PrRead` / `PrComments` / `PrWorkflows` / `PrWorkflowLogs` / `ListGithubPrs` / `GetGithubPr` | Read-only PR/CI inspection for child repo sessions (pass `session_id`)                                                        |
 
-`AwaitSessionTurn` is reserved for short synchronous waits ("wait until tests pass, then tell me") because blocking a turn prevents taking new user messages during it — wake-ups are the default tracking mechanism.
+`WatchAgent` with `sync: true` and `end_of_turn: true` is the short synchronous wait ("wait until tests pass, then tell me") because blocking a turn prevents taking new user messages during it — wake-ups are the default tracking mechanism.
 
 ## Choosing between them
 

@@ -1,6 +1,6 @@
 /**
  * Resolve which agent a StartSubagent / AwaitAgent MCP tool call refers to.
- * @param {'StartSubagent' | 'AwaitAgent' | 'AwaitSubagent'} toolName
+ * @param {'StartSubagent' | 'WatchAgent' | 'StopAgent' | 'AwaitAgent' | 'AwaitSubagent'} toolName
  * @param {Record<string, unknown> | undefined} args
  * @param {Record<string, unknown> | null | undefined} parsedResult
  */
@@ -25,7 +25,12 @@ export function resolveSubagentTargetFromMcpTool(toolName, args, parsedResult) {
     (typeof nested?.status === 'string' ? nested.status : null) ??
     null;
 
-  if (toolName === 'AwaitAgent' || toolName === 'AwaitSubagent') {
+  if (
+    toolName === 'WatchAgent' ||
+    toolName === 'StopAgent' ||
+    toolName === 'AwaitAgent' ||
+    toolName === 'AwaitSubagent'
+  ) {
     if (args?.agent_id != null) agentId = args.agent_id;
     if (args?.agent_ref != null) agentRef = args.agent_ref;
   }
@@ -63,7 +68,7 @@ export function findSessionAgentForSubagentTool(agents, target) {
 
 /**
  * @param {Array<{ id?: number; ref?: number; name?: string; agent_type?: string }> | undefined} agents
- * @param {'StartSubagent' | 'AwaitAgent' | 'AwaitSubagent'} toolName
+ * @param {'StartSubagent' | 'WatchAgent' | 'StopAgent' | 'AwaitAgent' | 'AwaitSubagent'} toolName
  * @param {Record<string, unknown> | undefined} args
  * @param {Record<string, unknown> | null | undefined} parsedResult
  */
@@ -124,7 +129,7 @@ export function findRunningStartSubagentInSession(agents, name, parentAgentId) {
 /**
  * Session agent to open in chat for this MCP subagent tool call, if known.
  * @param {Array<{ id?: number; ref?: number; name?: string; agent_type?: string; status?: string; parent_agent_id?: number | null }> | undefined} agents
- * @param {'StartSubagent' | 'AwaitAgent' | 'AwaitSubagent'} toolName
+ * @param {'StartSubagent' | 'WatchAgent' | 'StopAgent' | 'AwaitAgent' | 'AwaitSubagent'} toolName
  * @param {Record<string, unknown> | undefined} args
  * @param {Record<string, unknown> | null | undefined} parsedResult
  * @param {{ parentAgentId?: number | null; isRunning?: boolean }} [options]

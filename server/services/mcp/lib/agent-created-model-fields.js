@@ -12,7 +12,7 @@ const MODEL_PARAMS_FIELD = z
 
 /**
  * Model arguments exposed on CreateSession, StartSubagent, and loop tools.
- * With `patch` the fields are all optional and fit a patch schema (UpdateLoop),
+ * With `patch` the fields are all optional and fit a patch schema (UpsertLoop),
  * where nothing should be required and an unrelated patch must not be blocked.
  * @param {string} mode
  * @param {{ patch?: boolean }} [opts]

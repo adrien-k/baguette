@@ -147,22 +147,17 @@ export const SUBAGENT_EXCLUDED_MCP_TOOLS = [
   'GitPush',
   'StartSubagent',
   'CreateSession',
-  'CreateLoop',
-  'UpdateLoop',
+  'UpsertLoop',
   'DeleteLoop',
-  'CreateSkill',
-  'UpdateSkill',
+  'UpsertSkill',
   'DeleteSkill',
   'ConfigRepoPrompt',
   'StartReview',
   'ContinueReview',
-  // Fleet orchestration is the parent's job: a subagent must not stop sessions
-  // (including its own parent's turn), subscribe to wake-ups that dispatch
-  // subagent turns outside the parent's control, or inspect/await other sessions.
-  'StopSession',
-  'WatchSession',
+  // Fleet orchestration is the parent's job: a subagent must not unsubscribe
+  // wake-ups or inspect other sessions. StopAgent and WatchAgent stay available;
+  // those tools reject a session-wide stop and a persistent subscription.
   'UnwatchSession',
-  'AwaitSessionTurn',
   'GetSessionStatus',
   'PrComment',
   'EditPrComment',
@@ -183,12 +178,9 @@ export const SUBAGENT_EXCLUDED_MCP_TOOLS = [
  */
 export const EXTERNAL_MCP_EXCLUDED_TOOLS = [
   'StartSubagent',
-  'AwaitAgent',
-  'StopSubagent',
-  'StopSession',
-  'WatchSession',
+  'StopAgent',
+  'WatchAgent',
   'UnwatchSession',
-  'AwaitSessionTurn',
 ];
 
 export const GLOBAL_SESSION_EXCLUDED_MCP_TOOLS = [

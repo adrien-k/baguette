@@ -17,7 +17,7 @@ export async function assertReviewNotInProgress(db, sessionId) {
 
 /**
  * Review notify_parent may only wake an observer in the reviewed session or a global orchestrator
- * (same rule as WatchSession / CreateSession notify_parent).
+ * (same rule as WatchAgent / CreateSession notify_parent).
  */
 export async function assertReviewNotifyObserver(
   db,

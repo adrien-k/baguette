@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { z } from 'zod';
 import { createTestDb } from '../../../../test-utils/db.js';
 import { ensureTestMockConfig } from '../../../../test-utils/agent-configs.js';
-import { createUpdateLoopTool } from '../update-loop.js';
+import { createUpsertLoopTool } from '../upsert-loop.js';
 import {
   MOCK_SECONDARY_MODEL_ID,
   MOCK_STANDARD_MODEL_ID,
@@ -15,7 +15,7 @@ import { MCP_AGENT_CREATED_MODEL_NOT_ALLOWED_ERROR } from '../../../agent-mcp-mo
 
 const db = createTestDb();
 
-describe('UpdateLoop MCP tool', () => {
+describe('UpsertLoop MCP tool', () => {
   let userId;
   let configId;
   let patchSpy;
@@ -69,7 +69,7 @@ describe('UpdateLoop MCP tool', () => {
     await db('users')
       .where({ id: userId })
       .update({ subagent_default_mode: SUBAGENT_DEFAULT_PRESET });
-    const tool = createUpdateLoopTool(patchToolCtx(SUBAGENT_DEFAULT_PRESET));
+    const tool = createUpsertLoopTool(patchToolCtx(SUBAGENT_DEFAULT_PRESET));
     expect(tool.schema.preset_model_id.safeParse(undefined).success).toBe(true);
     const parsed = z.object(tool.schema).safeParse({
       loop_id: 7,
@@ -83,7 +83,7 @@ describe('UpdateLoop MCP tool', () => {
     await db('users')
       .where({ id: userId })
       .update({ subagent_default_mode: SUBAGENT_DEFAULT_PRESET });
-    const tool = createUpdateLoopTool(patchToolCtx(SUBAGENT_DEFAULT_PRESET));
+    const tool = createUpsertLoopTool(patchToolCtx(SUBAGENT_DEFAULT_PRESET));
     const result = payload(await tool.handler({ loop_id: 7, enabled: false }));
     expect(result.ok).toBe(true);
     expect(patchSpy).toHaveBeenCalledTimes(1);
@@ -95,7 +95,7 @@ describe('UpdateLoop MCP tool', () => {
   });
 
   it('accepts an unrelated patch in inherit mode without touching the loop model', async () => {
-    const tool = createUpdateLoopTool(patchToolCtx(null));
+    const tool = createUpsertLoopTool(patchToolCtx(null));
     const result = payload(await tool.handler({ loop_id: 7, name: 'Renamed' }));
     expect(result.ok).toBe(true);
     expect(patchSpy).toHaveBeenCalledWith(7, { name: 'Renamed' }, expect.anything());
@@ -107,7 +107,7 @@ describe('UpdateLoop MCP tool', () => {
       .where({ id: userId })
       .update({ subagent_default_mode: SUBAGENT_DEFAULT_PRESET });
     const presetId = await insertPreset();
-    const tool = createUpdateLoopTool(patchToolCtx(SUBAGENT_DEFAULT_PRESET));
+    const tool = createUpsertLoopTool(patchToolCtx(SUBAGENT_DEFAULT_PRESET));
     const result = payload(
       await tool.handler({ loop_id: 7, preset_model_id: presetId, name: 'New name' })
     );
@@ -128,7 +128,7 @@ describe('UpdateLoop MCP tool', () => {
     await db('users')
       .where({ id: userId })
       .update({ subagent_default_mode: SUBAGENT_DEFAULT_PRESET });
-    const tool = createUpdateLoopTool(patchToolCtx(SUBAGENT_DEFAULT_PRESET));
+    const tool = createUpsertLoopTool(patchToolCtx(SUBAGENT_DEFAULT_PRESET));
     const result = payload(
       await tool.handler({
         loop_id: 7,
@@ -143,7 +143,7 @@ describe('UpdateLoop MCP tool', () => {
 
   it('applies a raw model patch when the policy is Any preset or model', async () => {
     await db('users').where({ id: userId }).update({ subagent_default_mode: SUBAGENT_DEFAULT_ANY });
-    const tool = createUpdateLoopTool(patchToolCtx(SUBAGENT_DEFAULT_ANY));
+    const tool = createUpsertLoopTool(patchToolCtx(SUBAGENT_DEFAULT_ANY));
     const result = payload(
       await tool.handler({
         loop_id: 7,

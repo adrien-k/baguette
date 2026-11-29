@@ -81,20 +81,16 @@ export function createConfigureMcpServerTool(ctx) {
     name: 'ConfigureMcpServer',
     description:
       'Add or update an outbound HTTP or SSE MCP server for the signed-in user. ' +
-      'Bearer tokens, extra headers, and the OAuth client secret are stored encrypted. ' +
-      'Set description to tell the agent when and why to use the server; it is shown in the session context. ' +
-      'Pass description as null or an empty string to clear it. ' +
-      'Omit secret fields on update to leave them unchanged. ' +
       'Pass start_oauth true to begin MCP OAuth. When the result includes authorization_url, ' +
-      'send that URL to the user and tell them to open it in the same browser where they are signed in to Baguette. ' +
-      'Do not ask them to paste a code. After they approve, Baguette finishes the flow and sends them to Settings → Integrations ' +
-      '(also returned as settings_url). The server attaches on the next turn, not the current one. ' +
-      'Pi skips SSE servers. The name baguette is reserved.',
+      'send that URL and tell the user to open it in the same browser where they are signed in to Baguette. ' +
+      'Do not ask them to paste a code. After they approve, tokens show up under Settings → Integrations (settings_url). ' +
+      'The server attaches on the next turn, not this one. Pi skips SSE servers. The name baguette is reserved. ' +
+      'Omit secrets on update to leave them unchanged. An empty description or bearer_token clears that field.',
     schema: {
       name: z
         .string()
         .describe(
-          'Server name agents see as the tool namespace. Letters, numbers, underscores, and hyphens. Matches an existing server case-insensitively.'
+          'Tool namespace. Letters, numbers, underscores, and hyphens. Case-insensitive match.'
         ),
       transport: z
         .enum(['http', 'sse'])
@@ -105,15 +101,11 @@ export function createConfigureMcpServerTool(ctx) {
         .string()
         .nullable()
         .optional()
-        .describe(
-          'Optional guidance for agents: when and why this server should be used. Empty string or null clears it.'
-        ),
+        .describe('When and why to use this server. Empty string or null clears it.'),
       auth_method: z
         .enum(['none', 'bearer', 'oauth'])
         .optional()
-        .describe(
-          'How agents authenticate: none (public), bearer token, or oauth. Smart connect is used when the server supports dynamic client registration, otherwise paste oauth_client_id.'
-        ),
+        .describe('none, bearer, or oauth. Paste oauth_client_id if registration is not dynamic.'),
       enabled: z
         .boolean()
         .optional()

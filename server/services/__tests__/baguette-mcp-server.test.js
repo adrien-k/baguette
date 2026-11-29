@@ -323,10 +323,10 @@ describe('builder MCP tool registry', () => {
     expect(names).toContain('StartReview');
     expect(names).toContain('ContinueReview');
     const push = tools.find((t) => t.name === 'GitPush');
-    expect(push.description).toMatch(/not for regular turn work/i);
+    expect(push.description).toMatch(/not for a normal turn/i);
     expect(push.description).toMatch(/approval/i);
     expect(push.description).toMatch(/isolated subagent/i);
-    expect(push.description).toMatch(/no need to merge/i);
+    expect(push.description).toMatch(/source_branch/);
   });
 
   it('keeps GitHub PR tools for github remotes with a token', async () => {
@@ -394,10 +394,7 @@ describe('builder MCP tool registry', () => {
     expect(names).not.toContain('GitPush');
     // Fleet orchestration stays with the parent: subagents must not stop sessions
     // (including their own parent's turn), arm wake-ups, or inspect/await other sessions.
-    expect(names).not.toContain('StopSession');
-    expect(names).not.toContain('WatchSession');
     expect(names).not.toContain('UnwatchSession');
-    expect(names).not.toContain('AwaitSessionTurn');
     expect(names).not.toContain('GetSessionStatus');
     expect(names).toContain('CreatePlan');
     expect(names).toContain('StartPlan');
@@ -405,8 +402,8 @@ describe('builder MCP tool registry', () => {
     expect(names).toContain('EditPlan');
     expect(names).toContain('CompletePlan');
     expect(names).toContain('ListAgents');
-    expect(names).toContain('AwaitAgent');
-    expect(names).toContain('StopSubagent');
+    expect(names).toContain('WatchAgent');
+    expect(names).toContain('StopAgent');
     expect(names).toContain('CurrentSessionInfo');
     expect(names).toContain('PrRead');
     expect(names).toContain('RunTask');

@@ -25,7 +25,7 @@ describe('buildExternalMcpToolList', () => {
     const tools = buildExternalMcpToolList({ id: 1 }, app);
     const names = tools.map((t) => t.name);
     expect(names).toContain('CreateSession');
-    expect(names).toContain('CreateSessionMessage');
+    expect(names).toContain('CreateAgentMessage');
     expect(names).toContain('SearchSessions');
     expect(names).toContain('ListAgents');
   });
@@ -34,6 +34,6 @@ describe('buildExternalMcpToolList', () => {
     const tools = buildBaseAgentTools({ id: 1 }, app);
     const names = tools.map((t) => t.name);
     expect(names).toContain('StartSubagent');
-    expect(names).toContain('WatchSession');
+    expect(names).toContain('WatchAgent');
   });
 });

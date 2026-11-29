@@ -9,11 +9,11 @@ const LIST_DESCRIPTION =
 const READ_DESCRIPTION =
   'Load one skill by the exact label from ListSkills. Returns label, description, source, and full content. Use this when a skill description matches the task, then follow that content.';
 
-const CREATE_DESCRIPTION =
-  'Create a skill saved on this account (Settings → Skills). Label must be unique per account. Agents can later discover it via ListSkills and load it with ReadSkill.';
-
-const UPDATE_DESCRIPTION =
-  'Update one of this account’s skills (Settings → Skills). Identify it with skill_id or label (as returned by ListSkills), then pass only the fields to change. Use new_label to rename a skill.';
+const UPSERT_DESCRIPTION =
+  'Create or update a skill saved on this account (Settings → Skills). ' +
+  'Omit skill_id to create: label, description, and content are required, and label must be unique per account. ' +
+  'Pass skill_id to update that skill; include only the fields to change. label renames it. ' +
+  'Agents discover skills via ListSkills and load them with ReadSkill.';
 
 const DELETE_DESCRIPTION =
   'Delete a skill from this account (Settings → Skills) permanently. Identify it with skill_id or label from ListSkills.';
@@ -105,64 +105,58 @@ export function createReadSkillTool(ctx) {
   };
 }
 
-export function createCreateSkillTool(ctx) {
+export function createUpsertSkillTool(ctx) {
   const { app, userId } = ctx;
   return {
-    name: 'CreateSkill',
-    description: CREATE_DESCRIPTION,
+    name: 'UpsertSkill',
+    description: UPSERT_DESCRIPTION,
     schema: {
-      label: z.string().describe('Short single-line label; unique among this account’s skills'),
-      description: z.string().describe('When the agent should use this skill'),
+      skill_id: z
+        .number()
+        .int()
+        .optional()
+        .describe('Skill id from ListSkills. Omit to create; pass to update that skill'),
+      label: z
+        .string()
+        .optional()
+        .describe('Skill label. Required when creating. When skill_id is set, renames the skill'),
+      description: z
+        .string()
+        .optional()
+        .describe('When the agent should use this skill. Required when creating'),
       content: z
         .string()
-        .describe('Full instructions the agent should follow after loading this skill'),
+        .optional()
+        .describe(
+          'Full instructions the agent should follow after loading this skill. Required when creating'
+        ),
     },
-    handler: async ({ label, description, content }) => {
-      if (typeof label !== 'string') return fail('label is required');
-      if (typeof description !== 'string') return fail('description is required');
-      if (typeof content !== 'string') return fail('content is required');
-      try {
-        const skill = await app
-          .service('skills')
-          .create({ label, description, content }, skillParamsFor(userId));
-        return ok({ skill: settingsSkillToApi(skill) });
-      } catch (err) {
-        return fail(err.message);
+    handler: async ({ skill_id, label, description, content }) => {
+      if (skill_id == null) {
+        if (typeof label !== 'string' || !label.trim()) return fail('label is required');
+        if (typeof description !== 'string') return fail('description is required');
+        if (typeof content !== 'string') return fail('content is required');
+        try {
+          const skill = await app
+            .service('skills')
+            .create({ label, description, content }, skillParamsFor(userId));
+          return ok({ skill: settingsSkillToApi(skill) });
+        } catch (err) {
+          return fail(err.message);
+        }
       }
-    },
-  };
-}
 
-export function createUpdateSkillTool(ctx) {
-  const { app, userId } = ctx;
-  return {
-    name: 'UpdateSkill',
-    description: UPDATE_DESCRIPTION,
-    schema: {
-      skill_id: z.number().int().optional().describe('Skill id from ListSkills'),
-      label: z.string().optional().describe('Current label of the skill to update'),
-      new_label: z.string().optional().describe('Replacement label (rename)'),
-      description: z.string().optional().describe('Replacement description'),
-      content: z.string().optional().describe('Replacement content'),
-    },
-    handler: async (params) => {
-      const identifierErr = identifierError(params ?? {});
-      if (identifierErr) return fail(identifierErr);
-
-      const { skill_id, label, new_label, description, content } = params;
       const patch = {};
-      if (new_label !== undefined) patch.label = new_label;
+      if (label !== undefined) patch.label = label;
       if (description !== undefined) patch.description = description;
       if (content !== undefined) patch.content = content;
       if (Object.keys(patch).length === 0) {
-        return fail('Include at least one of new_label, description, or content to change');
+        return fail('Include at least one of label, description, or content to change');
       }
 
       try {
-        const skill = await findOwnSkill(app, userId, { skillId: skill_id, label });
-        if (!skill) {
-          return fail(`Skill was not found (skill_id: ${skill_id ?? '—'}, label: ${label ?? '—'})`);
-        }
+        const skill = await findOwnSkill(app, userId, { skillId: skill_id });
+        if (!skill) return fail(`Skill was not found (skill_id: ${skill_id})`);
         const updated = await app.service('skills').patch(skill.id, patch, skillParamsFor(userId));
         return ok({ skill: settingsSkillToApi(updated) });
       } catch (err) {

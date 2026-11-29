@@ -17,12 +17,12 @@ export default function SetPrimaryConfirmModal({ agent, onConfirm, onCancel, loa
 
       <ul className={`list-disc pl-5 space-y-1.5 text-sm ${TEXT_SECONDARY} mb-4`}>
         <li>
-          Messages sent without picking an agent, and MCP tools that omit <code>agent_ref</code>, go
+          Messages sent without picking an agent, and MCP tools that omit <code>agent_id</code>, go
           to the primary builder.
         </li>
         <li>
-          Session-level waits such as <code>AwaitSessionTurn</code> track the primary builder&apos;s
-          turn.
+          <code>WatchAgent</code> and <code>StopAgent</code> without an agent id follow the primary
+          builder (a wait, or a stop of the whole session).
         </li>
         <li>
           The current primary builder becomes a secondary builder. Its chat history is unchanged.

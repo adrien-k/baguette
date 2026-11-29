@@ -3,8 +3,9 @@ import http from 'node:http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { ZodRawShapeCompat } from '@modelcontextprotocol/sdk/server/zod-compat.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { ListToolsRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { MCP_AWAIT_TIMEOUT_MS } from '../../../shared/mcp-await-timeout.js';
+import { buildAcpToolListings } from './mcp-tool-listing.ts';
 import {
   withAcpMcpProgressKeepalive,
   type McpBridgeToolHandlerExtra,
@@ -98,6 +99,8 @@ export async function startAcpMcpBridge(
     queue.push({ raw, isError });
   };
 
+  const listedTools = buildAcpToolListings(tools);
+
   const server = http.createServer(async (req, res) => {
     const pathname = (req.url ?? '/').split('?')[0];
     if (pathname !== '/mcp') {
@@ -169,6 +172,11 @@ export async function startAcpMcpBridge(
 
     try {
       await mcp.connect(transport);
+      // Replace the SDK listing so Antigravity receives schemas that fit its
+      // per-tool and catalog size limits. tools/call still validates with Zod.
+      mcp.server.setRequestHandler(ListToolsRequestSchema, () => ({
+        tools: listedTools,
+      }));
       await transport.handleRequest(req, res, body);
     } catch (err) {
       if (!res.headersSent) {

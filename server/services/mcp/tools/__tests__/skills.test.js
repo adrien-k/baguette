@@ -8,8 +8,7 @@ import { registerSkillsService } from '../../../feathers/skills.service.js';
 import {
   createListSkillsTool,
   createReadSkillTool,
-  createCreateSkillTool,
-  createUpdateSkillTool,
+  createUpsertSkillTool,
   createDeleteSkillTool,
 } from '../skills.js';
 
@@ -96,7 +95,7 @@ describe('skill MCP tools', () => {
   });
 
   it('creates a skill and returns it without other users seeing it', async () => {
-    const result = await createCreateSkillTool({ app, userId: alice.id }).handler({
+    const result = await createUpsertSkillTool({ app, userId: alice.id }).handler({
       label: 'Migration notes',
       description: 'Use when editing SQLite migrations',
       content: 'Beware of Knex table rebuilds.',
@@ -114,31 +113,29 @@ describe('skill MCP tools', () => {
   });
 
   it('rejects duplicate labels and missing fields on create', async () => {
-    const dup = await createCreateSkillTool({ app, userId: alice.id }).handler({
+    const dup = await createUpsertSkillTool({ app, userId: alice.id }).handler({
       label: 'Review checklist',
       description: 'dup',
       content: 'dup',
     });
     expect(payload(dup)).toMatchObject({ ok: false });
 
-    const noContent = await createCreateSkillTool({ app, userId: alice.id }).handler({
+    const noContent = await createUpsertSkillTool({ app, userId: alice.id }).handler({
       label: 'Incomplete',
       description: 'no content',
     });
     expect(payload(noContent)).toMatchObject({ ok: false });
   });
 
-  it('updates by label, by id, and renames via new_label', async () => {
-    const renamed = await createUpdateSkillTool({ app, userId: alice.id }).handler({
-      label: 'Review checklist',
-      new_label: 'PR review',
-    });
+  it('updates by skill_id, including a rename', async () => {
+    const tool = createUpsertSkillTool({ app, userId: alice.id });
+    const listed = payload(await createListSkillsTool({ app, userId: alice.id }).handler());
+    const skillId = listed.skills.find((s) => s.label === 'Review checklist').id;
+
+    const renamed = await tool.handler({ skill_id: skillId, label: 'PR review' });
     expect(payload(renamed)).toMatchObject({ ok: true, skill: { label: 'PR review' } });
 
-    const updated = await createUpdateSkillTool({ app, userId: alice.id }).handler({
-      label: 'PR review',
-      content: 'Check for toasts too.',
-    });
+    const updated = await tool.handler({ skill_id: skillId, content: 'Check for toasts too.' });
     const skillData = payload(updated).skill;
     expect(skillData).toMatchObject({
       label: 'PR review',
@@ -146,37 +143,30 @@ describe('skill MCP tools', () => {
       description: 'Use when reviewing a pull request',
     });
 
-    const byId = await createUpdateSkillTool({ app, userId: alice.id }).handler({
+    const byId = await tool.handler({
       skill_id: skillData.id,
       description: 'Use when reviewing any pull request',
     });
     expect(payload(byId).skill.description).toBe('Use when reviewing any pull request');
   });
 
-  it('update errors: unknown skill, nothing to change, no identifier', async () => {
-    const unknown = await createUpdateSkillTool({ app, userId: alice.id }).handler({
-      label: 'Nope',
-      description: 'x',
-    });
+  it('update errors: unknown skill, other user, nothing to change, create missing fields', async () => {
+    const tool = createUpsertSkillTool({ app, userId: alice.id });
+    const unknown = await tool.handler({ skill_id: 9999, description: 'x' });
     expect(payload(unknown)).toMatchObject({ ok: false });
 
-    const bobSkill = await createUpdateSkillTool({ app, userId: alice.id }).handler({
-      label: 'Bob secret',
-      description: 'x',
-    });
+    const bobListed = payload(await createListSkillsTool({ app, userId: bob.id }).handler());
+    const bobId = bobListed.skills.find((s) => s.label === 'Bob secret').id;
+    const bobSkill = await tool.handler({ skill_id: bobId, description: 'x' });
     expect(payload(bobSkill)).toMatchObject({ ok: false });
 
-    const noChange = await createUpdateSkillTool({ app, userId: alice.id }).handler({
-      label: 'Review checklist',
-    });
+    const listed = payload(await createListSkillsTool({ app, userId: alice.id }).handler());
+    const skillId = listed.skills.find((s) => s.label === 'Review checklist').id;
+    const noChange = await tool.handler({ skill_id: skillId });
     expect(payload(noChange)).toMatchObject({ ok: false });
 
-    const noIdentifier = await createUpdateSkillTool({ app, userId: alice.id }).handler({
-      description: 'x',
-    });
-    expect(payload(noIdentifier)).toMatchObject({
-      ok: false,
-    });
+    const missingFields = await tool.handler({ description: 'x' });
+    expect(payload(missingFields)).toMatchObject({ ok: false });
   });
 
   it('lists and reads built-in skills', async () => {

@@ -22,7 +22,7 @@ export async function rejectNonMcpMessageToSubagentBuilder(context) {
   const agent = await getAgentById(context.app.get('db'), agentId);
   if (agent?.agent_type === 'subagent') {
     throw new BadRequest(
-      'This agent only accepts new messages via MCP (StartSubagent or CreateSessionMessage).'
+      'This agent only accepts new messages via MCP (StartSubagent or CreateAgentMessage).'
     );
   }
   return context;

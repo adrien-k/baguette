@@ -47,12 +47,12 @@ function loopBodySchema(modelFields) {
   };
 }
 
-/** CreateLoop: creation must satisfy the Agent-created model policy (e.g. a preset in Presets-only mode). */
+/** UpsertLoop create: creation must satisfy the Agent-created model policy (e.g. a preset in Presets-only mode). */
 export function loopCreateSchema(mode) {
   return loopBodySchema(agentCreatedModelSchemaFields(mode));
 }
 
-/** UpdateLoop: nothing but loop_id is required, and an unrelated patch never needs model fields. */
+/** UpsertLoop update: nothing but loop_id is required, and an unrelated patch never needs model fields. */
 export function loopPatchSchema(mode) {
   return loopBodySchema(agentCreatedModelSchemaFields(mode, { patch: true }));
 }

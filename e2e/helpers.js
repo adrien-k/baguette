@@ -636,7 +636,7 @@ export async function seedE2eSessionPlan(page, { markdown } = {}) {
   return res.json();
 }
 
-/** Insert an MCP-styled user row for UI tests (matches CreateSessionMessage storage). */
+/** Insert an MCP-styled user row for UI tests (matches CreateAgentMessage storage). */
 export async function seedE2eMcpUserMessage({ targetSessionId, content, mcpSender }) {
   const { buildMcpUserMessageJson } =
     await import('../server/services/mcp/lib/session-resolution.js');

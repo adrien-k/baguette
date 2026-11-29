@@ -16,7 +16,7 @@ export function isLoopUserMessage(parsed) {
   return parsed?.type === 'user' && (parsed.source === 'loop' || parsed.subtype === 'loop');
 }
 
-/** User message injected via Baguette MCP (CreateSessionMessage, etc.). */
+/** User message injected via Baguette MCP (CreateAgentMessage, etc.). */
 export function isMcpUserMessage(parsed) {
   return parsed?.type === 'user' && (parsed.source === 'mcp' || parsed.subtype === 'mcp');
 }

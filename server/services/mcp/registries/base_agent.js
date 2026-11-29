@@ -7,8 +7,8 @@ import { createListModelsTool } from '../tools/list-models.js';
 import { createListPresetModelsTool } from '../tools/list-preset-models.js';
 import { createStartSubagentTool } from '../tools/start-subagent.js';
 import { createListAgentsTool } from '../tools/list-agents.js';
-import { createAwaitAgentTool } from '../tools/await-agent.js';
-import { createStopSubagentTool } from '../tools/stop-subagent.js';
+import { createWatchAgentTool } from '../tools/watch-agent.js';
+import { createStopAgentTool } from '../tools/stop-agent.js';
 import { createCreateSessionTool } from '../tools/create-session.js';
 import { createSearchSessionsTool } from '../tools/search-sessions.js';
 import { createGetSessionTool } from '../tools/get-session.js';
@@ -16,17 +16,12 @@ import { createGetSessionStatusTool } from '../tools/get-session-status.js';
 import { createGetSessionUsageLimitsTool } from '../tools/get-session-usage-limits.js';
 import { createPrReadTool } from '../tools/pr-read.js';
 import { createListRunningTasksTool } from '../tools/list-running-tasks.js';
-import { createCreateSessionMessageTool } from '../tools/create-session-message.js';
+import { createCreateAgentMessageTool } from '../tools/create-agent-message.js';
 import { createGetAgentMessagesTool } from '../tools/get-agent-messages.js';
-import { createGetSessionMessageTool } from '../tools/get-session-message.js';
-import { createWatchSessionTool } from '../tools/watch-session.js';
 import { createUnwatchSessionTool } from '../tools/unwatch-session.js';
-import { createAwaitSessionTurnTool } from '../tools/await-session-turn.js';
-import { createStopSessionTool } from '../tools/stop-session.js';
 import { createListLoopsTool } from '../tools/list-loops.js';
 import { createGetLoopTool } from '../tools/get-loop.js';
-import { createCreateLoopTool } from '../tools/create-loop.js';
-import { createUpdateLoopTool } from '../tools/update-loop.js';
+import { createUpsertLoopTool } from '../tools/upsert-loop.js';
 import { createDeleteLoopTool } from '../tools/delete-loop.js';
 import {
   createListMissingModelPricesTool,
@@ -37,8 +32,7 @@ import {
   createDeleteSkillTool,
   createListSkillsTool,
   createReadSkillTool,
-  createCreateSkillTool,
-  createUpdateSkillTool,
+  createUpsertSkillTool,
 } from '../tools/skills.js';
 
 function sessionToolsFromContext(ctx) {
@@ -49,13 +43,11 @@ function sessionToolsFromContext(ctx) {
     createGetSessionUsageLimitsTool(ctx),
     createPrReadTool(ctx),
     createListRunningTasksTool(ctx),
-    createCreateSessionMessageTool(ctx),
+    createCreateAgentMessageTool(ctx),
     createGetAgentMessagesTool(ctx),
-    createGetSessionMessageTool(ctx),
-    createWatchSessionTool(ctx),
+    createWatchAgentTool(ctx),
     createUnwatchSessionTool(ctx),
-    createAwaitSessionTurnTool(ctx),
-    createStopSessionTool(ctx),
+    createStopAgentTool(ctx),
   ];
 }
 
@@ -63,8 +55,7 @@ function loopToolsFromContext(ctx) {
   return [
     createListLoopsTool(ctx),
     createGetLoopTool(ctx),
-    createCreateLoopTool(ctx),
-    createUpdateLoopTool(ctx),
+    createUpsertLoopTool(ctx),
     createDeleteLoopTool(ctx),
   ];
 }
@@ -85,8 +76,7 @@ export function buildBaseAgentTools(user, app, { callerSession = null, callerAge
   return [
     createListSkillsTool(ctx),
     createReadSkillTool(ctx),
-    createCreateSkillTool(ctx),
-    createUpdateSkillTool(ctx),
+    createUpsertSkillTool(ctx),
     createDeleteSkillTool(ctx),
     createListReposTool(ctx),
     createListBranchesTool(ctx),
@@ -94,8 +84,6 @@ export function buildBaseAgentTools(user, app, { callerSession = null, callerAge
     createListPresetModelsTool(ctx),
     createStartSubagentTool(ctx),
     createListAgentsTool(ctx),
-    createAwaitAgentTool(ctx),
-    createStopSubagentTool(ctx),
     createCreateSessionTool(ctx),
     createListMissingModelPricesTool(ctx),
     createUpdateModelPricingTool(ctx),

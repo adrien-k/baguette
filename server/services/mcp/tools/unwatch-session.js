@@ -8,7 +8,7 @@ export function createUnwatchSessionTool(ctx) {
     name: 'UnwatchSession',
     description:
       'Unsubscribe this session from a watched session’s turn-end notifications (removes every observer row your session holds for it). ' +
-      'Pass the session_id you previously passed to WatchSession or created with CreateSession(notify_parent: true).',
+      'Pass the session_id you previously passed to WatchAgent or created with CreateSession(notify_parent: true).',
     schema: {
       session_id: z.number().int().describe('Watched session numeric id'),
     },

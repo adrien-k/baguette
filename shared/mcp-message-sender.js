@@ -1,5 +1,5 @@
 /**
- * Who injected an MCP user message (`CreateSessionMessage`, `StartSubagent`, …).
+ * Who injected an MCP user message (`CreateAgentMessage`, `StartSubagent`, …).
  *
  * @typedef {SessionMcpMessageSender | ExternalMcpMessageSender} McpMessageSender
  */

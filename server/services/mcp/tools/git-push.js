@@ -28,7 +28,10 @@ export function createGitPushTool(ctx) {
   return {
     name: 'GitPush',
     description:
-      'Push the session work to origin. NOT for regular turn work: Baguette pushes and syncs the PR automatically after each turn — calling this for a plain session-branch push with auto-push on only duplicates that. A plain session-branch push with auto-push on goes through immediately (no Push modal). Auto-push off, a different target branch, source_branch, or force opens the Push approval modal for the user to confirm — except when auto-push is on and the target is a repository-configured **agent fixed push branch** (see CurrentSessionInfo `agent_fixed_push_branches`): a non-force push to that branch goes through without approval even with source_branch or a non-session target. Auto-push off still opens the Push modal for every GitPush, including fixed targets. When the Push approval modal opens, end your turn immediately after that tool result (like AskUserQuestions / interactive CreatePlan); Baguette posts the outcome back in chat when the user acts. Valid pattern: after an isolated subagent finishes on its own branch, call GitPush with source_branch set to that branch (no need to merge into the session worktree first); use branch to publish onto a shared integration branch listed in `agent_fixed_push_branches` (e.g. development) or the session remote. Always pass reason with a short explanation of why the push is needed; it is shown to the user in the approval when one is required. While the approval is open, do not retry and do not push via shell git — the push runs once the user confirms.',
+      'Push the session work to origin. Not for a normal turn: Baguette already pushes and syncs the PR when auto-push is on. ' +
+      'When the Push approval modal opens, end your turn immediately and do not retry or shell-push; Baguette posts the outcome as the next user message. ' +
+      'Auto-push off, a different target branch, source_branch, or force asks for approval, except a non-force push to an agent fixed push branch (CurrentSessionInfo agent_fixed_push_branches) while auto-push is on. ' +
+      'After an isolated subagent finishes, pass source_branch (its subagent_local_branch) and branch (the integration target). Always pass reason when approval is required.',
     schema: {
       branch: z
         .string()
