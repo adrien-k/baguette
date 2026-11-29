@@ -49,6 +49,14 @@ export function isSteerableUserMessage(parsed) {
   return isHumanUserMessage(parsed) || isMcpUserMessage(parsed);
 }
 
+/**
+ * User message delivered into the running turn (`force` on the message row).
+ * Shown in chat outside the Worked group; tool calls before and after stay in one run.
+ */
+export function isSteeringUserMessage(msg) {
+  return msg?.type === 'user' && msg.force === true && isTurnStartingUserMessage(msg);
+}
+
 /** User-typed chat message (not Baguette-injected, not a tool-result carrier). */
 export function isHumanUserMessage(parsed) {
   if (parsed?.type !== 'user') return false;

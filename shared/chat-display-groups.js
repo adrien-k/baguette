@@ -1,8 +1,9 @@
-import { isTurnStartingUserMessage } from './turn-model.js';
+import { isSteeringUserMessage, isTurnStartingUserMessage } from './turn-model.js';
 
 /**
  * First user (or Baguette/loop/MCP) message per `turn_id` starts a Worked span; later
- * rows with the same `turn_id` are steering or in-turn follow-ups and fold into Worked.
+ * same-turn Baguette/reviewer follow-ups may fold into Worked. Steering (`force`) rows
+ * render as normal user messages and do not split or join the Worked run.
  */
 function computeTurnInitiatingUserFlags(messages) {
   const flags = new Array(messages.length).fill(false);
@@ -165,6 +166,7 @@ function assistantIsMidTurn(msg, context) {
 export function isChatGroupBoundary(msg, context) {
   if (isTurnEndChatMessage(msg)) return true;
   if (msg?.type === 'user') {
+    if (isSteeringUserMessage(msg)) return false;
     return isTurnStartingUserMessage(msg) && turnInitiatesWorkedSpan(context);
   }
   return isChatAnchorMessage(msg) && !assistantIsMidTurn(msg, context);
@@ -178,6 +180,7 @@ export function isChatWorkMessage(msg, context) {
   if (!msg) return false;
   if (isTurnEndChatMessage(msg)) return false;
   if (msg.type === 'user') {
+    if (isSteeringUserMessage(msg)) return false;
     return isTurnStartingUserMessage(msg) && !turnInitiatesWorkedSpan(context);
   }
   if (msg.type === 'tool_call') return true;
@@ -262,19 +265,30 @@ export function groupChatDisplayMessages(messages, opts = {}) {
     turnInitiatingUser,
   });
   const items = [];
-  let i = 0;
-  while (i < messages.length) {
+  let workRun = [];
+  let workStartIndex = -1;
+
+  const flushWork = () => {
+    if (workRun.length === 0) return;
+    pushWorkRun(items, workRun, workStartIndex, { flat: flatWorkRuns });
+    workRun = [];
+    workStartIndex = -1;
+  };
+
+  for (let i = 0; i < messages.length; i++) {
     const msg = messages[i];
-    if (!isChatWorkMessage(msg, groupContext(i))) {
+    if (isSteeringUserMessage(msg)) {
       items.push({ kind: 'message', message: msg, index: i });
-      i += 1;
       continue;
     }
-    let j = i;
-    while (j < messages.length && isChatWorkMessage(messages[j], groupContext(j))) j += 1;
-    const run = messages.slice(i, j);
-    pushWorkRun(items, run, i, { flat: flatWorkRuns });
-    i = j;
+    if (!isChatWorkMessage(msg, groupContext(i))) {
+      flushWork();
+      items.push({ kind: 'message', message: msg, index: i });
+      continue;
+    }
+    if (workRun.length === 0) workStartIndex = i;
+    workRun.push(msg);
   }
+  flushWork();
   return items;
 }

@@ -487,17 +487,48 @@ describe('chat display grouping', () => {
     expect(grouped[3].message.type).toBe('turn_result');
   });
 
-  it('folds steering user messages into the same Worked span (shared turn_id)', () => {
+  it('keeps steering user messages outside Worked with one tool run (shared turn_id)', () => {
     const messages = [
       { type: 'user', message: { content: 'go' }, turn_id: 10 },
       toolCallRow(1),
-      { type: 'user', message: { content: 'also check tests' }, turn_id: 10 },
+      {
+        type: 'user',
+        message: { content: 'also check tests' },
+        turn_id: 10,
+        force: true,
+      },
       toolCallRow(2),
       { type: 'assistant', turn_reply: true, blocks: [{ type: 'text', text: 'Done' }] },
       { type: 'turn_result', status: 'ok', total_cost_usd: null },
     ];
     const grouped = groupChatDisplayMessages(messages);
-    expect(grouped.map((g) => g.kind)).toEqual(['message', 'work', 'message', 'message']);
+    expect(grouped.map((g) => g.kind)).toEqual([
+      'message',
+      'message',
+      'work',
+      'message',
+      'message',
+    ]);
+    expect(grouped[1].message.message.content).toBe('also check tests');
+    expect(grouped[2].callCount).toBe(2);
+    expect(grouped[2].messages.some((m) => m.type === 'user')).toBe(false);
+  });
+
+  it('still folds same-turn Baguette follow-ups into Worked when not steering', () => {
+    const messages = [
+      { type: 'user', message: { content: 'go' }, turn_id: 10 },
+      toolCallRow(1),
+      {
+        type: 'user',
+        message: { content: 'baguette nudge' },
+        turn_id: 10,
+        source: 'baguette',
+      },
+      toolCallRow(2),
+      { type: 'assistant', turn_reply: true, blocks: [{ type: 'text', text: 'Done' }] },
+    ];
+    const grouped = groupChatDisplayMessages(messages);
+    expect(grouped.map((g) => g.kind)).toEqual(['message', 'work', 'message']);
     expect(grouped[1].callCount).toBe(2);
     expect(grouped[1].messages.some((m) => m.type === 'user')).toBe(true);
   });
