@@ -63,35 +63,39 @@ function parsedUserMessage(data) {
   }
 }
 
-async function queueIfRunning(context) {
-  if (context.data?.type !== 'user') return context;
-  if (context.params._force || context.params._skipTurnQueue) return context;
+/** True when this create will be stored on the turn queue instead of starting a turn now. */
+async function shouldQueueTurnMessage(context) {
+  if (context.data?.type !== 'user') return false;
+  if (context.params._force || context.params._skipTurnQueue) return false;
 
   const parsed = parsedUserMessage(context.data);
   const approvalResponse = isApprovalResponseMessage(parsed);
   // Internal creates (no provider) dispatch immediately, except approval replies:
   // those share the client path so they queue while the approving turn is still open
   // and start a turn as soon as it has ended.
-  if (!context.params?.provider && !approvalResponse) return context;
+  if (!context.params?.provider && !approvalResponse) return false;
 
   const db = context.app.get('db');
   const session = await db('sessions').where({ id: context.data.session_id }).first();
-  if (!session) return context;
+  if (!session) return false;
 
   const agentId = context.data.agent_id;
   const agent = agentId ? await getAgentById(db, agentId) : null;
-  if (!agent) return context;
+  if (!agent) return false;
 
   const queueable =
     agent.status === 'running' ||
     (session.status === 'provisioning' &&
       (agent.agent_type === 'builder' || agent.agent_type === 'subagent'));
-  if (queueable) return queueTurnMessage(context);
+  if (queueable) return true;
 
-  if (approvalResponse && (await agentSdkTurnStillOpen(context.app, agent))) {
-    return queueTurnMessage(context);
-  }
-  return context;
+  if (approvalResponse && (await agentSdkTurnStillOpen(context.app, agent))) return true;
+  return false;
+}
+
+async function queueIfRunning(context) {
+  if (!(await shouldQueueTurnMessage(context))) return context;
+  return queueTurnMessage(context);
 }
 
 async function afterCreateNotifySessions(context) {
@@ -119,6 +123,9 @@ async function afterCreateDispatchAgent(context) {
 }
 
 async function assignTurn(context) {
+  if (await shouldQueueTurnMessage(context)) {
+    context.params._deferTurnAllocation = true;
+  }
   return assignTurnOnUserMessageCreate(context);
 }
 

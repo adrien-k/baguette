@@ -130,6 +130,83 @@ describe('agent_observers wake-ups', () => {
     expect(handleMessageCreated).toHaveBeenCalledTimes(1);
   });
 
+  it('summarizes Cursor assistant blocks and skips a thinking-only trailing row', async () => {
+    const childId = await insertSubagent({ ref: 6, observed: primaryId });
+    await db('agents').where({ id: childId }).update({ active_turn_id: 2, status: 'running' });
+    await db('session_messages').insert([
+      {
+        session_id: sessionId,
+        agent_id: childId,
+        turn_id: 1,
+        type: 'assistant',
+        message_json: JSON.stringify({
+          type: 'assistant',
+          blocks: [{ type: 'text', text: 'Previous turn summary.' }],
+        }),
+        agent_sdk: 'claude',
+        model: 'sonnet',
+      },
+      {
+        session_id: sessionId,
+        agent_id: childId,
+        turn_id: 2,
+        type: 'assistant',
+        message_json: JSON.stringify({
+          type: 'assistant',
+          blocks: [{ type: 'text', text: 'Shipped the formatter.' }],
+        }),
+        agent_sdk: 'claude',
+        model: 'sonnet',
+      },
+      {
+        session_id: sessionId,
+        agent_id: childId,
+        turn_id: 2,
+        type: 'assistant',
+        message_json: JSON.stringify({
+          type: 'assistant',
+          blocks: [{ type: 'thinking', thinking: 'done' }],
+        }),
+        agent_sdk: 'claude',
+        model: 'sonnet',
+      },
+    ]);
+
+    await setAgentTurnTerminal(app, { id: childId, active_turn_id: 2 }, userId, 'completed');
+
+    const payload = parseUserPayload(
+      await db('session_messages').where({ session_id: sessionId, type: 'user' }).first()
+    );
+    expect(payload.content).toContain('Shipped the formatter.');
+    expect(payload.content).not.toContain('Previous turn summary.');
+    expect(payload.content).not.toContain('No assistant message was recorded');
+  });
+
+  it('does not reuse an earlier turn when this turn recorded no assistant text', async () => {
+    const childId = await insertSubagent({ ref: 7, name: 'Empty', observed: primaryId });
+    await db('agents').where({ id: childId }).update({ active_turn_id: 2, status: 'running' });
+    await db('session_messages').insert({
+      session_id: sessionId,
+      agent_id: childId,
+      turn_id: 1,
+      type: 'assistant',
+      message_json: JSON.stringify({
+        type: 'assistant',
+        blocks: [{ type: 'text', text: 'Earlier reply.' }],
+      }),
+      agent_sdk: 'claude',
+      model: 'sonnet',
+    });
+
+    await setAgentTurnTerminal(app, { id: childId, active_turn_id: 2 }, userId, 'completed');
+
+    const payload = parseUserPayload(
+      await db('session_messages').where({ session_id: sessionId, type: 'user' }).first()
+    );
+    expect(payload.content).toContain('No assistant message was recorded for the turn.');
+    expect(payload.content).not.toContain('Earlier reply.');
+  });
+
   it('notifies the parent when the subagent turn failed', async () => {
     const childId = await insertSubagent({ ref: 3, name: 'Flaky', observed: primaryId });
     await setAgentTurnTerminal(app, { id: childId }, userId, 'failed');

@@ -413,6 +413,7 @@ describe('Messages service - agent_id scoping and queue', () => {
     expect(queued[0].kind).toBe('turn');
     expect(queued[0].agent_sdk).toBe('claude');
     expect(queued[0].model).toBe('sonnet');
+    expect(builder.current_turn_id).toBe(0);
   });
 
   it('queues an approval reply while the agent is awaiting user and the turn is still open', async () => {

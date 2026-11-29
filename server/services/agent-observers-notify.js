@@ -14,26 +14,53 @@ import { normalizeUserPayloadForStorage } from '../../shared/normalize-user-payl
 import { sessionMessageIdentity } from './feathers/message-create-fields.js';
 import { lastPersistedAgentError, normalizeAgentErrorMessage } from './agent-error-message.js';
 
-/** Plain-text summary of the observed agent's last assistant message (null when none). */
+function textFromBlocks(blocks) {
+  if (!Array.isArray(blocks)) return null;
+  const text = blocks
+    .filter((block) => block?.type === 'text' && typeof block.text === 'string')
+    .map((block) => block.text)
+    .join('\n\n')
+    .trim();
+  return text || null;
+}
+
+/**
+ * Plain-text summary of one assistant row (null when it has no user-visible text).
+ * Cursor stores text on `blocks`; Claude stores it on `message.content` or `content`.
+ */
 function assistantSummaryText(row) {
   if (!row?.message_json) return null;
   try {
     const parsed = JSON.parse(row.message_json);
+    const fromBlocks = textFromBlocks(parsed?.blocks);
+    if (fromBlocks) return fromBlocks;
     const content = parsed?.message?.content ?? parsed?.content;
     if (typeof content === 'string') {
       const text = content.trim();
       return text || null;
     }
-    if (Array.isArray(content)) {
-      const text = content
-        .filter((block) => block?.type === 'text' && typeof block.text === 'string')
-        .map((block) => block.text)
-        .join('\n\n')
-        .trim();
-      return text || null;
-    }
+    return textFromBlocks(content);
   } catch {
     // Malformed row — report the status without a summary.
+  }
+  return null;
+}
+
+/** Latest assistant text for the turn that just ended (null when that turn wrote none). */
+async function latestAssistantSummary(db, observedAgent, turnId) {
+  let query = db('session_messages')
+    .where({
+      session_id: observedAgent.session_id,
+      agent_id: observedAgent.id,
+      type: 'assistant',
+    })
+    .orderBy('id', 'desc');
+  if (turnId != null) query = query.where({ turn_id: turnId });
+  // A turn can flush thinking-only rows after its last text block.
+  const rows = await query.limit(turnId != null ? 40 : 1);
+  for (const row of rows) {
+    const text = assistantSummaryText(row);
+    if (text) return text;
   }
   return null;
 }
@@ -131,13 +158,13 @@ async function countQueuedTurnMessages(db, agentId) {
  * @param {import('feathers').Application} app
  * @param {object} observedAgent - `agents` row whose turn reached a notable state
  * @param {number} userId - owner id of the observed session (message author)
- * @param {{ status?: 'completed' | 'failed', awaitingUser?: boolean }} opts
+ * @param {{ status?: 'completed' | 'failed', awaitingUser?: boolean, turnId?: number | null }} opts
  */
 export async function notifyAgentObservers(
   app,
   observedAgent,
   userId,
-  { status, awaitingUser = false } = {}
+  { status, awaitingUser = false, turnId = null } = {}
 ) {
   if (!observedAgent?.id || (!status && !awaitingUser)) return;
   const db = app.get('db');
@@ -152,11 +179,8 @@ export async function notifyAgentObservers(
   const observedSession = await db('sessions').where({ id: observedAgent.session_id }).first();
   if (!observedSession || observedSession.archived_at) return;
 
-  const lastAssistant = await db('session_messages')
-    .where({ session_id: observedAgent.session_id, agent_id: observedAgent.id, type: 'assistant' })
-    .orderBy('id', 'desc')
-    .first();
-  const summary = assistantSummaryText(lastAssistant);
+  const summaryTurnId = turnId ?? observedAgent.active_turn_id ?? null;
+  const summary = await latestAssistantSummary(db, observedAgent, summaryTurnId);
   const queued = await countQueuedTurnMessages(db, observedAgent.id);
   let errorText = null;
   if ((status ?? observedAgent.status) === 'failed') {

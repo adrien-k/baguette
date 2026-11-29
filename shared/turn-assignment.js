@@ -93,10 +93,13 @@ export async function assignTurnOnUserMessageCreate(context) {
     batchTurnId: context.params._approvalBatchTurnId,
   });
 
-  if (increment) {
+  // Queued follow-ups are inserted later, when the current turn has finished.
+  // Allocating now burns a turn id that no message row ever uses.
+  const deferAllocation = Boolean(context.params._deferTurnAllocation);
+  if (increment && !deferAllocation) {
     const allocated = await allocateNextTurnId(db, agent.id);
     if (allocated != null) data.turn_id = allocated;
-  } else if (turnId != null) {
+  } else if (!deferAllocation && turnId != null) {
     data.turn_id = turnId;
   }
 

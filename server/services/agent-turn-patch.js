@@ -47,6 +47,7 @@ export async function setAgentTurnTerminal(app, agent, userId, status, { error_m
     try {
       await notifyAgentObservers(app, { ...row, ...patch, error_message: resolvedError }, userId, {
         status,
+        turnId: row.active_turn_id ?? agent.active_turn_id ?? null,
       });
     } catch (err) {
       logger.warn(
