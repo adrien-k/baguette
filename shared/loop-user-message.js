@@ -2,8 +2,11 @@
  * User messages injected by a scheduled / tied session loop (not composer-typed).
  */
 
-/** @param {string} content @param {{ title?: string }} [opts] */
-export function buildLoopUserMessagePayload(content, { title } = {}) {
+/**
+ * @param {string} content
+ * @param {{ title?: string, carriedMessageId?: number|null }} [opts]
+ */
+export function buildLoopUserMessagePayload(content, { title, carriedMessageId } = {}) {
   const payload = {
     type: 'user',
     source: 'loop',
@@ -12,6 +15,9 @@ export function buildLoopUserMessagePayload(content, { title } = {}) {
   };
   if (title != null && String(title).trim() !== '') {
     payload.title = String(title).trim();
+  }
+  if (Number.isInteger(carriedMessageId) && carriedMessageId > 0) {
+    payload.carried_message_id = carriedMessageId;
   }
   return payload;
 }

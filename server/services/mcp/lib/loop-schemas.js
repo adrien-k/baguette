@@ -35,6 +35,12 @@ function loopBodySchema(modelFields) {
     create_new_branch: z.boolean().optional(),
     auto_push: z.boolean().optional(),
     single_session: z.boolean().optional(),
+    limit_context_to_last_message: z
+      .boolean()
+      .optional()
+      .describe(
+        'Single-session loops only. When true, each run clears the agent context, then sends the previous assistant message (shown as a placeholder in chat) and the recurring prompt.'
+      ),
     ...modelFields,
     plugins: z.array(z.string()).optional(),
     enabled: z.boolean().optional(),

@@ -25,6 +25,18 @@ async function makeApp() {
     },
     { methods: ['get'] }
   );
+  const messagesCreated = [];
+  app.use(
+    'messages',
+    {
+      create: async (data) => {
+        messagesCreated.push(data);
+        return { id: messagesCreated.length, ...data };
+      },
+    },
+    { methods: ['create'] }
+  );
+  app.set('messagesCreated', messagesCreated);
   registerAgentsService(app);
   await app.setup();
   return app;
@@ -82,6 +94,7 @@ describe('agents patch - sdk_context_wiped_hint', () => {
       status: 'stopped',
       agent_config_id: claudeConfigId,
       agent_sdk: 'claude',
+      model: 'sonnet',
       claude_session_id: 'cl-sess-123',
       current_turn_id: 1,
     });
@@ -103,6 +116,19 @@ describe('agents patch - sdk_context_wiped_hint', () => {
     expect(patched.agent_sdk).toBe('cursor');
     expect(patched.claude_session_id).toBeNull();
     expect(patched.sdk_context_wiped_hint).toBe(1);
+    const created = app.get('messagesCreated');
+    expect(created).toHaveLength(1);
+    expect(JSON.parse(created[0].message_json)).toMatchObject({
+      type: 'system',
+      subtype: 'status',
+      status: 'Context cleared',
+    });
+    expect(created[0]).toMatchObject({
+      session_id: sessionId,
+      agent_id: agentId,
+      type: 'system',
+      subtype: 'status',
+    });
   });
 
   it('does not set sdk_context_wiped_hint when switching to another config of the same SDK', async () => {
@@ -120,6 +146,7 @@ describe('agents patch - sdk_context_wiped_hint', () => {
     expect(patched.agent_sdk).toBe('claude');
     expect(patched.claude_session_id).toBe('cl-sess-123');
     expect(patched.sdk_context_wiped_hint).toBe(0);
+    expect(app.get('messagesCreated')).toEqual([]);
   });
 
   it('does not set sdk_context_wiped_hint when the agent has no prior user or assistant messages', async () => {
@@ -130,5 +157,6 @@ describe('agents patch - sdk_context_wiped_hint', () => {
     expect(patched.agent_sdk).toBe('cursor');
     expect(patched.claude_session_id).toBeNull();
     expect(patched.sdk_context_wiped_hint).toBe(0);
+    expect(app.get('messagesCreated')).toEqual([]);
   });
 });

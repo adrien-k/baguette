@@ -184,6 +184,14 @@ export default function LoopOverviewPanel({
             <dt className={`font-medium ${TEXT_FAINT}`}>Single session</dt>
             <dd className={TEXT_SECONDARY}>{loop.single_session ? 'On' : 'Off'}</dd>
           </div>
+          {loop.single_session ? (
+            <div>
+              <dt className={`font-medium ${TEXT_FAINT}`}>Last message only</dt>
+              <dd className={TEXT_SECONDARY}>
+                {loop.limit_context_to_last_message ? 'On' : 'Off'}
+              </dd>
+            </div>
+          ) : null}
           {!loop.is_global ? (
             <div>
               <dt className={`font-medium ${TEXT_FAINT}`}>Create new branch</dt>

@@ -259,6 +259,11 @@ export default function BuilderForm({
     !!editingLoop?.single_session,
     { persistWhen: hasPromptText }
   );
+  const [limitContextToLastMessage, setLimitContextToLastMessage] = persistentState.useState(
+    'limitContextToLastMessage',
+    !!editingLoop?.limit_context_to_last_message,
+    { persistWhen: hasPromptText }
+  );
   const [initialMessage, setInitialMessage] = persistentState.useState(
     'initialMessage',
     editingLoop?.initial_message ?? ''
@@ -671,6 +676,7 @@ export default function BuilderForm({
         prompt: payload.initialPrompt,
         initial_message: initialMsg,
         single_session: singleSession,
+        limit_context_to_last_message: singleSession && limitContextToLastMessage,
         create_new_branch: false,
         auto_push: false,
         usage_limit_action: payload.usageLimitAction,
@@ -693,6 +699,7 @@ export default function BuilderForm({
       prompt: payload.initialPrompt,
       initial_message: initialMsg,
       single_session: singleSession,
+      limit_context_to_last_message: singleSession && limitContextToLastMessage,
       create_new_branch: newBranch,
       auto_push: autoPushEnabledForRepo(payload.repoFullName, payload.autoPush, linkedRepo),
       usage_limit_action: payload.usageLimitAction,
@@ -1091,9 +1098,8 @@ export default function BuilderForm({
                 <Tooltip
                   content={
                     <span className="block max-w-xs whitespace-normal leading-relaxed">
-                      On: every run continues in the same session, on one worktree and branch — the
-                      conversation is compacted first, then the prompt is sent again, so the agent
-                      keeps a summary of what it already did.
+                      On: every run continues in the same session, on one worktree and branch. By
+                      default the conversation is compacted first, then the prompt is sent again.
                       <br />
                       Off: each run starts a fresh session on its own branch.
                     </span>
@@ -1102,6 +1108,32 @@ export default function BuilderForm({
                   <HelpCircle className="w-3.5 h-3.5 text-faint hover:text-fg-muted transition-colors" />
                 </Tooltip>
               </div>
+
+              {singleSession && (
+                <div className="flex items-center gap-2">
+                  <Toggle
+                    checked={limitContextToLastMessage}
+                    onChange={setLimitContextToLastMessage}
+                    disabled={loopReadOnly}
+                    label="Last message only"
+                    className="gap-2"
+                  />
+                  <Tooltip
+                    content={
+                      <span className="block max-w-xs whitespace-normal leading-relaxed">
+                        On: each run clears the agent context, then sends the previous assistant
+                        message and this prompt. Chat shows a placeholder instead of repeating that
+                        message.
+                        <br />
+                        Off: the run keeps the existing conversation, compacted first when the SDK
+                        supports it.
+                      </span>
+                    }
+                  >
+                    <HelpCircle className="w-3.5 h-3.5 text-faint hover:text-fg-muted transition-colors" />
+                  </Tooltip>
+                </div>
+              )}
 
               <div className="flex items-center gap-2">
                 <Toggle

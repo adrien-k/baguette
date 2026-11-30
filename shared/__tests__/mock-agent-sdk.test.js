@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
+import { CARRIED_ASSISTANT_PROMPT_HEADING } from '../context-cleared.js';
 import {
   MOCK_E2E_CREATE_PLAN_NON_INTERACTIVE_PROMPT,
   MOCK_E2E_CREATE_PLAN_PROMPT,
+  MOCK_E2E_LOOP_CONTEXT_FALLBACK_REPLY,
+  MOCK_E2E_LOOP_CONTEXT_PROMPT,
   mockAgentScenarioForPrompt,
+  mockLoopContextReply,
 } from '../mock-agent-sdk.js';
 
 describe('mockAgentScenarioForPrompt', () => {
@@ -12,6 +16,19 @@ describe('mockAgentScenarioForPrompt', () => {
       'plan-create-non-interactive'
     );
     expect(mockAgentScenarioForPrompt(MOCK_E2E_CREATE_PLAN_PROMPT)).toBe('plan-create');
+  });
+
+  it('repeats the loop initial message, then the carried assistant text', () => {
+    const seed = 'E2E loop seed alpha';
+    const stored = `${seed}\n\n${MOCK_E2E_LOOP_CONTEXT_PROMPT}`;
+    expect(mockAgentScenarioForPrompt(stored)).toBe('loop-context');
+    expect(mockAgentScenarioForPrompt(MOCK_E2E_LOOP_CONTEXT_PROMPT)).toBe('loop-context');
+    expect(mockLoopContextReply(stored, stored)).toBe(seed);
+    const carried = `The conversation context was cleared.\n\n${CARRIED_ASSISTANT_PROMPT_HEADING}\n${seed}\n\n${MOCK_E2E_LOOP_CONTEXT_PROMPT}`;
+    expect(mockLoopContextReply(carried, MOCK_E2E_LOOP_CONTEXT_PROMPT)).toBe(seed);
+    expect(mockLoopContextReply(MOCK_E2E_LOOP_CONTEXT_PROMPT, MOCK_E2E_LOOP_CONTEXT_PROMPT)).toBe(
+      MOCK_E2E_LOOP_CONTEXT_FALLBACK_REPLY
+    );
   });
 
   it('matches gitpush approval outcome prompts without running full tool tour', () => {

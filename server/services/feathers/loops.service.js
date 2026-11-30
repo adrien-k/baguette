@@ -14,6 +14,7 @@ import { turnModelCreateFields } from '../../../shared/turn-model.js';
 import { buildLoopUserMessageJson } from '../../../shared/loop-user-message.js';
 import { sessionMessageIdentity } from './message-create-fields.js';
 import { getAgentServiceForSession } from '../agent-session-routing.js';
+import { postLastMessageLimitedLoopTurn } from '../loop-last-message-context.js';
 import { getPrimaryBuilderAgent } from '../agents-db.js';
 import { loadOwnedAgentConfig, resolveAgentConfigIdForRepoSdk } from '../agent-config-resolver.js';
 import { isLocalRepo } from '../../../shared/repo-origin.js';
@@ -42,6 +43,7 @@ const WRITABLE_FIELDS = [
   'usage_limit_action',
   'usage_limit',
   'single_session',
+  'limit_context_to_last_message',
   'is_global',
   'agent_sdk',
   'agent_config_id',
@@ -157,6 +159,8 @@ class LoopsService extends KnexService {
   /**
    * Run a single-session loop: the whole loop lives in one session and worktree, so instead of
    * starting something new we compact what the agent has accumulated and re-send the prompt.
+   * When `limit_context_to_last_message` is set, the run clears SDK context and continues from
+   * the last assistant message instead of compacting.
    *
    * Returns `{ sessionId }`, or `{ skipped }` when the session is mid-turn — piling a new run
    * onto a turn that has not finished would interleave two conversations.
@@ -203,6 +207,19 @@ class LoopsService extends KnexService {
     const identity = sessionMessageIdentity(builder, { ...loop, ...turnModel });
 
     const agent = await getAgentServiceForSession(this.app, tied);
+    if (loop.limit_context_to_last_message) {
+      await postLastMessageLimitedLoopTurn(this.app, {
+        agentService: agent,
+        builder,
+        sessionId: tied.id,
+        prompt: loop.prompt,
+        title: loop.name?.trim() || 'Loop run',
+        identity,
+        userParams,
+        userId: loop.user_id,
+      });
+      return { sessionId: tied.id };
+    }
     await agent.prepareTiedSessionLoopCompaction({
       sessionId: tied.id,
       promptMessageJson: promptMessage,
@@ -237,6 +254,7 @@ const BOOLEAN_QUERY_FIELDS = [
   'create_new_branch',
   'auto_push',
   'single_session',
+  'limit_context_to_last_message',
   'is_global',
   'created_from_session',
   'is_shared',
@@ -483,6 +501,8 @@ function normalizeCreate(context) {
     data.auto_push = false;
   }
   data.single_session = !!data.single_session;
+  data.limit_context_to_last_message =
+    !!data.single_session && !!data.limit_context_to_last_message;
   if (data.session_id != null) {
     data.session_id = Number(data.session_id);
     data.single_session = true;
@@ -551,6 +571,7 @@ function normalizePatch(context) {
     'create_new_branch',
     'auto_push',
     'single_session',
+    'limit_context_to_last_message',
     'is_shared',
   ]) {
     if (field in data) data[field] = !!data[field];
@@ -568,6 +589,12 @@ function normalizePatch(context) {
   if ('single_session' in data && data.single_session !== !!existing.single_session) {
     data.session_id = null;
     if (!data.single_session) data.created_from_session = false;
+  }
+  const singleSession = 'single_session' in data ? data.single_session : !!existing.single_session;
+  if (!singleSession) {
+    data.limit_context_to_last_message = false;
+  } else if ('limit_context_to_last_message' in data) {
+    data.limit_context_to_last_message = !!data.limit_context_to_last_message;
   }
 
   const scheduleTouched = SCHEDULE_FIELDS.some((f) => f in data);
@@ -613,6 +640,7 @@ function formatLoop(loop) {
     create_new_branch: !!loop.create_new_branch,
     auto_push: !!loop.auto_push,
     single_session: !!loop.single_session,
+    limit_context_to_last_message: !!loop.limit_context_to_last_message,
     is_global: !!loop.is_global,
     is_shared: !!loop.is_shared,
     created_from_session: !!loop.created_from_session,

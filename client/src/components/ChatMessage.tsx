@@ -245,6 +245,14 @@ function SystemMessage({
     return <div className="text-xs text-faint text-center py-1">Session started</div>;
   }
 
+  if (message.subtype === 'carried_assistant') {
+    return (
+      <div className="mx-4 sm:mx-8 rounded-lg border border-dashed border-line bg-nav px-3 py-2 text-center text-xs text-faint">
+        Previous assistant message
+      </div>
+    );
+  }
+
   if (message.subtype === 'status' && message.auto_push_failed) {
     return (
       <AutoPushFailedNotice

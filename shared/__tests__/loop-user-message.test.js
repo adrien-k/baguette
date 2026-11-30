@@ -27,4 +27,12 @@ describe('loop user messages', () => {
     expect(isHumanUserMessage(parsed)).toBe(false);
     expect(isTurnStartingUserMessage(parsed)).toBe(true);
   });
+
+  it('keeps carried_message_id on loop payloads', () => {
+    const payload = buildLoopUserMessagePayload('tick', { carriedMessageId: 9 });
+    expect(payload.carried_message_id).toBe(9);
+    const parsed = normalizeUserPayloadForStorage(payload);
+    expect(parsed.carried_message_id).toBe(9);
+    expect(parsed.content).toBe('tick');
+  });
 });

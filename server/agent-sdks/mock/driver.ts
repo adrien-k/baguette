@@ -255,6 +255,7 @@ export class MockDriver implements AgentDriver {
       writer: virtualWriter,
       abortSignal,
       userPrompt: userPrompt || content,
+      modelPrompt: content,
       app: this.app,
       userId: ctx.userId,
       turnId: ctx.turnId,

@@ -7,6 +7,7 @@ import {
   mockAgentFullTurnClosingMessage,
   MOCK_E2E_QUICK_TURN_PROMPT,
   MOCK_E2E_QUICK_TURN_SUMMARY,
+  mockLoopContextReply,
   MOCK_E2E_SUBAGENT_NAME,
   MOCK_E2E_SUBAGENT_PRESET_DESCRIPTION,
   MOCK_E2E_SUBAGENT_SUMMARY,
@@ -155,6 +156,23 @@ async function runMockQuickTurn({ writer, abortSignal }) {
   await writer.appendThinking('E2E quick mock turn…');
   await delay(mockStepDelayMs(), abortSignal);
   await writer.appendAssistantText(MOCK_E2E_QUICK_TURN_SUMMARY);
+  await writer.flushAssistant();
+  await persistMockTurnResult(writer);
+  return {};
+}
+
+/**
+ * One tool call so the chat has a Worked group, then the loop-context reply.
+ * @param {import('../../shared/message-stream-writer.ts').MessageStreamWriter} writer
+ */
+async function runMockLoopContextTurn({ writer, abortSignal, modelPrompt, userPrompt }) {
+  await runMockTool(writer, abortSignal, {
+    callId: 'mock-e2e-loop-context',
+    name: 'Bash',
+    args: { command: 'echo e2e-loop-context' },
+    rawResult: { stdout: 'e2e-loop-context\n', stderr: '', exit_code: 0 },
+  });
+  await writer.appendAssistantText(mockLoopContextReply(modelPrompt || userPrompt, userPrompt));
   await writer.flushAssistant();
   await persistMockTurnResult(writer);
   return {};
@@ -527,6 +545,7 @@ export async function runMockAgentTurn({
   writer,
   abortSignal,
   userPrompt = '',
+  modelPrompt = '',
   app,
   userId,
   turnId = null,
@@ -535,6 +554,9 @@ export async function runMockAgentTurn({
   const scenario = mockAgentScenarioForPrompt(userPrompt);
   if (scenario === 'quick') {
     return runMockQuickTurn({ writer, abortSignal });
+  }
+  if (scenario === 'loop-context') {
+    return runMockLoopContextTurn({ writer, abortSignal, modelPrompt, userPrompt });
   }
   if (scenario === 'subagent-e2e') {
     if (!app || userId == null) {

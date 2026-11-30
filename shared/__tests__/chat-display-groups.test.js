@@ -176,6 +176,46 @@ describe('chat display grouping', () => {
     expect(grouped[1].callCount).toBe(7);
   });
 
+  it('shows a carried assistant placeholder outside the Worked group', () => {
+    const messages = [
+      { type: 'turn_result', status: 'ok' },
+      { type: 'system', subtype: 'status', status: 'Context cleared' },
+      { type: 'system', subtype: 'carried_assistant', status: 'Previous assistant message' },
+      { type: 'user', source: 'loop', subtype: 'loop', content: 'Check again' },
+    ];
+    const grouped = groupChatDisplayMessages(messages);
+    expect(grouped.map((g) => g.kind)).toEqual(['message', 'message', 'message', 'message']);
+    expect(grouped[2].message.subtype).toBe('carried_assistant');
+  });
+
+  it('keeps the previous assistant reply outside Worked when a carried placeholder follows', () => {
+    const messages = [
+      { type: 'user', message: { content: 'go' } },
+      toolCallRow(1),
+      {
+        type: 'assistant',
+        message: { content: [{ type: 'text', text: 'I updated the lockfile.' }] },
+      },
+      { type: 'turn_result', status: 'ok' },
+      { type: 'system', subtype: 'status', status: 'Context cleared' },
+      { type: 'system', subtype: 'carried_assistant', status: 'Previous assistant message' },
+      { type: 'user', source: 'loop', subtype: 'loop', content: 'Check again' },
+    ];
+    const grouped = groupChatDisplayMessages(messages);
+    expect(grouped.map((g) => g.kind)).toEqual([
+      'message',
+      'work',
+      'message',
+      'message',
+      'message',
+      'message',
+      'message',
+    ]);
+    expect(grouped[1].messages.some((m) => m.type === 'assistant')).toBe(false);
+    expect(grouped[2].message.message.content[0].text).toBe('I updated the lockfile.');
+    expect(grouped[5].message.subtype).toBe('carried_assistant');
+  });
+
   it('always groups work between anchors even with few tool calls', () => {
     const messages = [
       { type: 'user', message: { content: 'go' }, created_at: '2026-01-01T00:00:00Z' },

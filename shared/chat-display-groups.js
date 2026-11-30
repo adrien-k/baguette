@@ -127,7 +127,8 @@ function computeTurnLastAnchorIndices(messages, turnInitiatingUser) {
     else if (
       (msg.type === 'user' && turnInitiatingUser[i]) ||
       msg.type === 'turn_result' ||
-      msg.type === 'result'
+      msg.type === 'result' ||
+      (msg.type === 'system' && msg.subtype === 'carried_assistant')
     ) {
       lastAnchor = -1;
     }
@@ -153,6 +154,9 @@ function assistantIsMidTurn(msg, context) {
   for (let i = index + 1; i < messages.length; i++) {
     const m = messages[i];
     if (m.type === 'user' && context.turnInitiatingUser?.[i]) break;
+    // The placeholder starts the next loop turn. Scanning past it folds the
+    // previous reply into that turn's Worked group.
+    if (m.type === 'system' && m.subtype === 'carried_assistant') break;
     if (isTurnEndChatMessage(m)) continue;
     return true;
   }
@@ -184,7 +188,16 @@ export function isChatWorkMessage(msg, context) {
     return isTurnStartingUserMessage(msg) && !turnInitiatesWorkedSpan(context);
   }
   if (msg.type === 'tool_call') return true;
-  if (msg.type === 'system') return msg.subtype !== 'prompt' && msg.subtype !== 'status';
+  if (msg.type === 'system') {
+    if (
+      msg.subtype === 'prompt' ||
+      msg.subtype === 'status' ||
+      msg.subtype === 'carried_assistant'
+    ) {
+      return false;
+    }
+    return true;
+  }
   if (msg.type === 'assistant') {
     return !isChatAnchorMessage(msg) || assistantIsMidTurn(msg, context);
   }

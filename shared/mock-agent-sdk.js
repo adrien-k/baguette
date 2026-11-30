@@ -1,3 +1,5 @@
+import { CARRIED_ASSISTANT_PROMPT_HEADING } from './context-cleared.js';
+
 export const MOCK_AGENT_SUMMARY_TEXT =
   'Simulated turn complete — exercised file, shell, todo, task, MCP, and generic tools.';
 
@@ -8,6 +10,7 @@ export function mockAgentFullTurnClosingMessage() {
 **Custom prompts** (send as your user message to exercise other flows):
 
 - \`${MOCK_E2E_QUICK_TURN_PROMPT}\` — short turn (no tool tour)
+- \`${MOCK_E2E_LOOP_CONTEXT_PROMPT}\` — repeat the initial message (single-session loop context)
 - \`${MOCK_E2E_SUBAGENT_PROMPT}\` — StartSubagent via MCP
 - \`${MOCK_E2E_CREATE_PLAN_PROMPT}\` — CreatePlan UI; then **Run the plan** or reply \`Proceed with the plan.\`
 - \`${MOCK_E2E_CREATE_PLAN_NON_INTERACTIVE_PROMPT}\` — CreatePlan with \`interactive: false\`; turn continues (no Run/Refine)
@@ -46,6 +49,14 @@ export const MOCK_E2E_SUBAGENT_PRESET_DESCRIPTION = 'e2e subagent preset';
 
 /** E2e / dev: short mock turn (manual extra builders, subagent initial prompt). */
 export const MOCK_E2E_QUICK_TURN_PROMPT = 'e2e quick mock turn';
+
+/**
+ * E2e: single-session loop context. The reply is the text before this phrase
+ * (the loop initial message) or, on later runs, the carried previous assistant
+ * message in the model prompt.
+ */
+export const MOCK_E2E_LOOP_CONTEXT_PROMPT = 'e2e loop context';
+export const MOCK_E2E_LOOP_CONTEXT_FALLBACK_REPLY = 'E2E loop context initial reply.';
 export const MOCK_E2E_QUICK_TURN_SUMMARY = 'E2E quick mock turn complete.';
 
 /** E2e: primary builder simulates MCP StartSubagent when user sends this phrase. */
@@ -121,10 +132,38 @@ export function mockUserPromptText(parsed) {
   return '';
 }
 
-/** @returns {'full' | 'quick' | 'subagent-e2e' | 'plan-create-non-interactive' | 'plan-create' | 'plan-run' | 'ask-question' | 'ask-answer' | 'gitpush-session-e2e' | 'gitpush-e2e' | 'gitpush-force-e2e' | 'gitpush-outcome' | 'create-session-outcome' | 'telegram-send-e2e' | 'telegram-inbound-mcp-e2e'} */
+/**
+ * Reply for the loop-context scenario. Later runs echo the carried assistant
+ * section of the model prompt; the first run echoes the initial message that
+ * precedes the pattern in the stored user text.
+ * @param {string} modelPrompt driver prompt, including any hidden carry hint
+ * @param {string} [storedPrompt] user message text used to pick the scenario
+ */
+export function mockLoopContextReply(modelPrompt, storedPrompt = modelPrompt) {
+  const model = String(modelPrompt ?? '');
+  const marker = `${CARRIED_ASSISTANT_PROMPT_HEADING}\n`;
+  const markerAt = model.indexOf(marker);
+  if (markerAt !== -1) {
+    const echoed = model
+      .slice(markerAt + marker.length)
+      .split(/\n\s*\n/)[0]
+      .trim();
+    if (echoed) return echoed;
+  }
+  const stored = String(storedPrompt ?? '');
+  const patternAt = stored.toLowerCase().indexOf(MOCK_E2E_LOOP_CONTEXT_PROMPT.toLowerCase());
+  if (patternAt > 0) {
+    const before = stored.slice(0, patternAt).trim();
+    if (before) return before;
+  }
+  return MOCK_E2E_LOOP_CONTEXT_FALLBACK_REPLY;
+}
+
+/** @returns {'full' | 'quick' | 'loop-context' | 'subagent-e2e' | 'plan-create-non-interactive' | 'plan-create' | 'plan-run' | 'ask-question' | 'ask-answer' | 'gitpush-session-e2e' | 'gitpush-e2e' | 'gitpush-force-e2e' | 'gitpush-outcome' | 'create-session-outcome' | 'telegram-send-e2e' | 'telegram-inbound-mcp-e2e'} */
 export function mockAgentScenarioForPrompt(promptText) {
   const text = (promptText ?? '').trim().toLowerCase();
   if (text.includes(MOCK_E2E_SUBAGENT_PROMPT.toLowerCase())) return 'subagent-e2e';
+  if (text.includes(MOCK_E2E_LOOP_CONTEXT_PROMPT.toLowerCase())) return 'loop-context';
   if (text.includes(MOCK_E2E_QUICK_TURN_PROMPT.toLowerCase())) return 'quick';
   if (text.includes(MOCK_E2E_CREATE_PLAN_NON_INTERACTIVE_PROMPT.toLowerCase())) {
     return 'plan-create-non-interactive';

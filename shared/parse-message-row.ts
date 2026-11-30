@@ -215,6 +215,8 @@ export function parseMessageRow(row: SessionMessageRow): ChatMessageView {
       auto_push_error:
         typeof payload.auto_push_error === 'string' ? payload.auto_push_error : undefined,
       auto_push_conflict: payload.auto_push_conflict === true ? true : undefined,
+      source_message_id:
+        typeof payload.source_message_id === 'number' ? payload.source_message_id : undefined,
     };
   }
 

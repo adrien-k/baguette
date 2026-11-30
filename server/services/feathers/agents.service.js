@@ -7,6 +7,8 @@ import { getReviewAgentTurn, reviewTurnKey } from '../review-agent-turn.js';
 import { loadOwnedAgentConfig } from '../agent-config-resolver.js';
 import { stringifyModelParamsForStorage } from '../../../shared/agent-session-defaults.js';
 import { storedSessionIdColumns } from '../../agent-sdks/registry.js';
+import { CONTEXT_CLEARED_STATUS } from '../../../shared/context-cleared.js';
+import { sessionMessageIdentity } from './message-create-fields.js';
 import { dispatchReviewerAfterCreate } from '../reviewer-turn-prime.js';
 import {
   builderChatActiveKey,
@@ -803,7 +805,7 @@ async function resolveSdkOnConfigChange(context) {
 /**
  * When an agent switches SDKs, clear any stored SDK session IDs and—if the agent
  * already has prior user/assistant messages—flag the next turn to inject a hidden
- * context-wiped hint.
+ * context-wiped hint and post a chat status line.
  */
 async function markSdkChangedHint(context) {
   if (context.id == null || context.data?.agent_sdk === undefined) return context;
@@ -823,6 +825,37 @@ async function markSdkChangedHint(context) {
     .first();
   if (hasPriorMessages) {
     context.data.sdk_context_wiped_hint = 1;
+    context.params._sdkContextWiped = true;
+  }
+  return context;
+}
+
+/** Visible chat line when switching SDK discards the provider conversation. */
+async function postSdkSwitchContextCleared(context) {
+  if (!context.params?._sdkContextWiped) return context;
+  const agent = context.result;
+  const userId = context.params.user?.id;
+  if (!agent?.id || !agent.session_id || !userId) return context;
+  try {
+    await context.app.service('messages').create(
+      {
+        session_id: agent.session_id,
+        type: 'system',
+        subtype: 'status',
+        message_json: JSON.stringify({
+          type: 'system',
+          subtype: 'status',
+          status: CONTEXT_CLEARED_STATUS,
+        }),
+        ...sessionMessageIdentity(agent, { agent_sdk: agent.agent_sdk }),
+      },
+      { provider: undefined, user: { id: userId } }
+    );
+  } catch (err) {
+    logger.warn(
+      { err: err?.message, agentId: agent.id },
+      'Failed to post context-cleared status after SDK switch'
+    );
   }
   return context;
 }
@@ -1067,6 +1100,7 @@ const agentsHooks = {
   },
   after: {
     create: [afterReviewerCreate],
+    patch: [postSdkSwitchContextCleared],
   },
 };
 

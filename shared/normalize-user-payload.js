@@ -39,6 +39,8 @@ export function normalizeUserPayloadForStorage(parsed) {
     if (parsed.source === 'loop' || parsed.subtype === 'loop') {
       const out = { type: 'user', content: parsed.content, source: 'loop', subtype: 'loop' };
       if (parsed.title) out.title = parsed.title;
+      const carriedId = carriedMessageId(parsed);
+      if (carriedId != null) out.carried_message_id = carriedId;
       return out;
     }
     return parsed;
@@ -55,6 +57,8 @@ export function normalizeUserPayloadForStorage(parsed) {
       out.source = 'loop';
       if (parsed.title) out.title = parsed.title;
       out.subtype = 'loop';
+      const carriedId = carriedMessageId(parsed);
+      if (carriedId != null) out.carried_message_id = carriedId;
     }
     return out;
   }
@@ -84,6 +88,14 @@ export function normalizeUserPayloadForStorage(parsed) {
     out.source = 'loop';
     if (parsed.title) out.title = parsed.title;
     out.subtype = 'loop';
+    const carriedId = carriedMessageId(parsed);
+    if (carriedId != null) out.carried_message_id = carriedId;
   }
   return out;
+}
+
+function carriedMessageId(parsed) {
+  const id = parsed?.carried_message_id;
+  if (Number.isInteger(id) && id > 0) return id;
+  return null;
 }

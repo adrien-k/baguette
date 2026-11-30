@@ -20,6 +20,13 @@ import {
   extractUserTextFromUserPayload,
   injectHiddenHintIntoUserTurn,
 } from '../../shared/user-message-content.js';
+import {
+  assistantPlainTextFromPayload,
+  carriedAssistantPromptHint,
+  CONTEXT_CLEARED_STATUS,
+} from '../../shared/context-cleared.js';
+import { BadRequest, NotFound } from 'feathers/errors';
+import { storedSessionIdColumns } from './registry.js';
 import { loadOwnedAgentConfigDecrypted } from '../services/agent-context.js';
 import { getReviewAgentTurn, reviewTurnKey } from '../services/review-agent-turn.js';
 import { agentWorktreeCwd } from '../services/subagent-worktree.js';
@@ -86,10 +93,30 @@ export const GENERIC_AGENT_SERVICE_METHODS = [
   'isInterruptedSessionResumable',
   'prepareTiedSessionLoopCompaction',
   'usesCompactionBeforeLoopRepeat',
+  'clearContext',
 ];
 
 function emptyDriverUsage(): DriverPromptUsage {
   return { ...emptyTurnUsage() };
+}
+
+async function carriedAssistantHintForTurn(app: AgentApp, parsed: unknown): Promise<string | null> {
+  const id = (parsed as { carried_message_id?: unknown } | null)?.carried_message_id;
+  if (!Number.isInteger(id) || (id as number) <= 0) return null;
+  const db = app.get('db') as DbLike;
+  const row = await db('session_messages')
+    .where({ id: id as number })
+    .first();
+  if (!row?.message_json) return null;
+  let payload: unknown;
+  try {
+    payload = JSON.parse(String(row.message_json));
+  } catch {
+    return null;
+  }
+  const text = assistantPlainTextFromPayload(payload as object);
+  const hint = carriedAssistantPromptHint(text);
+  return hint || null;
 }
 
 function buildSdkContextWipedHint(
@@ -168,6 +195,43 @@ export class GenericAgentService {
 
   setup(app: AgentApp): void {
     this.app = app;
+  }
+
+  /**
+   * Drop the provider conversation for this agent and post a chat status line.
+   * The next turn calls `newSession` instead of resuming. Chat history stays in the database.
+   */
+  async clearContext({
+    agentId,
+    userId,
+  }: {
+    agentId: number;
+    userId: number;
+  }): Promise<{ ok: true }> {
+    const db = this.app.get('db') as DbLike;
+    const agent = (await db('agents').where({ id: agentId }).first()) as AgentRow | undefined;
+    if (!agent) throw new NotFound('Agent not found');
+    if (agent.status === 'running' || agent.status === 'approval') {
+      throw new BadRequest('Cannot clear context while the agent is running');
+    }
+
+    const cols = new Set<string>(storedSessionIdColumns());
+    if (this.plugin.storedSessionIdColumn) cols.add(this.plugin.storedSessionIdColumn);
+    const patch: Record<string, null> = {};
+    for (const col of cols) patch[col] = null;
+    if (Object.keys(patch).length > 0) {
+      await patchAgentInternal(this.app, agent.id, patch, userId);
+    }
+
+    await persistAgentStatusMessage(this.app, {
+      sessionId: agent.session_id,
+      userId,
+      statusText: CONTEXT_CLEARED_STATUS,
+      agentSdk: agent.agent_sdk ?? this.plugin.key,
+      channel: agent.agent_type === 'reviewer' ? 'review' : 'chat',
+      builderAgentId: agent.agent_type === 'reviewer' ? null : agent.id,
+    });
+    return { ok: true };
   }
 
   async handleMessageCreated(row: MessageRowLike): Promise<void> {
@@ -459,9 +523,15 @@ export class GenericAgentService {
           const shouldClearSdkWipedHint = Boolean(agent.sdk_context_wiped_hint);
           let userText = extractUserTextFromUserPayload(parsed);
           let turnPayload = parsed;
+          const carriedHint = await carriedAssistantHintForTurn(this.app, parsed);
+          if (carriedHint) {
+            const carried = injectHiddenHintIntoUserTurn(turnPayload, carriedHint);
+            userText = carried.userText;
+            turnPayload = carried.payload;
+          }
           if (shouldClearSdkWipedHint) {
             const hint = buildSdkContextWipedHint(sessionId, agent.id, channel);
-            const hinted = injectHiddenHintIntoUserTurn(parsed, hint);
+            const hinted = injectHiddenHintIntoUserTurn(turnPayload, hint);
             userText = hinted.userText;
             turnPayload = hinted.payload;
           }

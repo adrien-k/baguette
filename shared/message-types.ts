@@ -202,6 +202,11 @@ export type UserMessagePayload = {
   error?: string;
   /** Source session/agent or external MCP when `source` is `mcp` or cross-session `baguette`. */
   mcp_sender?: McpMessageSender;
+  /**
+   * Assistant `session_messages.id` replayed into a fresh SDK session.
+   * The chat UI does not render this text; the turn runner prepends it to the prompt.
+   */
+  carried_message_id?: number;
 };
 
 export type AssistantBlock =
@@ -235,6 +240,8 @@ export type SystemMessagePayload = {
   auto_push_failed?: boolean;
   auto_push_error?: string;
   auto_push_conflict?: boolean;
+  /** Assistant row a `carried_assistant` placeholder stands in for. */
+  source_message_id?: number;
 };
 
 /** Terminal verdict for one agent turn. Exactly one per turn. */

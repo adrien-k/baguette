@@ -10,7 +10,11 @@ registerSdkPlugin({
   toolCallBuilders: acpToolCallBuilders,
 });
 
-function makeFakeApp({ sdkContextWipedHint = 0, getAgentSdk = () => 'fake' } = {}) {
+function makeFakeApp({
+  sdkContextWipedHint = 0,
+  getAgentSdk = () => 'fake',
+  sessionMessages = [],
+} = {}) {
   const services = new Map();
   const messagesCreated = [];
   const messagesPatched = [];
@@ -71,6 +75,9 @@ function makeFakeApp({ sdkContextWipedHint = 0, getAgentSdk = () => 'fake' } = {
         }
         if (table === 'agent_configs') {
           return { id: state.conds?.id ?? 5, user_id: 10, sdk: 'fake', api_key_encrypted: null };
+        }
+        if (table === 'session_messages') {
+          return sessionMessages.find((row) => row.id === state.conds?.id) ?? null;
         }
         return undefined;
       },
@@ -373,5 +380,82 @@ describe('GenericAgentService', () => {
     });
 
     expect(agentsPatched.some((p) => p.patch.sdk_context_wiped_hint === 0)).toBe(false);
+  });
+
+  it('clearContext drops stored SDK session ids and posts a context-cleared status', async () => {
+    const { app, agentsPatched, messagesCreated } = makeFakeApp();
+    const service = new GenericAgentService({
+      key: 'fake',
+      label: 'Fake',
+      servicePath: 'fake-agent',
+      storedSessionIdColumn: 'antigravity_session_id',
+      createDriver: () => fakeDriver,
+    });
+    service.setup(app);
+
+    await expect(service.clearContext({ agentId: 2, userId: 10 })).resolves.toEqual({ ok: true });
+
+    expect(agentsPatched.some((p) => p.id === 2 && p.patch.antigravity_session_id === null)).toBe(
+      true
+    );
+    expect(messagesCreated).toHaveLength(1);
+    expect(JSON.parse(messagesCreated[0].message_json)).toMatchObject({
+      type: 'system',
+      subtype: 'status',
+      status: 'Context cleared',
+    });
+  });
+
+  it('prepends the carried assistant message when the loop turn names one', async () => {
+    const { app } = makeFakeApp({
+      sessionMessages: [
+        {
+          id: 9,
+          message_json: JSON.stringify({
+            type: 'assistant',
+            blocks: [
+              { type: 'thinking', thinking: 'hidden' },
+              { type: 'text', text: 'I updated the lockfile.' },
+            ],
+          }),
+        },
+      ],
+    });
+    const service = new GenericAgentService({
+      key: 'fake',
+      label: 'Fake',
+      servicePath: 'fake-agent',
+      storedSessionIdColumn: 'antigravity_session_id',
+      createDriver: () => fakeDriver,
+    });
+    service.setup(app);
+
+    await service.handleMessageCreated({
+      id: 54,
+      session_id: 1,
+      agent_id: 2,
+      turn_id: 11,
+      type: 'user',
+      agent_sdk: 'fake',
+      agent_config_id: 5,
+      model: 'fake-model',
+      message_json: JSON.stringify({
+        type: 'user',
+        source: 'loop',
+        subtype: 'loop',
+        content: 'Check the dependencies',
+        carried_message_id: 9,
+      }),
+    });
+
+    await vi.waitFor(() => {
+      expect(fakeDriver.prompt).toHaveBeenCalledTimes(1);
+    });
+
+    const [, promptText] = fakeDriver.prompt.mock.calls[0];
+    expect(promptText).toContain('context was cleared');
+    expect(promptText).toContain('I updated the lockfile.');
+    expect(promptText).not.toContain('hidden');
+    expect(promptText).toContain('Check the dependencies');
   });
 });
