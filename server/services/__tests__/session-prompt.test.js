@@ -331,6 +331,8 @@ describe('buildSystemPromptAppend', () => {
     expect(result).toContain('no filesystem and no shell');
     expect(result).toContain('StartSubagent` is not available');
     expect(result).toContain('SearchSessions');
+    expect(result).toContain('AskUserQuestions');
+    expect(result).toContain('do not automatically dispatch work to it');
     expect(result).toContain('not available');
     expect(result).not.toContain('repos_path');
     expect(result).not.toContain('End-of-turn shipping');
