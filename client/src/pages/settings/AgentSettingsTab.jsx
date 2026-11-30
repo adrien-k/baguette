@@ -13,21 +13,14 @@ export default function AgentSettingsTab({ settings, onSave }) {
       </SettingsTabHeader>
 
       <div className="space-y-6">
-        <SettingsSection
-          title="Agent configurations"
-          description="API keys and gateway URLs for Claude, Cursor, and Pi. Each configuration can be selected when starting a session."
-        >
-          <AgentConfigsList />
-        </SettingsSection>
+        <AgentConfigsList
+          sectionTitle="Agent configurations"
+          sectionDescription="API keys and gateway URLs for Claude, Cursor, and Pi. Each configuration can be selected when starting a session."
+        />
 
         <AgentDefaultsSection settings={settings} onSave={onSave} />
 
-        <SettingsSection
-          title="Preset models"
-          description="Favorite agent configuration, model, and parameters with a short description. Agents pass these by id when Agent-created sessions and subagents allows presets. Toggle a preset on or off and choose whether agents may use it for subagents and/or new sessions."
-        >
-          <AgentPresetModelsSection />
-        </SettingsSection>
+        <AgentPresetModelsSection />
 
         <SettingsSection
           title="Default model parameters"

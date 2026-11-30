@@ -4,8 +4,9 @@ import { Fingerprint } from 'lucide-react';
 import { usersService } from '../../feathers.js';
 import { apiFetch } from '../../api.js';
 import { toastError } from '../../utils/toastError.jsx';
-import { PRIMARY_BUTTON_SIZED } from '../../utils/buttonStyles.js';
 import { SettingsSection, SettingsTabHeader } from '../../components/SettingsSection.jsx';
+import { ConfigList, ConfigListEmpty, ConfigListItem } from '../../components/ConfigList.jsx';
+import { ConfigAddButton, ConfigRemoveButton } from '../../components/ConfigActionButtons.jsx';
 
 function formatPasskeyCreatedAt(value) {
   if (!value) return '';
@@ -75,6 +76,36 @@ export default function AccountSettingsTab({ settings, refreshAuth }) {
     }
   };
 
+  let registerLabel = passkeys.length > 0 ? 'Register another passkey' : 'Register passkey';
+  if (registerBusy) registerLabel = 'Waiting for passkey…';
+
+  let listContent;
+  if (loading) {
+    listContent = <p className="text-faint text-sm">Loading…</p>;
+  } else if (passkeys.length === 0) {
+    listContent = <ConfigListEmpty>No passkeys registered.</ConfigListEmpty>;
+  } else {
+    listContent = (
+      <ConfigList>
+        {passkeys.map((row) => (
+          <ConfigListItem
+            key={row.id}
+            align="center"
+            actions={
+              <ConfigRemoveButton
+                onClick={() => handleRemovePasskey(row)}
+                disabled={removingId !== null}
+                busy={removingId === row.id}
+              />
+            }
+          >
+            <p className="text-sm text-fg truncate">{passkeyLabel(row)}</p>
+          </ConfigListItem>
+        ))}
+      </ConfigList>
+    );
+  }
+
   return (
     <div>
       <SettingsTabHeader title="Account">Passkeys for signing in without GitHub.</SettingsTabHeader>
@@ -83,37 +114,17 @@ export default function AccountSettingsTab({ settings, refreshAuth }) {
         <SettingsSection
           title="Passkeys"
           description="Register a passkey on this device or remove ones you no longer use."
+          headerAside={
+            <ConfigAddButton
+              icon={Fingerprint}
+              onClick={handleRegisterPasskey}
+              disabled={registerBusy}
+            >
+              {registerLabel}
+            </ConfigAddButton>
+          }
         >
-          {loading ? (
-            <p className="text-faint text-sm">Loading…</p>
-          ) : passkeys.length === 0 ? (
-            <p className="text-faint text-sm">No passkeys registered.</p>
-          ) : (
-            <div className="divide-y divide-line">
-              {passkeys.map((row) => (
-                <div key={row.id} className="flex items-center justify-between gap-3 py-3">
-                  <p className="text-sm text-fg min-w-0 truncate">{passkeyLabel(row)}</p>
-                  <button
-                    type="button"
-                    onClick={() => handleRemovePasskey(row)}
-                    disabled={removingId !== null}
-                    className="text-xs text-danger hover:text-danger disabled:opacity-50 shrink-0"
-                  >
-                    {removingId === row.id ? 'Removing…' : 'Remove'}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-          <button
-            type="button"
-            className={`${PRIMARY_BUTTON_SIZED} gap-2`}
-            onClick={handleRegisterPasskey}
-            disabled={registerBusy}
-          >
-            <Fingerprint className="w-4 h-4" />
-            {registerBusy ? 'Waiting for passkey…' : 'Register another passkey'}
-          </button>
+          {listContent}
         </SettingsSection>
       </div>
     </div>

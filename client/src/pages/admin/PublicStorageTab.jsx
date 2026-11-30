@@ -5,7 +5,18 @@ import { publicStorageService } from '../../feathers.js';
 import { SettingsSection, SettingsTabHeader } from '../../components/SettingsSection.jsx';
 import TextInput from '../../components/TextInput.jsx';
 import MaskedSecretInput from '../../components/MaskedSecretInput.jsx';
-import { PRIMARY_BUTTON_SIZED } from '../../utils/buttonStyles.js';
+import Modal, { ModalActions, ModalHeader } from '../../components/Modal.jsx';
+import {
+  ConfigActionButton,
+  ConfigRemoveButton,
+  TestConnectionButton,
+} from '../../components/ConfigActionButtons.jsx';
+import {
+  DANGER_BUTTON_CLASS,
+  GHOST_BUTTON_CLASS,
+  PRIMARY_BUTTON_SIZED,
+} from '../../utils/buttonStyles.js';
+import { TEXT_MUTED } from '../../utils/ui.js';
 import {
   buildPublicStorageTestPayload,
   canTestPublicStorageConnection,
@@ -19,6 +30,24 @@ const EMPTY_FORM = {
   public_base_url: '',
 };
 
+function statusDescription(configured, canTest) {
+  if (configured) {
+    return 'Public storage is configured. Session description sync uploads images to the bucket.';
+  }
+  if (canTest) {
+    return 'Settings are complete in the form but not saved yet — save to enable bucket uploads on PR sync.';
+  }
+  return 'Not configured — PR bodies use instance image URLs or GitHub attachments when available.';
+}
+
+function StatusValue({ configured, canTest }) {
+  if (configured) return <span className="text-success font-medium">Configured</span>;
+  if (canTest) {
+    return <span className="text-secondary font-medium">Not configured — save required</span>;
+  }
+  return <span className="text-faint">Not configured</span>;
+}
+
 export default function PublicStorageTab() {
   const [loaded, setLoaded] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -28,6 +57,7 @@ export default function PublicStorageTab() {
   const [testing, setTesting] = useState(false);
   const [grooming, setGrooming] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   const secretConfigured = Boolean(loaded?.secret_configured);
   const configured = Boolean(loaded?.configured);
@@ -116,17 +146,11 @@ export default function PublicStorageTab() {
     }
   };
 
-  const handleClear = async () => {
-    if (
-      !window.confirm(
-        'Clear public storage configuration? Images will stop uploading to the bucket.'
-      )
-    ) {
-      return;
-    }
+  const handleClearConfirm = async () => {
     setClearing(true);
     try {
       await publicStorageService.remove(1);
+      setConfirmClear(false);
       toast.success('Public storage cleared');
       load();
     } catch (err) {
@@ -151,24 +175,9 @@ export default function PublicStorageTab() {
       </SettingsTabHeader>
 
       <div className="space-y-6">
-        <SettingsSection
-          title="Status"
-          description={
-            configured
-              ? 'Public storage is configured. Session description sync uploads images to the bucket.'
-              : canTest
-                ? 'Settings are complete in the form but not saved yet — save to enable bucket uploads on PR sync.'
-                : 'Not configured — PR bodies use instance image URLs or GitHub attachments when available.'
-          }
-        >
+        <SettingsSection title="Status" description={statusDescription(configured, canTest)}>
           <p className="text-sm text-fg">
-            {configured ? (
-              <span className="text-success font-medium">Configured</span>
-            ) : canTest ? (
-              <span className="text-secondary font-medium">Not configured — save required</span>
-            ) : (
-              <span className="text-faint">Not configured</span>
-            )}
+            <StatusValue configured={configured} canTest={canTest} />
           </p>
         </SettingsSection>
 
@@ -255,40 +264,64 @@ export default function PublicStorageTab() {
               </span>
             </label>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <button type="submit" className={PRIMARY_BUTTON_SIZED} disabled={saving}>
                 {saving ? 'Saving…' : 'Save'}
               </button>
-              <button
-                type="button"
-                className="text-sm text-secondary hover:text-fg disabled:text-faint px-3 py-2"
+              <TestConnectionButton
+                size="md"
+                testing={testing}
+                disabled={!canTest}
                 onClick={handleTest}
-                disabled={testing || !canTest}
-              >
-                {testing ? 'Testing…' : 'Test connection'}
-              </button>
-              <button
-                type="button"
-                className="text-sm text-secondary hover:text-fg disabled:text-faint px-3 py-2"
-                onClick={handleGroom}
-                disabled={grooming}
-              >
+              />
+              <ConfigActionButton size="md" onClick={handleGroom} disabled={grooming}>
                 {grooming ? 'Removing…' : 'Remove unused images'}
-              </button>
+              </ConfigActionButton>
               {configured && (
-                <button
-                  type="button"
-                  className="text-sm text-danger hover:text-danger px-3 py-2 disabled:text-faint"
-                  onClick={handleClear}
-                  disabled={clearing}
+                <ConfigRemoveButton
+                  size="md"
+                  busy={clearing}
+                  busyLabel="Clearing…"
+                  onClick={() => setConfirmClear(true)}
                 >
-                  {clearing ? 'Clearing…' : 'Clear configuration'}
-                </button>
+                  Clear configuration
+                </ConfigRemoveButton>
               )}
             </div>
           </form>
         </SettingsSection>
       </div>
+
+      {confirmClear ? (
+        <Modal maxWidth="max-w-md" padding="p-5">
+          <ModalHeader
+            title="Clear public storage?"
+            onClose={() => !clearing && setConfirmClear(false)}
+            disabled={clearing}
+          />
+          <p className={`${TEXT_MUTED} text-sm mb-4`}>
+            Clear public storage configuration? Images will stop uploading to the bucket.
+          </p>
+          <ModalActions className="flex justify-end gap-2 mt-4">
+            <button
+              type="button"
+              onClick={() => setConfirmClear(false)}
+              disabled={clearing}
+              className={GHOST_BUTTON_CLASS}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleClearConfirm()}
+              disabled={clearing}
+              className={DANGER_BUTTON_CLASS}
+            >
+              {clearing ? 'Clearing…' : 'Clear configuration'}
+            </button>
+          </ModalActions>
+        </Modal>
+      ) : null}
     </div>
   );
 }

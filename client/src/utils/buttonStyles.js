@@ -12,7 +12,19 @@ const PRIMARY_BUTTON_CLASS =
 
 /** Neutral actions (Plan, Cancel, run configured task, preview logs, etc.). */
 export const NEUTRAL_BUTTON_CLASS =
-  'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-strong bg-surface hover:bg-control text-secondary hover:text-fg text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+  'inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-strong bg-surface hover:bg-control text-secondary hover:text-fg text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+
+/** Medium neutral bordered action (Test connection, secondary form/modal actions). */
+export const NEUTRAL_BUTTON_MD_CLASS =
+  'inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-strong bg-surface hover:bg-control text-secondary hover:text-fg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+
+/** Subtle destructive action for configuration list rows (Remove / Delete). */
+export const DANGER_GHOST_BUTTON_CLASS =
+  'inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-transparent hover:border-danger/30 hover:bg-soft-danger/60 text-danger text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+
+/** Medium subtle destructive action for forms and modal footers (Delete / Clear / Revoke). */
+export const DANGER_GHOST_BUTTON_MD_CLASS =
+  'inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-transparent hover:border-danger/30 hover:bg-soft-danger/60 text-danger text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
 
 /** Ghost / cancel next to a filled action. */
 export const GHOST_BUTTON_CLASS =
@@ -24,6 +36,9 @@ export const DANGER_BUTTON_CLASS =
 
 /** Default padding for {@link PRIMARY_BUTTON_CLASS} in forms and dialogs. */
 export const PRIMARY_BUTTON_SIZED = `${PRIMARY_BUTTON_CLASS} px-4 py-2 text-sm`;
+
+/** Compact brand primary button for section headers (Add server, Add preset, etc.). */
+export const PRIMARY_BUTTON_HEADER = `${PRIMARY_BUTTON_CLASS} gap-1.5 px-3 py-1.5 text-sm shrink-0`;
 
 /** Play icon on neutral task buttons — accent without a solid action fill. */
 export const NEUTRAL_BUTTON_PLAY_ICON_CLASS = 'w-3 h-3 shrink-0 text-success';

@@ -21,6 +21,7 @@ import { agentConfigSecretPlaceholder } from '../../utils/agentConfigSecretPlace
 import { useSdkMetas } from '../../hooks/useSdkMetas.js';
 import { useCurrentUser } from '../../context/CurrentUserContext.jsx';
 import { GHOST_BUTTON_CLASS, PRIMARY_BUTTON_SIZED } from '../../utils/buttonStyles.js';
+import { ConfigRemoveButton } from '../../components/ConfigActionButtons.jsx';
 import { INPUT_CLASS } from '../../utils/ui.js';
 
 function envVarSelectOptions(schema) {
@@ -350,14 +351,9 @@ export default function AgentConfigModal({ onClose, config, onSaved, onConfigUpd
       </div>
       <ModalActions className="flex items-center justify-between gap-2 mt-4">
         {isEdit && onDelete ? (
-          <button
-            type="button"
-            className="text-sm text-danger hover:text-danger/90 disabled:opacity-50"
-            onClick={onDelete}
-            disabled={saving}
-          >
+          <ConfigRemoveButton size="md" onClick={onDelete} disabled={saving}>
             Delete
-          </button>
+          </ConfigRemoveButton>
         ) : (
           <span />
         )}

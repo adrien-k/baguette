@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { usersService } from '../feathers.js';
 import { toastError } from '../utils/toastError.jsx';
 import { SettingsSection } from './SettingsSection.jsx';
+import { ConfigRemoveButton } from './ConfigActionButtons.jsx';
+import { PRIMARY_BUTTON_SIZED } from '../utils/buttonStyles.js';
 
 export default function McpAccessSection({
   configured,
@@ -56,6 +58,10 @@ export default function McpAccessSection({
   const displayedEndpoint = endpoint ?? endpointFromSettings;
   const showMasked = configured && maskedToken && !revealedToken;
 
+  let generateLabel = 'Generate token';
+  if (generating) generateLabel = 'Generating…';
+  else if (configured) generateLabel = 'Regenerate token';
+
   return (
     <SettingsSection
       title="MCP access"
@@ -107,24 +113,24 @@ export default function McpAccessSection({
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={handleGenerate}
           disabled={generating}
-          className="bg-brand hover:bg-brand-hover disabled:bg-disabled text-on-brand px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+          className={PRIMARY_BUTTON_SIZED}
         >
-          {generating ? 'Generating…' : configured ? 'Regenerate token' : 'Generate token'}
+          {generateLabel}
         </button>
         {configured && (
-          <button
-            type="button"
+          <ConfigRemoveButton
+            size="md"
             onClick={handleRevoke}
-            disabled={revoking}
-            className="text-sm text-danger hover:text-danger px-3 py-2 disabled:opacity-50"
+            busy={revoking}
+            busyLabel="Revoking…"
           >
-            {revoking ? 'Revoking…' : 'Revoke token'}
-          </button>
+            Revoke token
+          </ConfigRemoveButton>
         )}
       </div>
     </SettingsSection>

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { agentModelPresetsService } from '../../feathers.js';
 import { agentModelPresetKeys } from '../../queries/keys.js';
 import { toastError } from '../../utils/toastError.jsx';
@@ -10,7 +9,19 @@ import { useAgentModelPresets } from '../../hooks/useAgentModelPresets.js';
 import DefaultAgentPicker from '../../components/settings/DefaultAgentPicker.jsx';
 import Modal, { ModalActions, ModalHeader } from '../../components/Modal.jsx';
 import Toggle from '../../components/Toggle.jsx';
-import { DANGER_BUTTON_CLASS, PRIMARY_BUTTON_SIZED } from '../../utils/buttonStyles.js';
+import { SettingsSection } from '../../components/SettingsSection.jsx';
+import { ConfigList, ConfigListEmpty, ConfigListItem } from '../../components/ConfigList.jsx';
+import {
+  ConfigAddButton,
+  ConfigEditButton,
+  ConfigRemoveButton,
+} from '../../components/ConfigActionButtons.jsx';
+import {
+  DANGER_BUTTON_CLASS,
+  GHOST_BUTTON_CLASS,
+  PRIMARY_BUTTON_SIZED,
+} from '../../utils/buttonStyles.js';
+import { TEXT_MUTED, TEXT_PRIMARY } from '../../utils/ui.js';
 import { formatAgentSdkDisplayName } from '@baguette/shared/agent-sdk-display.js';
 
 const CHECKBOX_CLASS = 'rounded border-strong text-accent focus:ring-brand/50';
@@ -99,9 +110,9 @@ function PresetFormModal({ open, preset, onClose, onSaved }) {
   if (!open) return null;
 
   return (
-    <Modal onClose={onClose}>
+    <Modal maxWidth="max-w-lg" padding="p-5">
       <ModalHeader title={preset ? 'Edit preset model' : 'Add preset model'} onClose={onClose} />
-      <div className="space-y-4 p-4">
+      <div className="space-y-4">
         <label className="block space-y-1">
           <span className="text-xs font-medium text-faint">Description</span>
           <input
@@ -144,8 +155,8 @@ function PresetFormModal({ open, preset, onClose, onSaved }) {
           </div>
         </div>
       </div>
-      <ModalActions>
-        <button type="button" className={DANGER_BUTTON_CLASS} onClick={onClose} disabled={saving}>
+      <ModalActions className="flex justify-end gap-2 mt-6">
+        <button type="button" className={GHOST_BUTTON_CLASS} onClick={onClose} disabled={saving}>
           Cancel
         </button>
         <button
@@ -167,6 +178,7 @@ export default function AgentPresetModelsSection() {
   const queryClient = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [confirmRemove, setConfirmRemove] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const configById = useMemo(() => new Map(configOptions.map((c) => [c.key, c])), [configOptions]);
@@ -203,95 +215,90 @@ export default function AgentPresetModelsSection() {
     patchFlag.mutate({ id: preset.id, field, value }, { onSettled: () => setBusyId(null) });
   };
 
-  const handleDelete = (id) => {
-    if (!window.confirm('Delete this preset model?')) return;
+  const handleConfirmDelete = () => {
+    if (!confirmRemove) return;
+    const id = confirmRemove.id;
     setDeletingId(id);
-    removePreset.mutate(id, { onSettled: () => setDeletingId(null) });
+    removePreset.mutate(id, {
+      onSuccess: () => setConfirmRemove(null),
+      onSettled: () => setDeletingId(null),
+    });
   };
 
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-faint">
-          Named SDK / model / parameter combos for MCP tools and session agents.
-        </p>
-        <button
-          type="button"
-          className={PRIMARY_BUTTON_SIZED}
-          onClick={() => {
-            setEditing(null);
-            setModalOpen(true);
-          }}
-          disabled={configsLoading || !configOptions.length}
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Add preset
-        </button>
-      </div>
-      {loading ? (
-        <p className="text-sm text-faint">Loading preset models…</p>
-      ) : presets.length === 0 ? (
-        <p className="text-sm text-faint">No preset models yet.</p>
-      ) : (
-        <ul className="divide-y divide-line rounded-lg border border-line">
-          {presets.map((preset) => (
-            <li
-              key={preset.id}
-              className={`flex items-start gap-3 px-3 py-2.5 hover:bg-control/30 ${
-                preset.enabled ? '' : 'opacity-60'
-              }`}
-            >
+  let listContent;
+  if (loading) {
+    listContent = <p className="text-sm text-faint">Loading preset models…</p>;
+  } else if (presets.length === 0) {
+    listContent = <ConfigListEmpty>No preset models yet.</ConfigListEmpty>;
+  } else {
+    listContent = (
+      <ConfigList>
+        {presets.map((preset) => (
+          <ConfigListItem
+            key={preset.id}
+            dimmed={!preset.enabled}
+            leading={
               <Toggle
                 checked={Boolean(preset.enabled)}
                 disabled={busyId === preset.id}
                 onChange={(value) => handlePatchFlag(preset, 'enabled', value)}
                 title={preset.enabled ? 'Turn preset off' : 'Turn preset on'}
                 aria-label={`Toggle ${preset.description}`}
-                className="mt-0.5"
               />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <p className="truncate text-sm font-medium text-heading">{preset.description}</p>
-                  {!preset.enabled ? (
-                    <span className="shrink-0 rounded bg-line px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-secondary">
-                      Off
-                    </span>
-                  ) : null}
-                </div>
-                <p className="mt-0.5 flex items-center gap-1.5 text-xs text-faint">
-                  <PresetProviderIcon preset={preset} configById={configById} />
-                  <span>
-                    {formatAgentSdkDisplayName(preset.agent_sdk)} · {preset.model}
-                  </span>
-                </p>
-                <p className="mt-0.5 text-xs text-secondary">{formatEnabledModes(preset)}</p>
-              </div>
-              <div className="flex shrink-0 gap-1 pt-0.5">
-                <button
-                  type="button"
-                  title="Edit"
-                  className="p-1.5 text-faint hover:text-heading"
+            }
+            actions={
+              <>
+                <ConfigEditButton
                   onClick={() => {
                     setEditing(preset);
                     setModalOpen(true);
                   }}
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title="Delete"
+                />
+                <ConfigRemoveButton
                   disabled={deletingId === preset.id}
-                  className="p-1.5 text-faint hover:text-danger"
-                  onClick={() => handleDelete(preset.id)}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+                  onClick={() => setConfirmRemove(preset)}
+                />
+              </>
+            }
+          >
+            <div className="flex items-center gap-2">
+              <p className="truncate text-sm font-medium text-heading">{preset.description}</p>
+              {!preset.enabled ? (
+                <span className="shrink-0 rounded bg-line px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-secondary">
+                  Off
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-faint">
+              <PresetProviderIcon preset={preset} configById={configById} />
+              <span>
+                {formatAgentSdkDisplayName(preset.agent_sdk)} · {preset.model}
+              </span>
+            </p>
+            <p className="mt-0.5 text-xs text-secondary">{formatEnabledModes(preset)}</p>
+          </ConfigListItem>
+        ))}
+      </ConfigList>
+    );
+  }
+
+  return (
+    <SettingsSection
+      title="Preset models"
+      description="Favorite agent configuration, model, and parameters with a short description. Agents pass these by id when Agent-created sessions and subagents allows presets. Toggle a preset on or off and choose whether agents may use it for subagents and/or new sessions."
+      headerAside={
+        <ConfigAddButton
+          onClick={() => {
+            setEditing(null);
+            setModalOpen(true);
+          }}
+          disabled={configsLoading || !configOptions.length}
+        >
+          Add preset
+        </ConfigAddButton>
+      }
+    >
+      {listContent}
       <PresetFormModal
         open={modalOpen}
         preset={editing}
@@ -301,6 +308,36 @@ export default function AgentPresetModelsSection() {
         }}
         onSaved={invalidatePresets}
       />
-    </div>
+      {confirmRemove ? (
+        <Modal maxWidth="max-w-md" padding="p-5">
+          <ModalHeader
+            title="Remove preset model?"
+            onClose={() => !deletingId && setConfirmRemove(null)}
+            disabled={deletingId !== null}
+          />
+          <p className={`${TEXT_MUTED} text-sm mb-4`}>
+            Remove <strong className={TEXT_PRIMARY}>{confirmRemove.description}</strong>?
+          </p>
+          <ModalActions className="flex justify-end gap-2 mt-4">
+            <button
+              type="button"
+              onClick={() => setConfirmRemove(null)}
+              disabled={deletingId !== null}
+              className={GHOST_BUTTON_CLASS}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmDelete}
+              disabled={deletingId !== null}
+              className={DANGER_BUTTON_CLASS}
+            >
+              {deletingId !== null ? 'Removing…' : 'Remove'}
+            </button>
+          </ModalActions>
+        </Modal>
+      ) : null}
+    </SettingsSection>
   );
 }

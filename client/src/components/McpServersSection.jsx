@@ -1,15 +1,29 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { CheckCircle2, MinusCircle, PlugZap, XCircle } from 'lucide-react';
+import { Link2, Plus, Unlink } from 'lucide-react';
 import { mcpServersService } from '../feathers.js';
 import { toastError } from '../utils/toastError.jsx';
 import { SettingsSection } from './SettingsSection.jsx';
 import MaskedSecretInput from './MaskedSecretInput.jsx';
 import TextInput from './TextInput.jsx';
+import Toggle from './Toggle.jsx';
 import Modal, { ModalActions, ModalHeader } from './Modal.jsx';
-import { GHOST_BUTTON_CLASS, PRIMARY_BUTTON_SIZED } from '../utils/buttonStyles.js';
-import { INPUT_CLASS } from '../utils/ui.js';
+import ConnectionCheckResult from './ConnectionCheckResult.jsx';
+import { ConfigList, ConfigListEmpty, ConfigListItem } from './ConfigList.jsx';
+import {
+  ConfigActionButton,
+  ConfigAddButton,
+  ConfigEditButton,
+  ConfigRemoveButton,
+  TestConnectionButton,
+} from './ConfigActionButtons.jsx';
+import {
+  DANGER_BUTTON_CLASS,
+  GHOST_BUTTON_CLASS,
+  PRIMARY_BUTTON_SIZED,
+} from '../utils/buttonStyles.js';
+import { INPUT_CLASS, TEXT_MUTED, TEXT_PRIMARY } from '../utils/ui.js';
 
 function rowsFromHeaders(headers) {
   const entries = Object.entries(headers || {});
@@ -25,27 +39,6 @@ function headersFromRows(rows) {
     out[name] = row.value;
   }
   return out;
-}
-
-function CheckLine({ check }) {
-  let Icon = MinusCircle;
-  let color = 'text-faint';
-  if (check.ok === true) {
-    Icon = CheckCircle2;
-    color = 'text-success';
-  } else if (check.ok === false) {
-    Icon = XCircle;
-    color = 'text-danger';
-  }
-  return (
-    <div className="flex items-start gap-1.5 text-xs">
-      <Icon className={`w-3.5 h-3.5 shrink-0 mt-px ${color}`} />
-      <span className={check.ok === false ? 'text-danger' : 'text-secondary'}>
-        {check.label}
-        {check.detail ? ` — ${check.detail}` : ''}
-      </span>
-    </div>
-  );
 }
 
 /** Auth-method for legacy rows without a persisted picker choice. */
@@ -97,18 +90,17 @@ function OAuthAvailability({ status }) {
   );
 }
 
-function TestResult({ result }) {
-  if (!result?.checks?.length) return null;
-  const border = result.ok ? 'border-success/40' : 'border-danger/40';
+function McpTestResult({ result, className = '' }) {
   return (
-    <div className={`mt-2 rounded-lg border px-3 py-2 space-y-1.5 ${border}`}>
-      {result.checks.map((check) => (
-        <CheckLine key={check.id} check={check} />
-      ))}
-      {result.needs_auth ? (
-        <p className="text-xs text-warning">This server needs a bearer token or OAuth.</p>
-      ) : null}
-    </div>
+    <ConnectionCheckResult
+      result={result}
+      className={className}
+      extraNotice={
+        result?.needs_auth ? (
+          <p className="text-xs text-warning">This server needs a bearer token or OAuth.</p>
+        ) : null
+      }
+    />
   );
 }
 
@@ -424,13 +416,12 @@ function McpServerForm({ initial, onClose, onSaved }) {
                       />
                     </div>
                   ))}
-                  <button
-                    type="button"
-                    className="text-xs text-fg-muted hover:text-heading"
+                  <ConfigActionButton
+                    icon={Plus}
                     onClick={() => setHeaderRows((rows) => [...rows, { name: '', value: '' }])}
                   >
                     Add header
-                  </button>
+                  </ConfigActionButton>
                 </div>
               ) : (
                 <p className="text-xs text-faint">Stored headers stay unchanged.</p>
@@ -444,13 +435,9 @@ function McpServerForm({ initial, onClose, onSaved }) {
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-success/40 px-3 py-2">
                 <span className="text-sm text-success">Authenticated with OAuth</span>
                 {editing ? (
-                  <button
-                    type="button"
-                    className="text-xs text-danger hover:text-danger disabled:opacity-40"
-                    onClick={handleDisconnect}
-                  >
+                  <ConfigRemoveButton icon={Unlink} onClick={handleDisconnect}>
                     Disconnect
-                  </button>
+                  </ConfigRemoveButton>
                 ) : null}
               </div>
             ) : null}
@@ -511,40 +498,39 @@ function McpServerForm({ initial, onClose, onSaved }) {
               </div>
             ) : null}
             {canSave && !oauthConnected ? (
-              <button
-                type="button"
+              <ConfigActionButton
+                size="md"
+                icon={Link2}
                 onClick={handleSaveAndConnect}
                 disabled={connecting || saving || !url.trim()}
-                className={GHOST_BUTTON_CLASS}
               >
                 {connecting ? 'Connecting…' : 'Connect with browser'}
-              </button>
+              </ConfigActionButton>
             ) : null}
           </>
         ) : null}
-        <TestResult result={testResult} />
+        <McpTestResult result={testResult} className="mt-2" />
       </div>
-      <ModalActions>
-        <button
-          type="button"
+      <ModalActions className="flex flex-wrap items-center justify-between gap-2 mt-6">
+        <TestConnectionButton
+          size="md"
+          testing={testing}
+          disabled={!url.trim()}
           onClick={handleTest}
-          disabled={testing || !url.trim()}
-          className={GHOST_BUTTON_CLASS}
-        >
-          <PlugZap className={`w-3.5 h-3.5 inline mr-1 ${testing ? 'animate-pulse' : ''}`} />
-          {testing ? 'Testing…' : 'Test'}
-        </button>
-        <button type="button" onClick={onClose} className={GHOST_BUTTON_CLASS}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving || !name.trim() || !url.trim()}
-          className={PRIMARY_BUTTON_SIZED}
-        >
-          {saving ? 'Saving…' : 'Save'}
-        </button>
+        />
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={onClose} className={GHOST_BUTTON_CLASS}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving || !name.trim() || !url.trim()}
+            className={PRIMARY_BUTTON_SIZED}
+          >
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+        </div>
       </ModalActions>
     </Modal>
   );
@@ -565,6 +551,8 @@ export default function McpServersSection() {
   const [editing, setEditing] = useState(null);
   const [adding, setAdding] = useState(false);
   const [busyId, setBusyId] = useState(null);
+  const [testingId, setTestingId] = useState(null);
+  const [confirmRemove, setConfirmRemove] = useState(null);
   const [testById, setTestById] = useState({});
 
   const reload = () =>
@@ -621,6 +609,7 @@ export default function McpServersSection() {
 
   const handleTest = async (server) => {
     setBusyId(server.id);
+    setTestingId(server.id);
     try {
       const result = await mcpServersService.testConnectivity({ id: server.id });
       setTestById((prev) => ({ ...prev, [server.id]: result }));
@@ -628,6 +617,7 @@ export default function McpServersSection() {
       toastError('MCP connection test failed', err);
     } finally {
       setBusyId(null);
+      setTestingId(null);
     }
   };
 
@@ -659,11 +649,12 @@ export default function McpServersSection() {
     }
   };
 
-  const handleDelete = async (server) => {
-    if (!window.confirm(`Remove MCP server “${server.name}”?`)) return;
-    setBusyId(server.id);
+  const handleDeleteConfirm = async () => {
+    if (!confirmRemove) return;
+    setBusyId(confirmRemove.id);
     try {
-      await mcpServersService.remove(server.id);
+      await mcpServersService.remove(confirmRemove.id);
+      setConfirmRemove(null);
       await reload();
     } catch (err) {
       toastError('Failed to delete MCP server', err);
@@ -676,28 +667,83 @@ export default function McpServersSection() {
     <SettingsSection
       title="MCP servers"
       description="HTTP and SSE servers your agents can call. Pi sessions use HTTP only and skip SSE. The enable switch is the default for new sessions. Override it from More options or the session Details tab. OAuth tokens are used instead of a bearer token when both are set."
-      headerAside={
-        <button type="button" className={PRIMARY_BUTTON_SIZED} onClick={() => setAdding(true)}>
-          Add server
-        </button>
-      }
+      headerAside={<ConfigAddButton onClick={() => setAdding(true)}>Add server</ConfigAddButton>}
     >
       {loading ? <p className="text-sm text-faint">Loading…</p> : null}
       {!loading && servers.length === 0 ? (
-        <p className="text-sm text-faint">No MCP servers yet.</p>
+        <ConfigListEmpty>No MCP servers yet.</ConfigListEmpty>
       ) : null}
-      <div className="space-y-3">
-        {servers.map((server) => (
-          <div key={server.id} className="rounded-lg border border-strong/80 px-3 py-3 space-y-2">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-heading">
-                  {server.name}{' '}
-                  <span className="text-xs font-normal uppercase text-faint">
-                    {server.transport}
-                  </span>
-                </p>
-                <p className="text-xs text-faint truncate" title={server.url}>
+      {!loading && servers.length > 0 ? (
+        <ConfigList>
+          {servers.map((server) => {
+            const isBusy = busyId === server.id;
+            const testResult = testById[server.id];
+            return (
+              <ConfigListItem
+                key={server.id}
+                dimmed={!server.enabled}
+                leading={
+                  <Toggle
+                    checked={!!server.enabled}
+                    disabled={isBusy}
+                    onChange={(enabled) =>
+                      patchServer(server, { enabled }, 'Failed to update MCP server')
+                    }
+                    title={
+                      server.enabled ? 'Enabled by default on new sessions' : 'Enable by default'
+                    }
+                    aria-label={`Enable ${server.name}`}
+                  />
+                }
+                actions={
+                  <>
+                    <TestConnectionButton
+                      size="sm"
+                      label="Test"
+                      testing={testingId === server.id}
+                      disabled={isBusy}
+                      onClick={() => handleTest(server)}
+                    />
+                    {server.oauth_connected ? (
+                      <ConfigActionButton
+                        icon={Unlink}
+                        disabled={isBusy}
+                        onClick={() => handleDisconnect(server)}
+                      >
+                        Disconnect
+                      </ConfigActionButton>
+                    ) : (
+                      <ConfigActionButton
+                        icon={Link2}
+                        disabled={isBusy}
+                        onClick={() => handleConnect(server)}
+                      >
+                        Connect
+                      </ConfigActionButton>
+                    )}
+                    <ConfigEditButton onClick={() => setEditing(server)} />
+                    <ConfigRemoveButton
+                      disabled={isBusy}
+                      onClick={() => setConfirmRemove(server)}
+                    />
+                  </>
+                }
+                footer={testResult ? <McpTestResult result={testResult} /> : null}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <p className="text-sm font-medium text-heading truncate">
+                    {server.name}{' '}
+                    <span className="text-[11px] font-normal uppercase text-faint font-mono">
+                      {server.transport}
+                    </span>
+                  </p>
+                  {!server.enabled ? (
+                    <span className="shrink-0 rounded bg-line px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-secondary">
+                      Off
+                    </span>
+                  ) : null}
+                </div>
+                <p className="text-xs text-faint truncate mt-0.5 font-mono" title={server.url}>
                   {server.url}
                 </p>
                 {server.description ? (
@@ -706,75 +752,14 @@ export default function McpServersSection() {
                   </p>
                 ) : null}
                 {server.transport === 'sse' ? (
-                  <p className="text-xs text-faint">Not attached on Pi sessions.</p>
+                  <p className="text-xs text-faint mt-0.5">Not attached on Pi sessions.</p>
                 ) : null}
                 <p className="text-xs text-fg-muted mt-1">{authLabel(server)}</p>
-              </div>
-              <label className="flex items-center gap-2 text-xs text-secondary shrink-0">
-                <input
-                  type="checkbox"
-                  checked={!!server.enabled}
-                  disabled={busyId === server.id}
-                  onChange={(e) =>
-                    patchServer(
-                      server,
-                      { enabled: e.target.checked },
-                      'Failed to update MCP server'
-                    )
-                  }
-                  className="rounded border-strong text-accent focus:ring-brand/50"
-                />
-                Enabled
-              </label>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className="text-xs text-fg-muted hover:text-heading disabled:opacity-40"
-                disabled={busyId === server.id}
-                onClick={() => handleTest(server)}
-              >
-                Test
-              </button>
-              {server.oauth_connected ? (
-                <button
-                  type="button"
-                  className="text-xs text-fg-muted hover:text-heading disabled:opacity-40"
-                  disabled={busyId === server.id}
-                  onClick={() => handleDisconnect(server)}
-                >
-                  Disconnect
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="text-xs text-fg-muted hover:text-heading disabled:opacity-40"
-                  disabled={busyId === server.id}
-                  onClick={() => handleConnect(server)}
-                >
-                  Connect
-                </button>
-              )}
-              <button
-                type="button"
-                className="text-xs text-fg-muted hover:text-heading"
-                onClick={() => setEditing(server)}
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                className="text-xs text-danger hover:text-danger disabled:opacity-40"
-                disabled={busyId === server.id}
-                onClick={() => handleDelete(server)}
-              >
-                Delete
-              </button>
-            </div>
-            <TestResult result={testById[server.id]} />
-          </div>
-        ))}
-      </div>
+              </ConfigListItem>
+            );
+          })}
+        </ConfigList>
+      ) : null}
       {adding ? (
         <McpServerForm
           onClose={() => setAdding(false)}
@@ -793,6 +778,37 @@ export default function McpServersSection() {
             reload();
           }}
         />
+      ) : null}
+      {confirmRemove ? (
+        <Modal maxWidth="max-w-md" padding="p-5">
+          <ModalHeader
+            title="Remove MCP server?"
+            onClose={() => !busyId && setConfirmRemove(null)}
+            disabled={busyId !== null}
+          />
+          <p className={`${TEXT_MUTED} text-sm mb-4`}>
+            Remove <strong className={TEXT_PRIMARY}>{confirmRemove.name}</strong>? Existing sessions
+            will no longer be able to call tools from this server.
+          </p>
+          <ModalActions className="flex justify-end gap-2 mt-4">
+            <button
+              type="button"
+              onClick={() => setConfirmRemove(null)}
+              disabled={busyId !== null}
+              className={GHOST_BUTTON_CLASS}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDeleteConfirm()}
+              disabled={busyId !== null}
+              className={DANGER_BUTTON_CLASS}
+            >
+              {busyId === confirmRemove.id ? 'Removing…' : 'Remove'}
+            </button>
+          </ModalActions>
+        </Modal>
       ) : null}
     </SettingsSection>
   );

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { agentConfigsService } from '../../feathers.js';
 import { useAgentConfigs } from '../../hooks/useAgentConfigs.js';
 import { toastError } from '../../utils/toastError.jsx';
@@ -7,7 +6,14 @@ import { parseAgentDefaultModelJson } from '@baguette/shared/agent-default-model
 import AgentConfigLogo from '../../components/AgentConfigLogo.jsx';
 import AgentConfigModal from './AgentConfigModal.jsx';
 import Modal, { ModalActions, ModalHeader } from '../../components/Modal.jsx';
-import { DANGER_BUTTON_CLASS, PRIMARY_BUTTON_SIZED } from '../../utils/buttonStyles.js';
+import { SettingsSection } from '../../components/SettingsSection.jsx';
+import { ConfigList, ConfigListEmpty, ConfigListItem } from '../../components/ConfigList.jsx';
+import {
+  ConfigAddButton,
+  ConfigEditButton,
+  ConfigRemoveButton,
+} from '../../components/ConfigActionButtons.jsx';
+import { DANGER_BUTTON_CLASS, GHOST_BUTTON_CLASS } from '../../utils/buttonStyles.js';
 import {
   TEXT_FAINT,
   TEXT_HEADING,
@@ -20,7 +26,7 @@ function defaultModelLabel(config) {
   return parseAgentDefaultModelJson(config?.default_model).model;
 }
 
-export default function AgentConfigsList() {
+export default function AgentConfigsList({ sectionTitle = null, sectionDescription = null }) {
   const { configs, loading, reload } = useAgentConfigs();
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -59,6 +65,8 @@ export default function AgentConfigsList() {
     }
   };
 
+  const addButton = <ConfigAddButton onClick={openCreate}>Add configuration</ConfigAddButton>;
+
   const modal = modalOpen ? (
     <AgentConfigModal
       onClose={() => setModalOpen(false)}
@@ -72,114 +80,115 @@ export default function AgentConfigsList() {
     />
   ) : null;
 
-  return (
-    <div className="space-y-3">
-      <div className="flex justify-end">
+  const confirmModal = confirmDelete ? (
+    <Modal maxWidth="max-w-md" padding="p-5">
+      <ModalHeader
+        title="Delete agent configuration?"
+        onClose={() => !deletingId && setConfirmDelete(null)}
+        disabled={deletingId !== null}
+      />
+      <p className={`${TEXT_MUTED} text-sm mb-4`}>
+        Remove <strong className={TEXT_PRIMARY}>{confirmDelete.label}</strong>? Sessions and
+        defaults that still reference it will fail until you pick another configuration.
+      </p>
+      <ModalActions className="flex justify-end gap-2 mt-4">
         <button
           type="button"
-          className={`${PRIMARY_BUTTON_SIZED} py-1.5 inline-flex items-center gap-1.5`}
-          onClick={openCreate}
+          onClick={() => setConfirmDelete(null)}
+          disabled={deletingId !== null}
+          className={GHOST_BUTTON_CLASS}
         >
-          <Plus className="w-3.5 h-3.5" />
-          Add
+          Cancel
         </button>
-      </div>
-      {loading && !configs.length ? (
-        <p className={`text-sm ${TEXT_FAINT}`}>Loading agent configurations…</p>
-      ) : configs.length === 0 ? (
-        <p className={`text-sm ${TEXT_FAINT}`}>
-          No configurations yet. Add one to run Claude, Cursor, Pi, or Antigravity agents.
-        </p>
-      ) : (
-        <div className="space-y-3">
-          {configs.map((c) => {
-            const model = defaultModelLabel(c);
-            return (
-              <div
-                key={c.id}
-                className="flex items-start justify-between gap-3 rounded-lg border border-line bg-control/30 p-3"
-              >
-                <div className="flex min-w-0 flex-1 items-start gap-3">
-                  <div
-                    className="flex shrink-0 items-center justify-center rounded-md border border-strong bg-control p-2"
-                    aria-hidden
-                  >
-                    <AgentConfigLogo sdk={c.sdk} logo={c.logo ?? null} className="w-6 h-6" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className={`text-sm font-medium ${TEXT_HEADING} truncate`}>{c.label}</div>
-                    <div
-                      className={`mt-0.5 flex flex-wrap sm:flex-nowrap sm:items-center gap-x-3 gap-y-1 text-xs min-w-0 ${TEXT_FAINT}`}
-                    >
-                      <span className="capitalize shrink-0">{c.sdk}</span>
-                      <span className="flex min-w-0 max-w-full items-center gap-1.5">
-                        <span className="shrink-0">Default model</span>
-                        <span
-                          className={`truncate min-w-0 ${model ? TEXT_SECONDARY : ''}`}
-                          title={model || undefined}
-                        >
-                          {model || '—'}
-                        </span>
-                      </span>
-                    </div>
-                  </div>
+        <button
+          type="button"
+          onClick={() => void handleDeleteConfirm()}
+          disabled={deletingId !== null}
+          className={DANGER_BUTTON_CLASS}
+        >
+          {deletingId !== null ? 'Deleting…' : 'Delete'}
+        </button>
+      </ModalActions>
+    </Modal>
+  ) : null;
+
+  let listContent;
+  if (loading && !configs.length) {
+    listContent = <p className={`text-sm ${TEXT_FAINT}`}>Loading agent configurations…</p>;
+  } else if (configs.length === 0) {
+    listContent = (
+      <ConfigListEmpty>
+        No configurations yet. Add one to run Claude, Cursor, Pi, or Antigravity agents.
+      </ConfigListEmpty>
+    );
+  } else {
+    listContent = (
+      <ConfigList>
+        {configs.map((c) => {
+          const model = defaultModelLabel(c);
+          return (
+            <ConfigListItem
+              key={c.id}
+              leading={
+                <div
+                  className="flex shrink-0 items-center justify-center rounded-md border border-strong bg-control p-2"
+                  aria-hidden
+                >
+                  <AgentConfigLogo sdk={c.sdk} logo={c.logo ?? null} className="w-6 h-6" />
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    className={`${TEXT_MUTED} hover:text-heading p-1.5`}
-                    title="Edit"
-                    onClick={() => openEdit(c)}
-                  >
-                    <Pencil className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    className={`${TEXT_MUTED} hover:text-danger p-1.5`}
-                    title="Delete"
+              }
+              actions={
+                <>
+                  <ConfigEditButton onClick={() => openEdit(c)} />
+                  <ConfigRemoveButton
                     disabled={deletingId !== null}
                     onClick={() => setConfirmDelete(c)}
+                  />
+                </>
+              }
+            >
+              <div className={`text-sm font-medium ${TEXT_HEADING} truncate`}>{c.label}</div>
+              <div
+                className={`mt-0.5 flex flex-wrap sm:flex-nowrap sm:items-center gap-x-3 gap-y-1 text-xs min-w-0 ${TEXT_FAINT}`}
+              >
+                <span className="capitalize shrink-0">{c.sdk}</span>
+                <span className="flex min-w-0 max-w-full items-center gap-1.5">
+                  <span className="shrink-0">Default model</span>
+                  <span
+                    className={`truncate min-w-0 ${model ? TEXT_SECONDARY : ''}`}
+                    title={model || undefined}
                   >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+                    {model || '—'}
+                  </span>
+                </span>
               </div>
-            );
-          })}
-        </div>
-      )}
+            </ConfigListItem>
+          );
+        })}
+      </ConfigList>
+    );
+  }
+
+  if (sectionTitle) {
+    return (
+      <SettingsSection
+        title={sectionTitle}
+        description={sectionDescription}
+        headerAside={addButton}
+      >
+        {listContent}
+        {modal}
+        {confirmModal}
+      </SettingsSection>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex justify-end">{addButton}</div>
+      {listContent}
       {modal}
-      {confirmDelete && (
-        <Modal maxWidth="max-w-md" padding="p-5">
-          <ModalHeader
-            title="Delete agent configuration?"
-            onClose={() => !deletingId && setConfirmDelete(null)}
-            disabled={deletingId !== null}
-          />
-          <p className={`${TEXT_MUTED} text-sm mb-4`}>
-            Remove <strong className={TEXT_PRIMARY}>{confirmDelete.label}</strong>? Sessions and
-            defaults that still reference it will fail until you pick another configuration.
-          </p>
-          <ModalActions className="flex justify-end gap-2 mt-4">
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(null)}
-              disabled={deletingId !== null}
-              className="px-4 py-2 text-sm text-secondary hover:text-fg"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleDeleteConfirm()}
-              disabled={deletingId !== null}
-              className={DANGER_BUTTON_CLASS}
-            >
-              {deletingId !== null ? 'Deleting…' : 'Delete'}
-            </button>
-          </ModalActions>
-        </Modal>
-      )}
+      {confirmModal}
     </div>
   );
 }

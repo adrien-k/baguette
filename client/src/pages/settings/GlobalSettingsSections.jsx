@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
+import { CheckCircle2, Eye, RefreshCw } from 'lucide-react';
 import { toastError } from '../../utils/toastError.jsx';
 import {
   secretsService,
@@ -10,12 +11,29 @@ import {
   slackService,
 } from '../../feathers.js';
 import MaskedSecretInput from '../../components/MaskedSecretInput.jsx';
-import SystemWideBadge from '../../components/SystemWideBadge.jsx';
 import { SettingsSection, SettingsTabHeader } from '../../components/SettingsSection.jsx';
 import Field from '../../components/Field.jsx';
 import TextInput from '../../components/TextInput.jsx';
 import Modal, { ModalActions, ModalHeader } from '../../components/Modal.jsx';
-import { DANGER_BUTTON_CLASS, PRIMARY_BUTTON_SIZED } from '../../utils/buttonStyles.js';
+import {
+  ConfigList,
+  ConfigListEmpty,
+  ConfigListGroup,
+  ConfigListItem,
+} from '../../components/ConfigList.jsx';
+import {
+  ConfigActionButton,
+  ConfigAddButton,
+  ConfigEditButton,
+  ConfigRemoveButton,
+  TestConnectionButton,
+} from '../../components/ConfigActionButtons.jsx';
+import {
+  DANGER_BUTTON_CLASS,
+  DANGER_GHOST_BUTTON_CLASS,
+  GHOST_BUTTON_CLASS,
+  PRIMARY_BUTTON_SIZED,
+} from '../../utils/buttonStyles.js';
 import { BANNER_WARN, INPUT_CLASS, TEXT_MUTED, TEXT_PRIMARY } from '../../utils/ui.js';
 import UserAvatar from '../../components/UserAvatar.jsx';
 import { formatRelativeTime } from '../../utils/dates.js';
@@ -43,18 +61,15 @@ function formatUserLastIpLine(user) {
 
 function SecretRow({ secret, onDelete }) {
   return (
-    <div className="flex items-center justify-between py-3 gap-2">
+    <ConfigListItem
+      align="center"
+      actions={<ConfigRemoveButton onClick={() => onDelete(secret.id)} />}
+    >
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <code className="text-sm text-accent font-medium shrink-0">{secret.key}</code>
         <code className="text-sm text-fg-muted truncate hidden sm:block">{secret.safeValue}</code>
       </div>
-      <button
-        onClick={() => onDelete(secret.id)}
-        className="text-xs text-danger hover:text-danger shrink-0"
-      >
-        Remove
-      </button>
-    </div>
+    </ConfigListItem>
   );
 }
 
@@ -101,13 +116,9 @@ function SecretAddForm({ title, scope, onAdded }) {
           placeholder="value"
           className="flex-1 font-mono"
         />
-        <button
-          type="submit"
-          disabled={saving || !newKey.trim()}
-          className={`${PRIMARY_BUTTON_SIZED} shrink-0`}
-        >
+        <ConfigAddButton type="submit" size="md" disabled={saving || !newKey.trim()}>
           Add
-        </button>
+        </ConfigAddButton>
       </div>
     </form>
   );
@@ -158,23 +169,23 @@ export function SecretsTab({ scope = 'personal' }) {
 
       <SettingsSection
         title={isGlobal ? 'System-wide secrets' : 'Personal secrets'}
-        headerAside={isGlobal ? <SystemWideBadge /> : undefined}
         description={
           isGlobal
             ? 'Shared across all users and sessions on this Baguette instance.'
             : 'Only for your account. Same key as a system-wide secret wins for your sessions.'
         }
       >
-        <div className="divide-y divide-line">
-          {list.length === 0 && (
-            <p className="text-faint text-sm text-center py-8">
-              {isGlobal ? 'No system-wide secrets configured' : 'No personal secrets yet'}
-            </p>
-          )}
-          {list.map((v) => (
-            <SecretRow key={v.id} secret={v} onDelete={handleDelete} />
-          ))}
-        </div>
+        {list.length === 0 ? (
+          <ConfigListEmpty>
+            {isGlobal ? 'No system-wide secrets configured.' : 'No personal secrets yet.'}
+          </ConfigListEmpty>
+        ) : (
+          <ConfigList>
+            {list.map((v) => (
+              <SecretRow key={v.id} secret={v} onDelete={handleDelete} />
+            ))}
+          </ConfigList>
+        )}
         <SecretAddForm
           title={isGlobal ? 'Add system-wide secret' : 'Add personal secret'}
           scope={isGlobal ? 'global' : 'personal'}
@@ -229,59 +240,53 @@ export function AllRepositoriesSection() {
       </SettingsTabHeader>
       <SettingsSection
         title="All repositories"
-        headerAside={<SystemWideBadge />}
         description="Who linked each repository, how many sessions it has, and whether the clone is on disk."
       >
         <GroupedRepositoriesList
           repos={repos}
           emptyMessage="No repositories registered"
           renderRepo={(r) => (
-            <div key={r.id} className="flex items-center justify-between py-3 gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <code className="text-sm text-fg font-medium">
-                    {repoDisplayName(r.full_name)}
-                  </code>
-                  <span className="text-xs bg-control-hover text-secondary px-1.5 py-0.5 rounded font-mono">
-                    {repoAccessModeLabel(r)}
-                  </span>
-                </div>
-                {r.full_name.startsWith('/') ? (
-                  <div className="text-xs text-faint mt-0.5 font-mono truncate">{r.full_name}</div>
-                ) : null}
-                <div className="text-xs text-faint mt-0.5">
-                  {r.session_count} session(s) · {r.exists_on_fs ? 'On disk' : 'Not on disk'}
-                </div>
-                <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                  {(r.users ?? []).length === 0 ? (
-                    <span className="text-xs text-faint">No linked users</span>
-                  ) : (
-                    (r.users ?? []).map((u) => (
-                      <span
-                        key={u.id}
-                        className="inline-flex items-center gap-1 text-xs text-faint min-w-0"
-                      >
-                        {u.avatar_url ? (
-                          <img
-                            src={u.avatar_url}
-                            alt=""
-                            className="w-4 h-4 rounded-full shrink-0"
-                          />
-                        ) : null}
-                        <span className="truncate">{u.username}</span>
-                      </span>
-                    ))
-                  )}
-                </div>
+            <ConfigListItem
+              key={r.id}
+              actions={
+                <ConfigRemoveButton
+                  onClick={() => setConfirmDelete(r)}
+                  disabled={deletingId !== null}
+                >
+                  Delete
+                </ConfigRemoveButton>
+              }
+            >
+              <div className="flex items-center gap-2">
+                <code className="text-sm text-fg font-medium">{repoDisplayName(r.full_name)}</code>
+                <span className="text-xs bg-control-hover text-secondary px-1.5 py-0.5 rounded font-mono">
+                  {repoAccessModeLabel(r)}
+                </span>
               </div>
-              <button
-                onClick={() => setConfirmDelete(r)}
-                disabled={deletingId !== null}
-                className="text-xs text-danger hover:text-danger disabled:opacity-50 shrink-0"
-              >
-                Delete
-              </button>
-            </div>
+              {r.full_name.startsWith('/') ? (
+                <div className="text-xs text-faint mt-0.5 font-mono truncate">{r.full_name}</div>
+              ) : null}
+              <div className="text-xs text-faint mt-0.5">
+                {r.session_count} session(s) · {r.exists_on_fs ? 'On disk' : 'Not on disk'}
+              </div>
+              <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                {(r.users ?? []).length === 0 ? (
+                  <span className="text-xs text-faint">No linked users</span>
+                ) : (
+                  (r.users ?? []).map((u) => (
+                    <span
+                      key={u.id}
+                      className="inline-flex items-center gap-1 text-xs text-faint min-w-0"
+                    >
+                      {u.avatar_url ? (
+                        <img src={u.avatar_url} alt="" className="w-4 h-4 rounded-full shrink-0" />
+                      ) : null}
+                      <span className="truncate">{u.username}</span>
+                    </span>
+                  ))
+                )}
+              </div>
+            </ConfigListItem>
           )}
         />
 
@@ -300,7 +305,7 @@ export function AllRepositoriesSection() {
               <button
                 type="button"
                 onClick={() => setConfirmDelete(null)}
-                className="px-4 py-2 text-sm text-secondary hover:text-fg"
+                className={GHOST_BUTTON_CLASS}
               >
                 Cancel
               </button>
@@ -418,90 +423,121 @@ export function UsersTab() {
         Revoked users stay revoked until an admin approves them again.
       </SettingsTabHeader>
 
-      {!githubConfigured ? (
-        <SettingsSection
-          title="Invite a user"
-          description="The link works once. Generating a new link for the same username replaces the previous one."
-        >
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              const username = inviteUsername.trim();
-              if (!username) return;
-              handleInvite({ username });
-            }}
-            className="flex flex-col sm:flex-row gap-3"
+      <div className="space-y-6">
+        {!githubConfigured ? (
+          <SettingsSection
+            title="Invite a user"
+            description="The link works once. Generating a new link for the same username replaces the previous one."
           >
-            <TextInput
-              value={inviteUsername}
-              onChange={(e) => setInviteUsername(e.target.value)}
-              placeholder="username"
-              autoComplete="off"
-              className="sm:w-56"
-            />
-            <button
-              type="submit"
-              disabled={inviteBusy || !inviteUsername.trim()}
-              className={`${PRIMARY_BUTTON_SIZED} shrink-0`}
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                const username = inviteUsername.trim();
+                if (!username) return;
+                handleInvite({ username });
+              }}
+              className="flex flex-col sm:flex-row gap-3"
             >
-              {inviteBusy ? 'Creating…' : 'Create invite'}
-            </button>
-          </form>
-          {inviteResult?.invite_url ? (
-            <div className="space-y-2 mt-4">
-              <p className="text-xs text-warning bg-soft-accent/30 border border-warning/50 rounded-lg px-3 py-2">
-                {inviteResult.message || 'Copy this invite link now — it will not be shown again.'}
-              </p>
-              <div className="flex gap-2 items-start">
-                <code className="flex-1 text-xs bg-control border border-strong rounded-lg px-3 py-2 text-heading break-all">
-                  {inviteResult.invite_url}
-                </code>
-                <button
-                  type="button"
-                  onClick={copyInviteUrl}
-                  className="shrink-0 text-xs bg-control-hover hover:bg-track text-fg px-3 py-2 rounded-lg"
-                >
-                  Copy
-                </button>
+              <TextInput
+                value={inviteUsername}
+                onChange={(e) => setInviteUsername(e.target.value)}
+                placeholder="username"
+                autoComplete="off"
+                className="sm:w-56"
+              />
+              <button
+                type="submit"
+                disabled={inviteBusy || !inviteUsername.trim()}
+                className={`${PRIMARY_BUTTON_SIZED} shrink-0`}
+              >
+                {inviteBusy ? 'Creating…' : 'Create invite'}
+              </button>
+            </form>
+            {inviteResult?.invite_url ? (
+              <div className="space-y-2 mt-4">
+                <p className="text-xs text-warning bg-soft-accent/30 border border-warning/50 rounded-lg px-3 py-2">
+                  {inviteResult.message ||
+                    'Copy this invite link now — it will not be shown again.'}
+                </p>
+                <div className="flex gap-2 items-start">
+                  <code className="flex-1 text-xs bg-control border border-strong rounded-lg px-3 py-2 text-heading break-all">
+                    {inviteResult.invite_url}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={copyInviteUrl}
+                    className="shrink-0 text-xs bg-control-hover hover:bg-track text-fg px-3 py-2 rounded-lg"
+                  >
+                    Copy
+                  </button>
+                </div>
               </div>
-            </div>
-          ) : null}
-        </SettingsSection>
-      ) : null}
+            ) : null}
+          </SettingsSection>
+        ) : null}
 
-      <SettingsSection title="Accounts">
-        <div className="divide-y divide-line">
-          {users.length === 0 && (
-            <p className="text-faint text-sm text-center py-8">No users found</p>
-          )}
-          {users.map((u) => {
-            const lastIpLine = formatUserLastIpLine(u);
-            const isLastAdmin = !!u.admin && adminCount <= 1;
-            const isOwner = !!u.owner;
-            let accountStatus = 'pending';
-            if (u.invite_pending) accountStatus = 'invited';
-            else if (u.status === USER_STATUS_APPROVED) accountStatus = 'approved';
-            else if (u.status === USER_STATUS_REVOKED) accountStatus = 'revoked';
-            const actionItems = buildUserAccountActionItems({
-              accountStatus,
-              u,
-              isOwner,
-              isLastAdmin,
-              currentUserOwner: !!currentUser?.owner,
-              inviteBusy,
-              handlers: {
-                onSetAdmin: handleSetAdmin,
-                onTransferOwner: setConfirmTransferOwner,
-                onInvite: handleInvite,
-                onReject: handleReject,
-                onApprove: handleApprove,
-              },
-            });
-            return (
-              <div key={u.id} className="flex items-center justify-between py-3 gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <UserAvatar user={u} size="lg" />
-                  <div className="min-w-0">
+        <SettingsSection title="Accounts">
+          {users.length === 0 ? (
+            <ConfigListEmpty>No users found.</ConfigListEmpty>
+          ) : (
+            <ConfigList>
+              {users.map((u) => {
+                const lastIpLine = formatUserLastIpLine(u);
+                const isLastAdmin = !!u.admin && adminCount <= 1;
+                const isOwner = !!u.owner;
+                let accountStatus = 'pending';
+                if (u.invite_pending) accountStatus = 'invited';
+                else if (u.status === USER_STATUS_APPROVED) accountStatus = 'approved';
+                else if (u.status === USER_STATUS_REVOKED) accountStatus = 'revoked';
+                const actionItems = buildUserAccountActionItems({
+                  accountStatus,
+                  u,
+                  isOwner,
+                  isLastAdmin,
+                  currentUserOwner: !!currentUser?.owner,
+                  inviteBusy,
+                  handlers: {
+                    onSetAdmin: handleSetAdmin,
+                    onTransferOwner: setConfirmTransferOwner,
+                    onInvite: handleInvite,
+                    onReject: handleReject,
+                    onApprove: handleApprove,
+                  },
+                });
+                return (
+                  <ConfigListItem
+                    key={u.id}
+                    leading={<UserAvatar user={u} size="lg" />}
+                    actions={
+                      <>
+                        {accountStatus === 'pending' ? (
+                          <>
+                            <AccountStatusLabel accountStatus={accountStatus} />
+                            <button
+                              type="button"
+                              onClick={() => handleApprove(u.id)}
+                              className="text-xs bg-ok hover:bg-ok-hover text-on-solid px-2.5 py-1.5 rounded-md font-medium transition-colors"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleReject(u.id)}
+                              className={DANGER_GHOST_BUTTON_CLASS}
+                            >
+                              Reject
+                            </button>
+                          </>
+                        ) : (
+                          <AccountStatusLabel accountStatus={accountStatus} />
+                        )}
+                        <UserAccountActionsMenu
+                          items={actionItems}
+                          ariaLabel={`Actions for ${u.username}`}
+                        />
+                      </>
+                    }
+                  >
                     <div className="flex items-center gap-2 min-w-0">
                       <div className="text-sm text-fg font-medium truncate">{u.username}</div>
                       {isOwner ? (
@@ -515,40 +551,13 @@ export function UsersTab() {
                     {lastIpLine && (
                       <div className="text-xs text-faint font-mono truncate">{lastIpLine}</div>
                     )}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-                  {accountStatus === 'pending' ? (
-                    <>
-                      <AccountStatusLabel accountStatus={accountStatus} />
-                      <button
-                        type="button"
-                        onClick={() => handleApprove(u.id)}
-                        className="text-xs bg-ok hover:bg-ok-hover text-on-solid px-3 py-1 rounded"
-                      >
-                        Approve
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleReject(u.id)}
-                        className="text-xs text-danger hover:text-danger"
-                      >
-                        Reject
-                      </button>
-                    </>
-                  ) : (
-                    <AccountStatusLabel accountStatus={accountStatus} />
-                  )}
-                  <UserAccountActionsMenu
-                    items={actionItems}
-                    ariaLabel={`Actions for ${u.username}`}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </SettingsSection>
+                  </ConfigListItem>
+                );
+              })}
+            </ConfigList>
+          )}
+        </SettingsSection>
+      </div>
 
       {confirmTransferOwner && (
         <Modal maxWidth="max-w-md" padding="p-5">
@@ -568,7 +577,7 @@ export function UsersTab() {
               type="button"
               onClick={() => setConfirmTransferOwner(null)}
               disabled={transferBusy}
-              className="px-4 py-2 text-sm text-secondary hover:text-fg"
+              className={GHOST_BUTTON_CLASS}
             >
               Cancel
             </button>
@@ -595,23 +604,110 @@ function asList(data) {
 
 function SkillDefaultRow({ skill, preloadByDefault, disabled, onDefaultChange, actions = null }) {
   return (
-    <div className="flex items-start justify-between py-3 gap-3">
-      <Toggle
-        checked={preloadByDefault}
-        disabled={disabled}
-        onChange={(next) => onDefaultChange(skill.label, next)}
-        title={
-          preloadByDefault ? 'Preload by default on new sessions' : 'Enable preload by default'
-        }
-        aria-label={`Preload by default: ${skill.label}`}
-        className="mt-0.5 shrink-0"
+    <ConfigListItem
+      leading={
+        <Toggle
+          checked={preloadByDefault}
+          disabled={disabled}
+          onChange={(next) => onDefaultChange(skill.label, next)}
+          title={
+            preloadByDefault ? 'Preload by default on new sessions' : 'Enable preload by default'
+          }
+          aria-label={`Preload by default: ${skill.label}`}
+        />
+      }
+      actions={actions}
+    >
+      <div className="text-sm text-fg font-medium">{skill.label}</div>
+      <p className="text-xs text-faint mt-0.5">{skill.description}</p>
+    </ConfigListItem>
+  );
+}
+
+function SkillFormModal({ skill, onClose, onSaved }) {
+  const isEdit = Boolean(skill?.id);
+  const [label, setLabel] = useState(skill?.label ?? '');
+  const [description, setDescription] = useState(skill?.description ?? '');
+  const [content, setContent] = useState(skill?.content ?? '');
+  const [saving, setSaving] = useState(false);
+
+  const canSave = Boolean(label.trim() && description.trim() && content.trim()) && !saving;
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!canSave) return;
+    const payload = {
+      label: label.trim(),
+      description: description.trim(),
+      content: content.trim(),
+    };
+    setSaving(true);
+    try {
+      if (isEdit) {
+        await skillsService.patch(skill.id, payload);
+        toast.success('Saved skill');
+      } else {
+        await skillsService.create(payload);
+        toast.success('Created skill');
+      }
+      onSaved();
+      onClose();
+    } catch (err) {
+      toastError(isEdit ? 'Failed to save skill' : 'Failed to create skill', err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  let submitLabel = 'Create';
+  if (saving) submitLabel = 'Saving…';
+  else if (isEdit) submitLabel = 'Save';
+
+  return (
+    <Modal maxWidth="max-w-lg" padding="p-5">
+      <ModalHeader
+        title={isEdit ? 'Edit skill' : 'Add skill'}
+        onClose={onClose}
+        disabled={saving}
       />
-      <div className="min-w-0 flex-1">
-        <div className="text-sm text-fg font-medium">{skill.label}</div>
-        <p className="text-xs text-faint mt-0.5">{skill.description}</p>
-      </div>
-      {actions ? <div className="flex items-center gap-2 shrink-0">{actions}</div> : null}
-    </div>
+      <form onSubmit={handleSubmit} className="space-y-3">
+        <Field label="Label" className="mb-0">
+          <input
+            type="text"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="Review checklist"
+            className={INPUT_CLASS}
+            autoFocus
+          />
+        </Field>
+        <Field label="Description" className="mb-0">
+          <input
+            type="text"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="When to use this skill"
+            className={INPUT_CLASS}
+          />
+        </Field>
+        <Field label="Content" className="mb-0">
+          <textarea
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            placeholder="Instructions the agent should follow after it loads this skill."
+            className={`${INPUT_CLASS} min-h-[160px] font-mono text-xs`}
+          />
+        </Field>
+        <ModalActions className="flex justify-end gap-2 mt-6">
+          <button type="button" onClick={onClose} disabled={saving} className={GHOST_BUTTON_CLASS}>
+            Cancel
+          </button>
+          <button type="submit" disabled={!canSave} className={PRIMARY_BUTTON_SIZED}>
+            {submitLabel}
+          </button>
+        </ModalActions>
+      </form>
+    </Modal>
   );
 }
 
@@ -620,11 +716,10 @@ export function SkillsTab() {
   const [skills, setSkills] = useState([]);
   const [builtinSkills, setBuiltinSkills] = useState([]);
   const [defaultBusyLabel, setDefaultBusyLabel] = useState(null);
-  const [label, setLabel] = useState('');
-  const [description, setDescription] = useState('');
-  const [content, setContent] = useState('');
-  const [editingId, setEditingId] = useState(null);
-  const [saving, setSaving] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingSkill, setEditingSkill] = useState(null);
+  const [confirmRemove, setConfirmRemove] = useState(null);
+  const [removingId, setRemovingId] = useState(null);
   const [viewingBuiltin, setViewingBuiltin] = useState(null);
   const [viewingBuiltinLoading, setViewingBuiltinLoading] = useState(null);
 
@@ -670,44 +765,14 @@ export function SkillsTab() {
     }
   };
 
-  const resetForm = () => {
-    setLabel('');
-    setDescription('');
-    setContent('');
-    setEditingId(null);
+  const openCreate = () => {
+    setEditingSkill(null);
+    setModalOpen(true);
   };
 
-  const handleSave = async (e) => {
-    e.preventDefault();
-    const payload = {
-      label: label.trim(),
-      description: description.trim(),
-      content: content.trim(),
-    };
-    if (!payload.label || !payload.description || !payload.content) return;
-    setSaving(true);
-    try {
-      if (editingId) {
-        await skillsService.patch(editingId, payload);
-        toast.success('Saved skill');
-      } else {
-        await skillsService.create(payload);
-        toast.success('Created skill');
-      }
-      resetForm();
-      load();
-    } catch (err) {
-      toastError(editingId ? 'Failed to save skill' : 'Failed to create skill', err);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleEdit = (skill) => {
-    setEditingId(skill.id);
-    setLabel(skill.label);
-    setDescription(skill.description);
-    setContent(skill.content);
+  const openEdit = (skill) => {
+    setEditingSkill(skill);
+    setModalOpen(true);
   };
 
   const handleViewBuiltin = async (skill) => {
@@ -722,10 +787,12 @@ export function SkillsTab() {
     }
   };
 
-  const handleRemove = async (skill) => {
+  const handleRemoveConfirm = async () => {
+    if (!confirmRemove) return;
+    const skill = confirmRemove;
+    setRemovingId(skill.id);
     try {
       await skillsService.remove(skill.id);
-      if (editingId === skill.id) resetForm();
       if (currentUser?.id && defaultAutoLoadSkills.includes(skill.label)) {
         const next = defaultAutoLoadSkills.filter((l) => l !== skill.label);
         const updated = await usersService.patch(currentUser.id, {
@@ -733,15 +800,14 @@ export function SkillsTab() {
         });
         updateCurrentUser(updated);
       }
+      setConfirmRemove(null);
       load();
     } catch (err) {
       toastError('Failed to delete skill', err);
+    } finally {
+      setRemovingId(null);
     }
   };
-
-  let submitLabel = 'Create';
-  if (saving) submitLabel = 'Saving…';
-  else if (editingId) submitLabel = 'Save';
 
   return (
     <div>
@@ -752,60 +818,14 @@ export function SkillsTab() {
       </SettingsTabHeader>
 
       <div className="space-y-6">
-        <SettingsSection title="Create skill">
-          <form onSubmit={handleSave} className="space-y-3">
-            <Field label="Label" className="mb-0">
-              <input
-                type="text"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                placeholder="Review checklist"
-                className={INPUT_CLASS}
-              />
-            </Field>
-            <Field label="Description" className="mb-0">
-              <input
-                type="text"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="When to use this skill"
-                className={INPUT_CLASS}
-              />
-            </Field>
-            <Field label="Content" className="mb-0">
-              <textarea
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder="Instructions the agent should follow after it loads this skill."
-                className={`${INPUT_CLASS} min-h-[140px] font-mono text-xs`}
-              />
-            </Field>
-            <div className="flex items-center gap-2">
-              <button
-                type="submit"
-                disabled={saving || !label.trim() || !description.trim() || !content.trim()}
-                className={PRIMARY_BUTTON_SIZED}
-              >
-                {submitLabel}
-              </button>
-              {editingId ? (
-                <button
-                  type="button"
-                  onClick={resetForm}
-                  className="text-xs text-fg-muted hover:text-fg"
-                >
-                  Cancel
-                </button>
-              ) : null}
-            </div>
-          </form>
-        </SettingsSection>
-
-        <SettingsSection title="Your skills">
+        <SettingsSection
+          title="Your skills"
+          headerAside={<ConfigAddButton onClick={openCreate}>Add skill</ConfigAddButton>}
+        >
           {skills.length === 0 ? (
-            <p className="text-faint text-sm text-center py-8">No skills yet</p>
+            <ConfigListEmpty>No skills yet.</ConfigListEmpty>
           ) : (
-            <div className="divide-y divide-line">
+            <ConfigList>
               {skills.map((skill) => (
                 <SkillDefaultRow
                   key={skill.id}
@@ -815,33 +835,24 @@ export function SkillsTab() {
                   onDefaultChange={setSkillDefaultPreload}
                   actions={
                     <>
-                      <button
-                        type="button"
-                        onClick={() => handleEdit(skill)}
-                        className="text-xs text-fg-muted hover:text-fg"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemove(skill)}
-                        className="text-xs text-danger hover:text-danger"
-                      >
-                        Delete
-                      </button>
+                      <ConfigEditButton onClick={() => openEdit(skill)} />
+                      <ConfigRemoveButton
+                        disabled={removingId !== null}
+                        onClick={() => setConfirmRemove(skill)}
+                      />
                     </>
                   }
                 />
               ))}
-            </div>
+            </ConfigList>
           )}
         </SettingsSection>
 
         <SettingsSection title="Built-in skills">
           {builtinSkills.length === 0 ? (
-            <p className="text-faint text-sm text-center py-8">No built-in skills</p>
+            <ConfigListEmpty>No built-in skills.</ConfigListEmpty>
           ) : (
-            <div className="divide-y divide-line">
+            <ConfigList>
               {builtinSkills.map((skill) => (
                 <SkillDefaultRow
                   key={skill.label}
@@ -850,21 +861,63 @@ export function SkillsTab() {
                   disabled={defaultBusyLabel === skill.label}
                   onDefaultChange={setSkillDefaultPreload}
                   actions={
-                    <button
-                      type="button"
+                    <ConfigActionButton
+                      icon={Eye}
                       onClick={() => handleViewBuiltin(skill)}
                       disabled={viewingBuiltinLoading === skill.label}
-                      className="text-xs text-fg-muted hover:text-fg disabled:opacity-50"
                     >
                       {viewingBuiltinLoading === skill.label ? 'Loading…' : 'View'}
-                    </button>
+                    </ConfigActionButton>
                   }
                 />
               ))}
-            </div>
+            </ConfigList>
           )}
         </SettingsSection>
       </div>
+
+      {modalOpen ? (
+        <SkillFormModal
+          skill={editingSkill}
+          onClose={() => {
+            setModalOpen(false);
+            setEditingSkill(null);
+          }}
+          onSaved={load}
+        />
+      ) : null}
+
+      {confirmRemove ? (
+        <Modal maxWidth="max-w-md" padding="p-5">
+          <ModalHeader
+            title="Remove skill?"
+            onClose={() => !removingId && setConfirmRemove(null)}
+            disabled={removingId !== null}
+          />
+          <p className={`${TEXT_MUTED} text-sm mb-4`}>
+            Remove <strong className={TEXT_PRIMARY}>{confirmRemove.label}</strong>? Agents will no
+            longer be able to load this skill.
+          </p>
+          <ModalActions className="flex justify-end gap-2 mt-4">
+            <button
+              type="button"
+              onClick={() => setConfirmRemove(null)}
+              disabled={removingId !== null}
+              className={GHOST_BUTTON_CLASS}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleRemoveConfirm()}
+              disabled={removingId !== null}
+              className={DANGER_BUTTON_CLASS}
+            >
+              {removingId !== null ? 'Removing…' : 'Remove'}
+            </button>
+          </ModalActions>
+        </Modal>
+      ) : null}
 
       {viewingBuiltin ? (
         <Modal maxWidth="max-w-2xl" padding="p-5">
@@ -879,7 +932,7 @@ export function SkillsTab() {
             <button
               type="button"
               onClick={() => setViewingBuiltin(null)}
-              className="px-4 py-2 text-sm text-secondary hover:text-fg"
+              className={GHOST_BUTTON_CLASS}
             >
               Close
             </button>
@@ -986,59 +1039,50 @@ export function PluginsTab() {
               placeholder="https://github.com/owner/repo/tree/main"
               className={`${INPUT_CLASS} flex-1 font-mono min-w-0`}
             />
-            <button
-              type="submit"
-              disabled={installing || !input.trim()}
-              className={`${PRIMARY_BUTTON_SIZED} shrink-0`}
-            >
+            <ConfigAddButton type="submit" size="md" disabled={installing || !input.trim()}>
               {installing ? 'Installing…' : 'Install'}
-            </button>
+            </ConfigAddButton>
           </form>
         </SettingsSection>
 
         <SettingsSection title="Installed plugins">
           {plugins.length === 0 ? (
-            <p className="text-faint text-sm text-center py-8">No plugins installed</p>
+            <ConfigListEmpty>No plugins installed.</ConfigListEmpty>
           ) : (
-            Object.entries(grouped).map(([marketplaceRepo, repoPlugins]) => (
-              <div key={marketplaceRepo}>
-                <h4 className="text-xs font-medium text-faint uppercase tracking-wide mb-2">
-                  {marketplaceRepo}
-                </h4>
-                <div className="divide-y divide-line">
+            <div className="space-y-5">
+              {Object.entries(grouped).map(([marketplaceRepo, repoPlugins]) => (
+                <ConfigListGroup key={marketplaceRepo} title={marketplaceRepo}>
                   {repoPlugins.map((plugin) => (
-                    <div key={plugin.id} className="flex items-center justify-between py-3 gap-3">
-                      <div className="min-w-0">
-                        <div className="text-sm text-fg font-medium">{plugin.name}</div>
-                        <div className="text-xs text-faint mt-0.5 flex items-center gap-2">
-                          <code className="text-faint truncate">{plugin.plugin_path}</code>
-                          {plugin.git_sha && (
-                            <span className="text-faint font-mono shrink-0">
-                              {plugin.git_sha.slice(0, 7)}
-                            </span>
-                          )}
-                        </div>
+                    <ConfigListItem
+                      key={plugin.id}
+                      actions={
+                        <>
+                          <ConfigActionButton
+                            icon={RefreshCw}
+                            iconClassName={refreshingId === plugin.id ? 'animate-spin' : ''}
+                            onClick={() => handleRefresh(plugin)}
+                            disabled={refreshingId !== null}
+                          >
+                            {refreshingId === plugin.id ? 'Refreshing…' : 'Refresh'}
+                          </ConfigActionButton>
+                          <ConfigRemoveButton onClick={() => handleRemove(plugin)} />
+                        </>
+                      }
+                    >
+                      <div className="text-sm text-fg font-medium">{plugin.name}</div>
+                      <div className="text-xs text-faint mt-0.5 flex items-center gap-2">
+                        <code className="text-faint truncate">{plugin.plugin_path}</code>
+                        {plugin.git_sha && (
+                          <span className="text-faint font-mono shrink-0">
+                            {plugin.git_sha.slice(0, 7)}
+                          </span>
+                        )}
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          onClick={() => handleRefresh(plugin)}
-                          disabled={refreshingId !== null}
-                          className="text-xs text-fg-muted hover:text-fg disabled:opacity-50 transition-colors"
-                        >
-                          {refreshingId === plugin.id ? '…' : 'Refresh'}
-                        </button>
-                        <button
-                          onClick={() => handleRemove(plugin)}
-                          className="text-xs text-danger hover:text-danger"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
+                    </ConfigListItem>
                   ))}
-                </div>
-              </div>
-            ))
+                </ConfigListGroup>
+              ))}
+            </div>
           )}
         </SettingsSection>
       </div>
@@ -1050,41 +1094,44 @@ export function PluginsTab() {
 
 const SLACK_SCOPES = 'chat:write, channels:read, groups:read';
 
-const inputClass = INPUT_CLASS;
-
-function SlackAppCard({ app, onChanged }) {
-  const [name, setName] = useState(app.name);
+function SlackAppModal({ app, onClose, onSaved }) {
+  const isEdit = Boolean(app?.id);
+  const [name, setName] = useState(app?.name ?? '');
+  const [newToken, setNewToken] = useState('');
   const [tokenPatch, setTokenPatch] = useState(undefined);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [identity, setIdentity] = useState(null);
 
-  useEffect(() => {
-    setName(app.name);
-    setTokenPatch(undefined);
-    setIdentity(null);
-  }, [app.id, app.name, app.bot_token]);
+  const canSave = isEdit
+    ? Boolean(name.trim()) && (name.trim() !== app.name || tokenPatch !== undefined)
+    : Boolean(name.trim() && newToken.trim());
 
-  const dirty = name.trim() !== app.name || tokenPatch !== undefined;
-
-  const handleSave = async (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!canSave) return;
     setSaving(true);
     try {
-      const payload = { name: name.trim() };
-      if (tokenPatch !== undefined) payload.bot_token = tokenPatch;
-      await slackService.patch(app.id, payload);
-      toast.success(`Saved ${name.trim()}`);
-      onChanged();
+      if (isEdit) {
+        const payload = { name: name.trim() };
+        if (tokenPatch !== undefined) payload.bot_token = tokenPatch;
+        await slackService.patch(app.id, payload);
+        toast.success(`Saved ${name.trim()}`);
+      } else {
+        await slackService.create({ name: name.trim(), bot_token: newToken.trim() });
+        toast.success('Slack app added');
+      }
+      onSaved();
+      onClose();
     } catch (err) {
-      toastError('Failed to save Slack app', err);
+      toastError(isEdit ? 'Failed to save Slack app' : 'Failed to add Slack app', err);
     } finally {
       setSaving(false);
     }
   };
 
   const handleTest = async () => {
+    if (!app?.id) return;
     setTesting(true);
     try {
       const result = await slackService.test(app.id);
@@ -1098,74 +1145,99 @@ function SlackAppCard({ app, onChanged }) {
     }
   };
 
-  const handleRemove = async () => {
-    try {
-      await slackService.remove(app.id);
-      toast.success(`Removed ${app.name}`);
-      onChanged();
-    } catch (err) {
-      toastError('Failed to remove Slack app', err);
-    }
-  };
+  let submitLabel = 'Add';
+  if (saving) submitLabel = isEdit ? 'Saving…' : 'Adding…';
+  else if (isEdit) submitLabel = 'Save';
 
   return (
-    <form onSubmit={handleSave}>
-      <Field label="Name" hint="How agents refer to this app in SlackPostMessage.">
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          className={inputClass}
-        />
-      </Field>
+    <Modal maxWidth="max-w-lg" padding="p-5">
+      <ModalHeader
+        title={isEdit ? 'Edit Slack app' : 'Add Slack app'}
+        onClose={onClose}
+        disabled={saving}
+      />
+      <form onSubmit={handleSubmit}>
+        <Field label="Name" hint="How agents refer to this app in SlackPostMessage.">
+          <input
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="acme"
+            className={INPUT_CLASS}
+            autoFocus
+          />
+        </Field>
 
-      <Field label="Bot user OAuth token">
-        <MaskedSecretInput
-          maskedValue={app.bot_token}
-          placeholder="xoxb-…"
-          onChange={(value, dirtyToken) => setTokenPatch(dirtyToken ? value : undefined)}
-        />
-      </Field>
+        <Field
+          label="Bot user OAuth token"
+          hint={
+            <>
+              From your Slack app under{' '}
+              <span className="text-fg-muted">OAuth &amp; Permissions</span> (starts with{' '}
+              <code className="text-fg-muted">xoxb-</code>).
+            </>
+          }
+        >
+          {isEdit ? (
+            <MaskedSecretInput
+              maskedValue={app.bot_token}
+              placeholder="xoxb-…"
+              onChange={(value, dirtyToken) => setTokenPatch(dirtyToken ? value : undefined)}
+            />
+          ) : (
+            <input
+              type="password"
+              value={newToken}
+              onChange={(e) => setNewToken(e.target.value)}
+              placeholder="xoxb-…"
+              autoComplete="off"
+              className={`${INPUT_CLASS} font-mono`}
+            />
+          )}
+        </Field>
 
-      <div className="flex items-center gap-3 flex-wrap">
-        <button
-          type="submit"
-          disabled={saving || !dirty || !name.trim()}
-          className={PRIMARY_BUTTON_SIZED}
-        >
-          {saving ? 'Saving…' : 'Save'}
-        </button>
-        <button
-          type="button"
-          onClick={handleTest}
-          disabled={testing}
-          className="text-sm text-secondary hover:text-fg disabled:text-faint px-3 py-2"
-        >
-          {testing ? 'Testing…' : 'Test connection'}
-        </button>
-        <button
-          type="button"
-          onClick={handleRemove}
-          className="text-sm text-danger hover:text-danger px-3 py-2"
-        >
-          Remove
-        </button>
-        {identity && (
-          <span className="text-sm text-success">
-            Connected to {identity.team} as @{identity.user}
-          </span>
-        )}
-      </div>
-    </form>
+        {identity ? (
+          <div className="flex items-center gap-1.5 rounded-lg border border-success/40 px-3 py-2 text-xs text-success">
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden />
+            <span>
+              Connected to {identity.team} as @{identity.user}
+            </span>
+          </div>
+        ) : null}
+
+        <ModalActions className="flex flex-wrap items-center justify-between gap-2 mt-6">
+          {isEdit ? (
+            <TestConnectionButton size="md" testing={testing} onClick={handleTest} />
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={saving}
+              className={GHOST_BUTTON_CLASS}
+            >
+              Cancel
+            </button>
+            <button type="submit" disabled={saving || !canSave} className={PRIMARY_BUTTON_SIZED}>
+              {submitLabel}
+            </button>
+          </div>
+        </ModalActions>
+      </form>
+    </Modal>
   );
 }
 
 export function SlackTab() {
   const [apps, setApps] = useState(null);
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newToken, setNewToken] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingApp, setEditingApp] = useState(null);
+  const [confirmRemove, setConfirmRemove] = useState(null);
+  const [removingId, setRemovingId] = useState(null);
+  const [testingId, setTestingId] = useState(null);
+  const [identityById, setIdentityById] = useState({});
 
   const load = useCallback(() => {
     slackService
@@ -1176,25 +1248,32 @@ export function SlackTab() {
 
   useEffect(load, [load]);
 
-  const closeAddForm = () => {
-    setShowAddForm(false);
-    setNewName('');
-    setNewToken('');
+  const handleTest = async (app) => {
+    setTestingId(app.id);
+    try {
+      const result = await slackService.test(app.id);
+      setIdentityById((prev) => ({ ...prev, [app.id]: result }));
+      toast.success(`Connected to ${result.team} as @${result.user}`);
+    } catch (err) {
+      setIdentityById((prev) => ({ ...prev, [app.id]: null }));
+      toastError('Slack connection test failed', err);
+    } finally {
+      setTestingId(null);
+    }
   };
 
-  const handleAdd = async (e) => {
-    e.preventDefault();
-    if (!newName.trim() || !newToken.trim()) return;
-    setSaving(true);
+  const handleRemoveConfirm = async () => {
+    if (!confirmRemove) return;
+    setRemovingId(confirmRemove.id);
     try {
-      await slackService.create({ name: newName.trim(), bot_token: newToken.trim() });
-      closeAddForm();
-      toast.success('Slack app added');
+      await slackService.remove(confirmRemove.id);
+      toast.success(`Removed ${confirmRemove.name}`);
+      setConfirmRemove(null);
       load();
     } catch (err) {
-      toastError('Failed to add Slack app', err);
+      toastError('Failed to remove Slack app', err);
     } finally {
-      setSaving(false);
+      setRemovingId(null);
     }
   };
 
@@ -1208,7 +1287,16 @@ export function SlackTab() {
       </SettingsTabHeader>
       <SettingsSection
         title="Apps"
-        headerAside={<SystemWideBadge />}
+        headerAside={
+          <ConfigAddButton
+            onClick={() => {
+              setEditingApp(null);
+              setModalOpen(true);
+            }}
+          >
+            Add Slack app
+          </ConfigAddButton>
+        }
         description={
           <>
             Connect one or more Slack bots so agents can post updates to a channel. The{' '}
@@ -1218,77 +1306,61 @@ export function SlackTab() {
           </>
         }
       >
-        {apps.length === 0 && (
-          <p className="text-faint text-sm text-center py-8">No Slack apps configured</p>
-        )}
-        {apps.map((app) => (
-          <SlackAppCard key={app.id} app={app} onChanged={load} />
-        ))}
-
-        {showAddForm ? (
-          <form onSubmit={handleAdd}>
-            <h4 className="text-xs font-medium text-fg-muted mb-2">Add Slack app</h4>
-
-            <Field label="Name">
-              <input
-                type="text"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="acme"
-                className={inputClass}
-              />
-            </Field>
-
-            <Field
-              label="Bot user OAuth token"
-              hint={
-                <>
-                  From your Slack app under{' '}
-                  <span className="text-fg-muted">OAuth &amp; Permissions</span> (starts with{' '}
-                  <code className="text-fg-muted">xoxb-</code>).
-                </>
-              }
-            >
-              <input
-                type="password"
-                value={newToken}
-                onChange={(e) => setNewToken(e.target.value)}
-                placeholder="xoxb-…"
-                autoComplete="off"
-                className={`${inputClass} font-mono`}
-              />
-            </Field>
-
-            <div className="flex items-center gap-3 flex-wrap">
-              <button
-                type="submit"
-                disabled={saving || !newName.trim() || !newToken.trim()}
-                className={`${PRIMARY_BUTTON_SIZED} disabled:bg-disabled disabled:text-faint`}
-              >
-                {saving ? 'Adding…' : 'Add'}
-              </button>
-              <button
-                type="button"
-                onClick={closeAddForm}
-                disabled={saving}
-                className="text-sm text-secondary hover:text-fg disabled:text-faint px-3 py-2"
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
+        {apps.length === 0 ? (
+          <ConfigListEmpty>No Slack apps configured.</ConfigListEmpty>
         ) : (
-          <button
-            type="button"
-            onClick={() => setShowAddForm(true)}
-            className={PRIMARY_BUTTON_SIZED}
-          >
-            Add Slack app
-          </button>
+          <ConfigList>
+            {apps.map((app) => {
+              const identity = identityById[app.id];
+              return (
+                <ConfigListItem
+                  key={app.id}
+                  actions={
+                    <>
+                      <TestConnectionButton
+                        size="sm"
+                        label="Test"
+                        testing={testingId === app.id}
+                        disabled={removingId === app.id}
+                        onClick={() => handleTest(app)}
+                      />
+                      <ConfigEditButton
+                        onClick={() => {
+                          setEditingApp(app);
+                          setModalOpen(true);
+                        }}
+                      />
+                      <ConfigRemoveButton
+                        disabled={removingId !== null}
+                        onClick={() => setConfirmRemove(app)}
+                      />
+                    </>
+                  }
+                  footer={
+                    identity ? (
+                      <div className="flex items-center gap-1.5 rounded-lg border border-success/40 px-3 py-2 text-xs text-success">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden />
+                        <span>
+                          Connected to {identity.team} as @{identity.user}
+                        </span>
+                      </div>
+                    ) : null
+                  }
+                >
+                  <div className="text-sm font-medium text-heading truncate">{app.name}</div>
+                  {app.bot_token ? (
+                    <div className="text-xs text-faint font-mono truncate mt-0.5">
+                      {app.bot_token}
+                    </div>
+                  ) : null}
+                </ConfigListItem>
+              );
+            })}
+          </ConfigList>
         )}
 
-        <div>
-          <h4 className="text-xs font-medium text-fg-muted mb-2">Tools exposed to agents</h4>
+        <div className="border-t border-line pt-4">
+          <h4 className="text-xs font-medium text-fg-muted mb-1.5">Tools exposed to agents</h4>
           <p className="text-sm text-faint">
             <code className="text-fg-muted">SlackPostMessage</code> — post a message to a channel.
             Requires a channel id or <code className="text-fg-muted">#name</code>
@@ -1305,6 +1377,49 @@ export function SlackTab() {
           </p>
         </div>
       </SettingsSection>
+
+      {modalOpen ? (
+        <SlackAppModal
+          app={editingApp}
+          onClose={() => {
+            setModalOpen(false);
+            setEditingApp(null);
+          }}
+          onSaved={load}
+        />
+      ) : null}
+
+      {confirmRemove ? (
+        <Modal maxWidth="max-w-md" padding="p-5">
+          <ModalHeader
+            title="Remove Slack app?"
+            onClose={() => !removingId && setConfirmRemove(null)}
+            disabled={removingId !== null}
+          />
+          <p className={`${TEXT_MUTED} text-sm mb-4`}>
+            Remove <strong className={TEXT_PRIMARY}>{confirmRemove.name}</strong>? Agents will no
+            longer be able to post messages using this Slack app.
+          </p>
+          <ModalActions className="flex justify-end gap-2 mt-4">
+            <button
+              type="button"
+              onClick={() => setConfirmRemove(null)}
+              disabled={removingId !== null}
+              className={GHOST_BUTTON_CLASS}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleRemoveConfirm()}
+              disabled={removingId !== null}
+              className={DANGER_BUTTON_CLASS}
+            >
+              {removingId !== null ? 'Removing…' : 'Remove'}
+            </button>
+          </ModalActions>
+        </Modal>
+      ) : null}
     </div>
   );
 }

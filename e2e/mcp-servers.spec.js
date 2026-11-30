@@ -45,7 +45,7 @@ test.describe('outbound MCP servers', () => {
       .getByText('No dynamic client registration', { exact: false })
       .waitFor({ timeout: 20_000 });
     await panel.getByText('OAuth — manual client').waitFor();
-    await panel.getByRole('button', { name: 'Test', exact: true }).click();
+    await panel.getByRole('button', { name: 'Test connection', exact: true }).click();
     await expect(panel.getByText('Authentication required')).toBeVisible({ timeout: 30_000 });
     await expect(panel.getByText('This server needs a bearer token or OAuth.')).toBeVisible();
     await saveE2eScreenshot(page, 'mcp-settings-needs-auth.png');
@@ -54,7 +54,7 @@ test.describe('outbound MCP servers', () => {
     const bearer = panel.locator('input[type="password"]').first();
     await bearer.fill(E2E_MCP_BEARER);
     await bearer.blur();
-    await panel.getByRole('button', { name: 'Test', exact: true }).click();
+    await panel.getByRole('button', { name: 'Test connection', exact: true }).click();
     await expect(panel.getByText('Handshake succeeded')).toBeVisible({ timeout: 30_000 });
     await expect(panel.getByText('1 tool')).toBeVisible();
     await saveE2eScreenshot(page, 'mcp-settings-test.png');
@@ -69,7 +69,7 @@ test.describe('outbound MCP servers', () => {
     await expect(saved.getByText(mock.url)).toBeVisible();
     await expect(saved.getByText(MCP_DESCRIPTION)).toBeVisible();
     await expect(saved.getByText(E2E_MCP_BEARER)).toHaveCount(0);
-    await expect(saved.getByRole('checkbox', { name: 'Enabled' })).toBeChecked();
+    await expect(saved.getByRole('switch', { name: 'Enable docs' })).toBeChecked();
     await saveE2eScreenshot(page, 'mcp-settings-list.png', { fullPage: true });
 
     // Edit opens the same picker, preselected from the stored auth method.

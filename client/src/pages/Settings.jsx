@@ -38,7 +38,13 @@ import {
 import MaskedSecretInput from '../components/MaskedSecretInput.jsx';
 import TextInput from '../components/TextInput.jsx';
 import Modal, { ModalActions, ModalHeader } from '../components/Modal.jsx';
-import { DANGER_BUTTON_CLASS, PRIMARY_BUTTON_SIZED } from '../utils/buttonStyles.js';
+import { ConfigListItem } from '../components/ConfigList.jsx';
+import { ConfigAddButton, ConfigRemoveButton } from '../components/ConfigActionButtons.jsx';
+import {
+  DANGER_BUTTON_CLASS,
+  GHOST_BUTTON_CLASS,
+  PRIMARY_BUTTON_SIZED,
+} from '../utils/buttonStyles.js';
 import { BANNER_WARN, TEXT_MUTED, TEXT_PRIMARY, TEXT_SUCCESS } from '../utils/ui.js';
 
 function RepositoriesTab({ settings, onSave }) {
@@ -285,13 +291,14 @@ function RepositoriesTab({ settings, onSave }) {
                   onSelect={setSelectedRepo}
                   addedNames={addedNames}
                   trailing={
-                    <button
+                    <ConfigAddButton
                       type="submit"
+                      size="md"
                       disabled={adding || !selectedRepo}
-                      className={`${PRIMARY_BUTTON_SIZED} py-2.5 shrink-0`}
+                      className="py-2.5"
                     >
                       {adding ? 'Adding…' : 'Add'}
-                    </button>
+                    </ConfigAddButton>
                   }
                 />
               </form>
@@ -305,13 +312,14 @@ function RepositoriesTab({ settings, onSave }) {
                   onSelect={setSelectedPublicRepo}
                   addedNames={addedNames}
                   trailing={
-                    <button
+                    <ConfigAddButton
                       type="submit"
+                      size="md"
                       disabled={addingPublic || !selectedPublicRepo}
-                      className={`${PRIMARY_BUTTON_SIZED} py-2.5 shrink-0`}
+                      className="py-2.5"
                     >
                       {addingPublic ? 'Adding…' : 'Add'}
-                    </button>
+                    </ConfigAddButton>
                   }
                 />
               </form>
@@ -330,13 +338,14 @@ function RepositoriesTab({ settings, onSave }) {
                   required
                   className="flex-1"
                 />
-                <button
+                <ConfigAddButton
                   type="submit"
+                  size="md"
                   disabled={addingLocal || !localName.trim()}
-                  className={`${PRIMARY_BUTTON_SIZED} py-2.5 shrink-0`}
+                  className="py-2.5"
                 >
                   {addingLocal ? 'Creating…' : 'Create'}
-                </button>
+                </ConfigAddButton>
               </form>
             </div>
 
@@ -362,48 +371,47 @@ function RepositoriesTab({ settings, onSave }) {
               repos={repos}
               emptyMessage="No repositories added"
               renderRepo={(r) => (
-                <div key={r.id} className="flex items-center justify-between gap-3 py-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <code className="text-sm text-fg font-medium">
-                        {repoDisplayName(r.full_name)}
-                      </code>
-                      <span className="text-xs bg-control-hover text-secondary px-1.5 py-0.5 rounded font-mono">
-                        {repoAccessModeLabel(r)}
-                      </span>
-                    </div>
-                    {r.full_name.startsWith('/') && (
-                      <div className="text-xs text-faint mt-0.5 font-mono truncate">
-                        {r.full_name}
-                      </div>
-                    )}
-                    <div className="text-xs text-faint mt-0.5">
-                      {r.session_count} session(s) · {r.exists_on_fs ? 'On disk' : 'Not on disk'}
-                    </div>
-                    <label className="mt-2 flex items-center gap-2 text-xs text-fg-muted cursor-pointer">
-                      <input
-                        type="checkbox"
-                        className="rounded border-strong bg-control text-accent focus:ring-brand/50"
-                        checked={r.show_in_all_sessions !== false}
-                        disabled={togglingShowInAllId === r.id}
-                        onChange={(e) => handleShowInAllSessionsChange(r, e.target.checked)}
-                      />
-                      Include in &ldquo;All sessions&rdquo; view
-                    </label>
-                    <RepoFixedPushBranchesControl
-                      repo={r}
-                      saving={savingFixedPushId === r.id}
-                      onSave={handleFixedPushBranchesSave}
+                <ConfigListItem
+                  key={r.id}
+                  actions={
+                    <ConfigRemoveButton
+                      onClick={() => handleUnlinkClick(r)}
+                      disabled={unlinkingId !== null}
                     />
+                  }
+                >
+                  <div className="flex items-center gap-2">
+                    <code className="text-sm text-fg font-medium">
+                      {repoDisplayName(r.full_name)}
+                    </code>
+                    <span className="text-xs bg-control-hover text-secondary px-1.5 py-0.5 rounded font-mono">
+                      {repoAccessModeLabel(r)}
+                    </span>
                   </div>
-                  <button
-                    onClick={() => handleUnlinkClick(r)}
-                    disabled={unlinkingId !== null}
-                    className="text-xs text-danger hover:text-danger disabled:opacity-50 shrink-0 self-start"
-                  >
-                    Remove
-                  </button>
-                </div>
+                  {r.full_name.startsWith('/') && (
+                    <div className="text-xs text-faint mt-0.5 font-mono truncate">
+                      {r.full_name}
+                    </div>
+                  )}
+                  <div className="text-xs text-faint mt-0.5">
+                    {r.session_count} session(s) · {r.exists_on_fs ? 'On disk' : 'Not on disk'}
+                  </div>
+                  <label className="mt-2 flex items-center gap-2 text-xs text-fg-muted cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="rounded border-strong bg-control text-accent focus:ring-brand/50"
+                      checked={r.show_in_all_sessions !== false}
+                      disabled={togglingShowInAllId === r.id}
+                      onChange={(e) => handleShowInAllSessionsChange(r, e.target.checked)}
+                    />
+                    Include in &ldquo;All sessions&rdquo; view
+                  </label>
+                  <RepoFixedPushBranchesControl
+                    repo={r}
+                    saving={savingFixedPushId === r.id}
+                    onSave={handleFixedPushBranchesSave}
+                  />
+                </ConfigListItem>
               )}
             />
           </div>
@@ -422,11 +430,7 @@ function RepositoriesTab({ settings, onSave }) {
             local clone will also be deleted.
           </div>
           <ModalActions className="flex justify-end gap-2 mt-4">
-            <button
-              type="button"
-              onClick={handleUnlinkCancel}
-              className="px-4 py-2 text-sm text-secondary hover:text-fg"
-            >
+            <button type="button" onClick={handleUnlinkCancel} className={GHOST_BUTTON_CLASS}>
               Cancel
             </button>
             <button
