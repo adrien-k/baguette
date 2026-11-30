@@ -34,6 +34,7 @@ import { collectInteractiveToolsForDock } from '@baguette/shared/interactive-too
 import ChatRunningBashDock from '../../components/chat/ChatRunningBashDock.tsx';
 import ChatCostSummary from '../../components/chat/ChatCostSummary.tsx';
 import ChatSessionPlanLinks from '../../components/chat/ChatSessionPlanLinks.tsx';
+import ChatActiveWatches from '../../components/chat/ChatActiveWatches.tsx';
 import ChatPushChangesButton from '../../components/chat/ChatPushChangesButton.tsx';
 import ChatPullButton from '../../components/chat/ChatPullButton.tsx';
 import ChatQuickActionButton, {
@@ -953,6 +954,9 @@ export default function ChatView({
                 )}
               {session && showSessionChatFooterExtras && !isProvisioning && (
                 <ChatSessionPlanLinks sessionId={session.id} />
+              )}
+              {session && activeAgent?.id && !isProvisioning && (
+                <ChatActiveWatches observerAgentId={activeAgent.id} currentSessionId={session.id} />
               )}
               {session && showSessionChatFooterExtras && !isRunning && !isProvisioning && (
                 <ChatCostSummary usage={sessionUsage} loading={sessionUsageLoading} />

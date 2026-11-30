@@ -72,6 +72,7 @@ export function clearSseConnectionOnLogout() {
 export const sessionsService = createService('sessions');
 export const messagesService = createService('messages');
 export const agentsService = createService('agents');
+export const agentObserversService = createService('agent-observers');
 export const tasksService = createService('tasks');
 export const reposService = createService('repos');
 export const userReposService = createService('user-repos');

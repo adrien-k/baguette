@@ -51,6 +51,9 @@ import {
   teardownIsolatedSubagentWorktree,
 } from '../subagent-worktree.js';
 
+/** Matches the Usage page "active agents" set: a turn in progress or waiting on the user. */
+const ACTIVE_WATCHED_AGENT_STATUSES = ['running', 'approval'];
+
 function normalizeListAgentTypes(raw) {
   if (raw == null) return [...SESSION_AGENT_TYPES];
   if (!Array.isArray(raw)) throw new BadRequest('agent_types must be an array');
@@ -500,6 +503,61 @@ class AgentsService extends KnexService {
     return {
       session_id: sessionId,
       agents: rows.map((row) => mapListedAgentRow(row, watching)),
+    };
+  }
+
+  /**
+   * Agents this agent is subscribed to (`agent_observers.observer_agent_id`) that
+   * are still in a turn (`running` or `approval`) on a non-archived session the
+   * caller can see.
+   */
+  async listActiveWatches(data, params) {
+    const observerAgentId = Number(data?.observer_agent_id);
+    if (!Number.isFinite(observerAgentId)) throw new BadRequest('observer_agent_id is required');
+    const db = this.app.get('db');
+    const observer = await getAgentById(db, observerAgentId);
+    if (!observer) throw new NotFound('Agent not found');
+    await this.app.service('sessions').get(observer.session_id, { user: params.user });
+
+    const userId = params.user?.id;
+    const rows = await db('agent_observers as ao')
+      .join('agents as observed', 'observed.id', 'ao.agent_id')
+      .join('sessions as s', 's.id', 'observed.session_id')
+      .where('ao.observer_agent_id', observerAgentId)
+      .whereIn('observed.status', ACTIVE_WATCHED_AGENT_STATUSES)
+      .whereNull('s.archived_at')
+      .where(function accessibleSession() {
+        this.where('s.user_id', userId).orWhere('s.is_shared', 1);
+      })
+      .select(
+        'observed.id as agent_id',
+        'observed.ref as ref',
+        'observed.name as name',
+        'observed.agent_type as agent_type',
+        'observed.is_primary as is_primary',
+        'observed.status as status',
+        's.id as session_id',
+        's.label as session_label',
+        's.is_global as is_global',
+        's.repo_id as repo_id'
+      )
+      .orderBy('s.label', 'asc')
+      .orderBy('observed.ref', 'asc');
+
+    return {
+      observer_agent_id: observerAgentId,
+      watches: rows.map((row) => ({
+        agent_id: row.agent_id,
+        ref: row.ref,
+        name: row.name,
+        agent_type: row.agent_type,
+        is_primary: Boolean(row.is_primary),
+        status: row.status,
+        session_id: row.session_id,
+        session_label: row.session_label ?? null,
+        is_global: Boolean(row.is_global),
+        repo_id: row.repo_id ?? null,
+      })),
     };
   }
 
@@ -1031,6 +1089,7 @@ export function registerAgentsService(app, path = 'agents') {
       'startSubagent',
       'awaitAgent',
       'listAgents',
+      'listActiveWatches',
       'startReview',
       'continueReview',
       'setPrimary',

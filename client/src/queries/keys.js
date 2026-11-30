@@ -69,6 +69,13 @@ export const sessionPlanKeys = {
   session: (sessionId) => ['session-plans', idPart(sessionId)],
 };
 
+/** Active agents the given agent is watching (turn-end observer rows). */
+export const agentWatchKeys = {
+  all: ['agent-watches'],
+  /** @param {number|string} observerAgentId */
+  observer: (observerAgentId) => ['agent-watches', idPart(observerAgentId)],
+};
+
 export const sessionTodoKeys = {
   all: ['session-todos'],
   session: (sessionId, openOnly) => ['session-todos', idPart(sessionId), openOnly ? 'open' : 'all'],

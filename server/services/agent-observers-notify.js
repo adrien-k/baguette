@@ -10,6 +10,7 @@
  * last assistant message. `notify_on: 'once'` rows are consumed by the first notification.
  */
 import logger from '../logger.js';
+import { notifyAgentObserverRowChange } from './agents-db.js';
 import { normalizeUserPayloadForStorage } from '../../shared/normalize-user-payload.js';
 import { sessionMessageIdentity } from './feathers/message-create-fields.js';
 import { lastPersistedAgentError, normalizeAgentErrorMessage } from './agent-error-message.js';
@@ -239,10 +240,26 @@ export async function notifyAgentObservers(
   // observer still gets exactly one ping.
   if (deliveredOnceRowIds.length) {
     try {
-      await db('agent_observers')
+      const consumed = await db('agent_observers')
         .where({ agent_id: observedAgent.id, notify_on: 'once' })
         .whereIn('id', deliveredOnceRowIds)
-        .delete();
+        .select('id', 'agent_id', 'observer_agent_id');
+      if (consumed.length) {
+        await db('agent_observers')
+          .whereIn(
+            'id',
+            consumed.map((row) => row.id)
+          )
+          .delete();
+        for (const row of consumed) {
+          notifyAgentObserverRowChange({
+            event: 'removed',
+            id: row.id,
+            agent_id: row.agent_id,
+            observer_agent_id: row.observer_agent_id,
+          });
+        }
+      }
     } catch (err) {
       logger.warn(
         { agentId: observedAgent.id, err: err?.message },

@@ -1,6 +1,7 @@
 import {
   sessionsService,
   agentsService,
+  agentObserversService,
   messagesService,
   reposService,
   tasksService,
@@ -23,6 +24,7 @@ import {
   sessionIssueKeys,
   sessionPlanKeys,
   sessionTodoKeys,
+  agentWatchKeys,
   usageModelPricingKeys,
 } from './keys.js';
 import { runAfterReconnectResync } from './reconnectResync.js';
@@ -93,12 +95,20 @@ function removeSessionEvent(queryClient, session) {
   queryClient.removeQueries({ queryKey: sessionKeys.counts(session.id) });
 }
 
+function invalidateActiveWatches(queryClient) {
+  void queryClient.invalidateQueries({
+    queryKey: agentWatchKeys.all,
+    refetchType: 'active',
+  });
+}
+
 function applyAgentPatchEvent(queryClient, agent) {
   if (!agent?.session_id) return;
   updateSessionListEntries(queryClient, (data) => applyAgentEventToInfiniteList(data, agent));
   updateMatchingEntries(queryClient, ['sessions', 'detail'], (prev) =>
     applyAgentEventToDetail(prev, agent)
   );
+  if (agent.status != null) invalidateActiveWatches(queryClient);
 }
 
 // Agent creation arrives as the full row — the patch merge appends it to the
@@ -109,6 +119,7 @@ function applyAgentRemoveEvent(queryClient, agent) {
   updateMatchingEntries(queryClient, ['sessions', 'detail'], (prev) =>
     applyAgentRemoveToDetail(prev, agent)
   );
+  invalidateActiveWatches(queryClient);
 }
 
 function upsertMessageEvent(queryClient, message) {
@@ -219,6 +230,7 @@ export function startSseCacheBridge(queryClient) {
   const onSessionRemove = live((session) => removeSessionEvent(queryClient, session));
   const onAgentPatch = live((agent) => applyAgentPatchEvent(queryClient, agent));
   const onAgentRemove = live((agent) => applyAgentRemoveEvent(queryClient, agent));
+  const onWatchChange = live(() => invalidateActiveWatches(queryClient));
   const onMessageUpsert = live((message) => upsertMessageEvent(queryClient, message));
   const onRepoChange = live(() => {
     void queryClient.invalidateQueries({ queryKey: repoKeys.all, refetchType: 'active' });
@@ -249,6 +261,8 @@ export function startSseCacheBridge(queryClient) {
   agentsService.on('created', onAgentPatch);
   agentsService.on('patched', onAgentPatch);
   agentsService.on('removed', onAgentRemove);
+  agentObserversService.on('created', onWatchChange);
+  agentObserversService.on('removed', onWatchChange);
   messagesService.on('created', onMessageUpsert);
   messagesService.on('patched', onMessageUpsert);
   reposService.on('created', onRepoChange);
@@ -284,6 +298,8 @@ export function startSseCacheBridge(queryClient) {
     agentsService.off('created', onAgentPatch);
     agentsService.off('patched', onAgentPatch);
     agentsService.off('removed', onAgentRemove);
+    agentObserversService.off('created', onWatchChange);
+    agentObserversService.off('removed', onWatchChange);
     messagesService.off('created', onMessageUpsert);
     messagesService.off('patched', onMessageUpsert);
     reposService.off('created', onRepoChange);

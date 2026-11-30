@@ -1,7 +1,12 @@
 import { KnexService } from '@feathersjs/knex';
 import { BadRequest, NotFound } from 'feathers/errors';
 import { requireUser } from './hooks.js';
-import { getPrimaryBuilderAgent, insertAgentObserver } from '../agents-db.js';
+import {
+  getPrimaryBuilderAgent,
+  insertAgentObserver,
+  notifyAgentObserverRowChange,
+  setAgentObserverChangeListener,
+} from '../agents-db.js';
 
 /**
  * Turn-end observer subscriptions (`agent_observers` table).
@@ -102,14 +107,30 @@ class AgentObserversService extends KnexService {
     const observerAgentIds = await db('agents')
       .where({ session_id: observerSessionId })
       .pluck('id');
-    const removed =
-      observerAgentIds.length && observedAgentIds.length
-        ? await db('agent_observers')
-            .whereIn('agent_id', observedAgentIds)
-            .whereIn('observer_agent_id', observerAgentIds)
-            .delete()
-        : 0;
-    return { ok: true, removed };
+    let removedRows = [];
+    if (observerAgentIds.length && observedAgentIds.length) {
+      removedRows = await db('agent_observers')
+        .whereIn('agent_id', observedAgentIds)
+        .whereIn('observer_agent_id', observerAgentIds)
+        .select('id', 'agent_id', 'observer_agent_id');
+      if (removedRows.length) {
+        await db('agent_observers')
+          .whereIn(
+            'id',
+            removedRows.map((row) => row.id)
+          )
+          .delete();
+      }
+    }
+    for (const row of removedRows) {
+      notifyAgentObserverRowChange({
+        event: 'removed',
+        id: row.id,
+        agent_id: row.agent_id,
+        observer_agent_id: row.observer_agent_id,
+      });
+    }
+    return { ok: true, removed: removedRows.length };
   }
 }
 
@@ -129,5 +150,24 @@ export function registerAgentObserversService(app, path = 'agent-observers') {
       watch: [],
       unwatch: [],
     },
+  });
+
+  setAgentObserverChangeListener(async (change) => {
+    try {
+      const db = app.get('db');
+      const [observer, observed] = await Promise.all([
+        db('agents').where({ id: change.observer_agent_id }).select('session_id').first(),
+        db('agents').where({ id: change.agent_id }).select('session_id').first(),
+      ]);
+      app.service(path).emit(change.event, {
+        id: change.id,
+        agent_id: change.agent_id,
+        observer_agent_id: change.observer_agent_id,
+        observer_session_id: observer?.session_id ?? null,
+        session_id: observed?.session_id ?? null,
+      });
+    } catch {
+      // A dropped publish must not surface on the watch write.
+    }
   });
 }

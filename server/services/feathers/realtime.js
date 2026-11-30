@@ -170,4 +170,14 @@ export function registerFeathersRealtime(app) {
   if (app.services['usage-model-pricing']) {
     app.service('usage-model-pricing').publish('patched', () => app.channel('authenticated'));
   }
+
+  if (app.services['agent-observers']) {
+    for (const event of ['created', 'removed']) {
+      app.service('agent-observers').publish(event, async (data) => {
+        const sessionId = data?.observer_session_id;
+        if (sessionId == null) return null;
+        return channelsForSessionId(app, sessionId);
+      });
+    }
+  }
 }

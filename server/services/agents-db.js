@@ -149,6 +149,27 @@ const AGENT_OBSERVER_NOTIFY_ON = ['turn_end', 'once'];
 /** Bail out of the wake-up-cycle BFS after this many distinct agents (fail-safe reject). */
 const AGENT_OBSERVER_CYCLE_CHECK_LIMIT = 1000;
 
+/** @type {((change: { event: 'created' | 'removed', id: number, agent_id: number, observer_agent_id: number }) => void) | null} */
+let agentObserverChangeListener = null;
+
+/**
+ * The agent-observers service registers this so subscription inserts and deletes
+ * reach SSE. Helpers stay free of the Feathers app; a missing listener is a no-op
+ * (tests that write rows directly).
+ */
+export function setAgentObserverChangeListener(listener) {
+  agentObserverChangeListener = listener;
+}
+
+export function notifyAgentObserverRowChange(change) {
+  if (!agentObserverChangeListener) return;
+  try {
+    agentObserverChangeListener(change);
+  } catch {
+    // Publishing a watch must not fail the subscription write.
+  }
+}
+
 /**
  * True when adding the edge observedAgentId → observerAgentId would close a cycle in
  * the wake-up graph (a path from the observer back to the observed already exists).
@@ -221,6 +242,12 @@ export async function insertAgentObserver(db, { agentId, observerAgentId, notify
     agent_id: agentId,
     observer_agent_id: observerAgentId,
     notify_on: notifyOn,
+  });
+  notifyAgentObserverRowChange({
+    event: 'created',
+    id,
+    agent_id: agentId,
+    observer_agent_id: observerAgentId,
   });
   return id;
 }

@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => {
   return {
     sessionsService: makeService(),
     agentsService: makeService(),
+    agentObserversService: makeService(),
     messagesService: makeService(),
     reposService: makeService(),
     tasksService: makeService(),
@@ -38,6 +39,7 @@ const mocks = vi.hoisted(() => {
 vi.mock('../../feathers.js', () => ({
   sessionsService: mocks.sessionsService,
   agentsService: mocks.agentsService,
+  agentObserversService: mocks.agentObserversService,
   messagesService: mocks.messagesService,
   reposService: mocks.reposService,
   tasksService: mocks.tasksService,
@@ -54,7 +56,13 @@ import { QueryClient } from '@tanstack/react-query';
 import { startSseCacheBridge } from '../sseCacheBridge.js';
 import { resyncActiveQueriesFromServer, resetReconnectResyncForTests } from '../reconnectResync.js';
 import { setRealtimeScope } from '../realtimeScope.js';
-import { sessionKeys, sessionIssueKeys, loopKeys, agentModelPresetKeys } from '../keys.js';
+import {
+  sessionKeys,
+  sessionIssueKeys,
+  loopKeys,
+  agentModelPresetKeys,
+  agentWatchKeys,
+} from '../keys.js';
 
 let queryClient;
 let stopBridge;
@@ -254,6 +262,21 @@ describe('sseCacheBridge', () => {
 
     mocks.sessionIssuesService.emit('removed', { id: 1, session_id: 10 });
     expect(queryClient.getQueryData(issueKey)).toEqual([]);
+  });
+
+  it('invalidates active watches when an agent status changes or a watch row changes', () => {
+    queryClient.setQueryData(agentWatchKeys.observer(4), []);
+    expect(queryClient.getQueryState(agentWatchKeys.observer(4)).isInvalidated).toBe(false);
+
+    mocks.agentsService.emit('patched', { id: 9, session_id: 10, status: 'running' });
+    expect(queryClient.getQueryState(agentWatchKeys.observer(4)).isInvalidated).toBe(true);
+
+    queryClient.setQueryData(agentWatchKeys.observer(4), []);
+    mocks.agentsService.emit('patched', { id: 9, session_id: 10, name: 'Renamed' });
+    expect(queryClient.getQueryState(agentWatchKeys.observer(4)).isInvalidated).toBe(false);
+
+    mocks.agentObserversService.emit('created', { observer_agent_id: 4, agent_id: 9 });
+    expect(queryClient.getQueryState(agentWatchKeys.observer(4)).isInvalidated).toBe(true);
   });
 
   it('invalidates loops entries on any loop change', () => {
