@@ -78,6 +78,22 @@ describe('agents create - secondary builder naming', () => {
   const createBuilder = (data) =>
     app.service('agents').create({ session_id: sessionId, ...data }, params());
 
+  it('rejects StartSubagent on a global session', async () => {
+    await db('sessions').where({ id: sessionId }).update({ is_global: 1 });
+    await expect(
+      app.service('agents').startSubagent(
+        {
+          session_id: sessionId,
+          name: 'Helper',
+          initial_prompt: 'look around',
+        },
+        params()
+      )
+    ).rejects.toThrow(/cannot create subagents/i);
+    const subagents = await db('agents').where({ session_id: sessionId, agent_type: 'subagent' });
+    expect(subagents).toHaveLength(0);
+  });
+
   it('names the builder from the naming prompt via the utility model', async () => {
     await db('users')
       .where({ id: user.id })

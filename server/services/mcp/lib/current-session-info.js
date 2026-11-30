@@ -13,8 +13,8 @@ const ISOLATED_SUBAGENT_RESTRICTIONS =
 const REVIEW_READ_ONLY_SESSION_RESTRICTIONS =
   "Work exclusively within this session's session_path (the git worktree root returned above). You may read files and run read-only git/search commands there only. Do not edit files or run commands that change the working tree. If session_path is not already your shell cwd, cd into it or pass it as the shell tool's working_directory before repo-local commands.";
 
-const GLOBAL_REPOS_RESTRICTIONS =
-  "Work exclusively within repos_path (the shared repositories folder returned above). Do not read, edit, search files, or run shell commands outside of it. If repos_path is not already your shell cwd, cd into it or pass it as the shell tool's working_directory before commands that touch linked repositories.";
+const GLOBAL_NO_FILESYSTEM_RESTRICTIONS =
+  'This global session has no filesystem or shell access. Do not read, search, or edit code. Delegate that work to a repo session already doing it, or create one.';
 
 const DESCRIPTION_PREFIX =
   'Get the current session label, pr_description, session_path (repo root for repo sessions), base_branch, remote_branch, local_branch, working_directory_restrictions, and (for repo sessions) repo_access_mode, git_remote, github_api_available, and agent_fixed_push_branches (shared integration branches where GitPush skips user approval for normal pushes). Session plans live in the database — use ListPlans / ReadPlan / CreatePlan / StartPlan / EditPlan / CompletePlan. ';
@@ -59,8 +59,7 @@ function buildCurrentSessionInfo(
       is_global: true,
       session_id: sessionRow.id,
       label: sessionRow.label ?? null,
-      repos_path: sessionPath,
-      working_directory_restrictions: GLOBAL_REPOS_RESTRICTIONS,
+      working_directory_restrictions: GLOBAL_NO_FILESYSTEM_RESTRICTIONS,
     };
   }
 

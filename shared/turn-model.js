@@ -26,11 +26,21 @@ export function isGitPushOutcomeMessage(parsed) {
   return parsed?.type === 'user' && parsed.subtype === 'git_push_outcome';
 }
 
+/** Server-initiated message reporting the outcome of a CreateSession approval card. */
+export function isCreateSessionOutcomeMessage(parsed) {
+  return parsed?.type === 'user' && parsed.subtype === 'create_session_outcome';
+}
+
 /**
- * Reply that continues a turn paused for user approval (questions, plan confirmation, GitPush).
+ * Reply that continues a turn paused for user approval (questions, plan confirmation, GitPush, CreateSession).
  * These may arrive while that turn is still finishing, or after it has ended.
  */
-const APPROVAL_RESPONSE_SUBTYPES = new Set(['ask_user_answer', 'plan_proceed', 'git_push_outcome']);
+const APPROVAL_RESPONSE_SUBTYPES = new Set([
+  'ask_user_answer',
+  'plan_proceed',
+  'git_push_outcome',
+  'create_session_outcome',
+]);
 
 export function isApprovalResponseMessage(parsed) {
   return parsed?.type === 'user' && APPROVAL_RESPONSE_SUBTYPES.has(parsed.subtype);
@@ -65,6 +75,7 @@ export function isHumanUserMessage(parsed) {
   if (isLoopUserMessage(parsed)) return false;
   if (isMcpUserMessage(parsed)) return false;
   if (isGitPushOutcomeMessage(parsed)) return false;
+  if (isCreateSessionOutcomeMessage(parsed)) return false;
   if (typeof parsed.content === 'string') return true;
   if (Array.isArray(parsed.content)) {
     return !parsed.content.some((b) => b.type === 'tool_result');

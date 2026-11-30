@@ -3,6 +3,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs/promises';
 import { NotFound, BadRequest } from 'feathers/errors';
+import { applyCreateSessionApproval } from '../create-session-approval.js';
 import { KnexService } from '@feathersjs/knex';
 const execFileAsync = promisify(execFile);
 import {
@@ -1639,6 +1640,19 @@ export class SessionsService extends KnexService {
       errorMessage: data?.error_message ?? null,
     });
     return { ok: true, ...result };
+  }
+
+  async respondCreateSessionApproval(data, params) {
+    const session = params.resolvedSession;
+    const requestId = data?.request_id;
+    const decision = data?.decision;
+    if (!requestId || typeof requestId !== 'string') {
+      throw new BadRequest('request_id is required');
+    }
+    if (decision !== 'approve' && decision !== 'reject') {
+      throw new BadRequest('decision must be approve or reject');
+    }
+    return applyCreateSessionApproval(this.app, session, { requestId, decision });
   }
 
   /**
@@ -3363,6 +3377,7 @@ export function registerSessionsService(app, path = 'sessions') {
       'push',
       'pull',
       'recordGitPushApprovalOutcome',
+      'respondCreateSessionApproval',
       'archive',
       'restore',
       'getPrDetails',
@@ -3485,6 +3500,7 @@ const sessionsHooks = {
     push: [resolveSessionFromData, requireOwnResolvedSession],
     pull: [resolveSessionFromData, requireOwnResolvedSession],
     recordGitPushApprovalOutcome: [resolveSessionFromData, requireOwnResolvedSession],
+    respondCreateSessionApproval: [resolveSessionFromData, requireOwnResolvedSession],
     archive: [resolveSessionFromData, requireOwnResolvedSession],
     restore: [resolveSessionFromData, requireOwnResolvedSession],
     getPrDetails: [resolveSessionFromData],

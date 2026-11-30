@@ -431,6 +431,7 @@ describe('global sessions', () => {
   it('omits git and PR write tools, keeps read-only PR inspection', async () => {
     const { tools } = await buildServer({ is_global: true, repo_full_name: '', repo_id: null });
     const names = tools.map((t) => t.name);
+    expect(names).not.toContain('StartSubagent');
     expect(names).not.toContain('GitPull');
     expect(names).not.toContain('GitFetch');
     expect(names).not.toContain('GitPush');
@@ -628,6 +629,8 @@ describe('CurrentSessionInfo', () => {
     const { tools } = await buildServer({ is_global: true, repo_full_name: '', repo_id: null });
     const result = parseResult(await callTool(tools, 'CurrentSessionInfo'));
     expect(result.is_global).toBe(true);
+    expect(result.repos_path).toBeUndefined();
+    expect(result.working_directory_restrictions).toMatch(/no filesystem/i);
     expect(result.repo_access_mode).toBeUndefined();
     expect(result.git_remote).toBeUndefined();
     expect(result.github_api_available).toBeUndefined();

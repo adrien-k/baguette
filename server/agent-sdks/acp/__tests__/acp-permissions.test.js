@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import {
+  acpPermissionDeniesFilesystem,
+  acpProcessArgs,
+  selectAcpPermissionOption,
+} from '../acp-client.ts';
+
+describe('ACP filesystem permission policy', () => {
+  it('keeps skip-permissions for repo sessions', () => {
+    expect(acpProcessArgs({ filesystemAccess: true })).toContain('--dangerously-skip-permissions');
+  });
+
+  it('asks for permission on global sessions unless args are explicit', () => {
+    expect(acpProcessArgs({ filesystemAccess: false })).not.toContain(
+      '--dangerously-skip-permissions'
+    );
+    expect(acpProcessArgs({ filesystemAccess: false, args: ['acp', '--custom'] })).toEqual([
+      'acp',
+      '--custom',
+    ]);
+  });
+
+  it('rejects file and shell calls and allows session tools', () => {
+    expect(acpPermissionDeniesFilesystem({ kind: 'read' }, false)).toBe(true);
+    expect(acpPermissionDeniesFilesystem({ kind: 'execute', title: 'ls' }, false)).toBe(true);
+    expect(acpPermissionDeniesFilesystem({ title: 'Read src/app.js' }, false)).toBe(true);
+    expect(acpPermissionDeniesFilesystem({ kind: 'other', title: 'CreateSession' }, false)).toBe(
+      false
+    );
+    expect(acpPermissionDeniesFilesystem({ kind: 'other', title: 'SearchSessions' }, false)).toBe(
+      false
+    );
+    expect(acpPermissionDeniesFilesystem({ kind: 'read' }, true)).toBe(false);
+    expect(acpPermissionDeniesFilesystem(undefined, false)).toBe(true);
+  });
+
+  it('selects reject when filesystem access is denied', () => {
+    const options = [
+      { optionId: 'allow', kind: 'allow_always', name: 'Allow' },
+      { optionId: 'reject', kind: 'reject_once', name: 'Reject' },
+    ];
+    expect(selectAcpPermissionOption(options, { denyFilesystem: true })?.optionId).toBe('reject');
+    expect(selectAcpPermissionOption(options)?.optionId).toBe('allow');
+    expect(
+      selectAcpPermissionOption([{ optionId: 'allow', kind: 'allow_once', name: 'Allow' }], {
+        denyFilesystem: true,
+      })
+    ).toBeNull();
+  });
+});

@@ -19,6 +19,7 @@ import { applyClaudeAgentModelEnv, getClaudeEnv } from './env.js';
 import { patchAgentInternal } from '../../services/feathers/agents.service.js';
 import { loadEnabledMcpServersForSession } from '../../services/user-mcp-runtime.js';
 import { agentWorktreeCwd } from '../../services/subagent-worktree.js';
+import { isGlobalSession } from '../../../shared/session-scope.js';
 import { allowsOverage } from '../../lib/usage-limit.js';
 import { isBaguetteUserMessage } from '../../../shared/turn-model.js';
 import { normalizeUserMessageForAgentSdk } from '../../../shared/user-message-content.js';
@@ -261,6 +262,13 @@ export class ClaudeDriver implements AgentDriver {
       }
       const sdkSubagentDeny = claudeSdkSubagentDenyResult(toolName);
       if (sdkSubagentDeny) return sdkSubagentDeny;
+      if (isGlobalSession(this.ctx?.session) && !toolName.startsWith('mcp__')) {
+        return {
+          behavior: 'deny',
+          message:
+            'This global session has no filesystem or shell. Delegate code work with CreateSession or CreateAgentMessage.',
+        };
+      }
       return { behavior: 'allow', updatedInput: input };
     };
   }
@@ -307,20 +315,27 @@ export class ClaudeDriver implements AgentDriver {
       }
     }
 
-    const allowedTools =
-      channel === 'review'
-        ? REVIEWER_ALLOWED_TOOLS
-        : commandsToAllowedTools(getAllowedCommandsFromUser());
+    const coordinationOnly = isGlobalSession(session);
+    let allowedTools: string[];
+    if (coordinationOnly) {
+      allowedTools = [];
+    } else if (channel === 'review') {
+      allowedTools = REVIEWER_ALLOWED_TOOLS;
+    } else {
+      allowedTools = commandsToAllowedTools(getAllowedCommandsFromUser());
+    }
 
     const paramOptions = claudeSdkOptionsFromModelParams(params.modelParams);
+    const settingSources: SettingSource[] =
+      coordinationOnly || channel === 'review' ? [] : ['project'];
     const queryOptions: ClaudeSdkOptions = {
       cwd,
       env: applyClaudeAgentModelEnv(this.claudeEnv, model),
       ...(resumeId ? { resume: resumeId } : {}),
       model,
       ...paramOptions,
-      tools: { type: 'preset', preset: 'claude_code' },
-      settingSources: (channel === 'review' ? [] : ['project']) as SettingSource[],
+      tools: coordinationOnly ? [] : { type: 'preset', preset: 'claude_code' },
+      settingSources,
       mcpServers: { ...userMcp, baguette: resolvedMcp } as ClaudeSdkOptions['mcpServers'],
       permissionMode: 'acceptEdits' as PermissionMode,
       systemPrompt: {

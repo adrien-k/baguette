@@ -79,6 +79,21 @@ describe('collectInteractiveToolsForDock', () => {
     expect(dock[0].id).toBe('ask2');
   });
 
+  it('pins CreateSession while approval is requested', () => {
+    const messages = [
+      { type: 'user', content: 'start one' },
+      mcpCall(
+        'create1',
+        'CreateSession',
+        { initial_prompt: 'hello' },
+        { ok: true, approval_requested: true, model: 'sonnet', request_id: 'req-cs' }
+      ),
+    ];
+    const dock = collectInteractiveToolsForDock(messages);
+    expect(dock).toHaveLength(1);
+    expect(dock[0].id).toBe('create1');
+  });
+
   it('pins GitPush while approval is requested', () => {
     const messages = [
       { type: 'user', content: 'push' },

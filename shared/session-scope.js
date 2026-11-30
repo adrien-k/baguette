@@ -184,6 +184,7 @@ export const EXTERNAL_MCP_EXCLUDED_TOOLS = [
 ];
 
 export const GLOBAL_SESSION_EXCLUDED_MCP_TOOLS = [
+  'StartSubagent',
   'GitPull',
   'GitPush',
   'GitFetch',

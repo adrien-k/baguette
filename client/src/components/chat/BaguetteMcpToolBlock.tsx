@@ -14,6 +14,7 @@ import SubagentMcpToolBlock from './SubagentMcpToolBlock.tsx';
 import TaskMcpToolBlock from './TaskMcpToolBlock.tsx';
 import ConfigureMcpServerBlock from './ConfigureMcpServerBlock.tsx';
 import GitPushToolBlock from './GitPushToolBlock.tsx';
+import CreateSessionToolBlock from './CreateSessionToolBlock.jsx';
 import { parseMcpJsonResult, type McpResultData } from '../../utils/parseMcpJsonResult.ts';
 
 const ISSUE_SEVERITY_CLASS: Record<string, string> = {
@@ -441,6 +442,12 @@ export default function BaguetteMcpToolBlock({
 
   if (toolShortName === 'GitPush') {
     return <GitPushToolBlock args={args} result={result} isError={isError} sessionId={sessionId} />;
+  }
+
+  if (toolShortName === 'CreateSession') {
+    return (
+      <CreateSessionToolBlock args={args} result={result} isError={isError} sessionId={sessionId} />
+    );
   }
 
   if (toolShortName === 'PrUpsert') {

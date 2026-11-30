@@ -439,4 +439,45 @@ describe('ClaudeDriver + GenericAgentService', () => {
       expect.objectContaining({ patchSessionCost: true })
     );
   });
+
+  it('global sessions have no built-in filesystem tools', async () => {
+    const { app } = makeApp();
+    const driver = new ClaudeDriver(app, { api_key: 'sk-ant-test' });
+    query.mockImplementationOnce(() => mockQuery);
+
+    await driver.start({
+      app,
+      sdk: 'claude',
+      session: { id: 1, user_id: 2, session_path: 'repos', is_global: true },
+      agent: {
+        id: 11,
+        session_id: 1,
+        name: 'builder',
+        agent_type: 'builder',
+        is_primary: 1,
+        status: 'idle',
+        model: 'claude-sonnet-4-6',
+      },
+      channel: 'chat',
+      userId: 2,
+      turnId: 1,
+      turnModel: { model: 'claude-sonnet-4-6', modelParams: null },
+      turnAgentConfigId: 5,
+      cwd: '/data/repos',
+      baguetteTools: [],
+    });
+
+    await driver.newSession({ cwd: '/data/repos', model: 'claude-sonnet-4-6' });
+    const options = query.mock.calls.at(-1)[0].options;
+    expect(options.tools).toEqual([]);
+    expect(options.settingSources).toEqual([]);
+    expect(options.allowedTools).toBeUndefined();
+
+    const denied = await options.canUseTool('Read', { file_path: 'src/a.js' });
+    expect(denied.behavior).toBe('deny');
+    const shell = await options.canUseTool('Bash', { command: 'ls' });
+    expect(shell.behavior).toBe('deny');
+    const mcp = await options.canUseTool('mcp__baguette__CreateSession', {});
+    expect(mcp.behavior).toBe('allow');
+  });
 });

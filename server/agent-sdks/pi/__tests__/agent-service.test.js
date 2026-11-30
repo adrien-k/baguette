@@ -167,6 +167,43 @@ describe('PiDriver + GenericAgentService', () => {
     ]);
   });
 
+  it('global sessions disable built-in file and shell tools', async () => {
+    const app = makeApp();
+    const driver = new PiDriver(app, {
+      api_key: 'sk-ant-test',
+      api_key_env_var: 'ANTHROPIC_API_KEY',
+    });
+    await driver.start({
+      app,
+      sdk: 'pi',
+      session: { id: 3, user_id: 2, session_path: 'repos', is_global: true },
+      agent: {
+        id: 1,
+        session_id: 3,
+        name: 'builder',
+        agent_type: 'builder',
+        is_primary: 1,
+        status: 'idle',
+      },
+      channel: 'chat',
+      userId: 2,
+      turnId: 1,
+      turnModel: { model: 'claude-haiku-4-5', modelParams: null },
+      turnAgentConfigId: 5,
+      cwd: '/data/repos',
+      baguetteTools: [],
+    });
+
+    await driver.newSession({ cwd: '/data/repos', model: 'claude-haiku-4-5' });
+    const options = createAgentSession.mock.calls.at(-1)[0];
+    expect(options.noTools).toBe('builtin');
+    expect(options.excludeTools).toEqual(
+      expect.arrayContaining(['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'])
+    );
+    expect(options.cwd).toContain('global-sessions');
+    expect(options.cwd).not.toMatch(/\/repos$/);
+  });
+
   it('steers active streaming session when row.force is true', async () => {
     const app = makeApp();
     const driver = new PiDriver(app, {

@@ -328,8 +328,11 @@ describe('buildSystemPromptAppend', () => {
     expect(result).toContain('global session');
     expect(result).toContain('CurrentSessionInfo');
     expect(result).toContain('CreateSession');
-    expect(result).toContain('do not modify repository files on disk');
+    expect(result).toContain('no filesystem and no shell');
+    expect(result).toContain('StartSubagent` is not available');
+    expect(result).toContain('SearchSessions');
     expect(result).toContain('not available');
+    expect(result).not.toContain('repos_path');
     expect(result).not.toContain('End-of-turn shipping');
     expect(result).toContain('ListSkills');
     expect(result).toContain('ReadSkill');

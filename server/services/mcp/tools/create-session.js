@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import logger from '../../../logger.js';
 import { stringifyModelParamsForStorage } from '../../../../shared/agent-session-defaults.js';
@@ -14,6 +15,87 @@ import {
   agentCreatedModelSchemaFields,
 } from '../lib/agent-created-model-fields.js';
 import { ok, fail } from '../lib/result.js';
+
+export const CREATE_SESSION_AWAITING_APPROVAL_INSTRUCTION =
+  'CreateSession is waiting for user approval. The chat card lists every field, including the resolved model. End your turn now. Do not retry CreateSession. Baguette will message you when the user approves or rejects.';
+
+/** In-session agents (repo and global) must be approved. External MCP callers create immediately. */
+export function createSessionNeedsUserApproval(callerSession) {
+  return callerSession?.id != null;
+}
+
+/** sessions.create body from the stored approval card. Ignores any extra keys. */
+export function sessionCreatePayloadFromApproval(data) {
+  if (!data || typeof data !== 'object') {
+    throw new Error('CreateSession approval is missing its details');
+  }
+  if (typeof data.initial_prompt !== 'string' || !data.initial_prompt) {
+    throw new Error('CreateSession approval is missing initial_prompt');
+  }
+  if (data.agent_config_id == null || !data.agent_sdk || !data.model) {
+    throw new Error('CreateSession approval is missing the resolved model');
+  }
+  const payload = {
+    initial_prompt: data.initial_prompt,
+    agent_config_id: data.agent_config_id,
+    agent_sdk: data.agent_sdk,
+    model: data.model,
+  };
+  if (data.model_params) payload.model_params = data.model_params;
+  if (data.is_global) {
+    payload.is_global = true;
+  } else {
+    if (!data.repo_full_name || !data.base_branch) {
+      throw new Error('CreateSession approval is missing the repository or base branch');
+    }
+    payload.repo_full_name = data.repo_full_name;
+    payload.base_branch = data.base_branch;
+    payload.create_new_branch = data.create_new_branch !== false;
+    payload.auto_push = data.auto_push !== false;
+    if (data.branch_name) payload.branch_name = data.branch_name;
+  }
+  if (Array.isArray(data.plugins) && data.plugins.length) payload.plugins = data.plugins;
+  if (data.is_shared) payload.is_shared = true;
+  return payload;
+}
+
+/**
+ * Create the session described by an approval card (or an external MCP call).
+ * @returns {Promise<{ session: { id: number }, warning: string | null }>}
+ */
+export async function createApprovedSession(
+  app,
+  userParams,
+  fullUser,
+  data,
+  { callerSession = null, callerAgentId = null } = {}
+) {
+  const payload = sessionCreatePayloadFromApproval(data);
+  const session = await app.service('sessions').create(payload, {
+    ...userParams,
+    user: fullUser,
+  });
+  let warning = null;
+  if (data.notify_parent && isGlobalSession(callerSession) && callerAgentId != null) {
+    try {
+      const db = app.get('db');
+      const observed = await getPrimaryBuilderAgent(db, session.id);
+      if (observed) {
+        await insertAgentObserver(db, {
+          agentId: observed.id,
+          observerAgentId: callerAgentId,
+        });
+      }
+    } catch (err) {
+      logger.warn(
+        { sessionId: session.id, callerAgentId, err: err?.message },
+        'Failed to insert CreateSession notify_parent observer row'
+      );
+      warning = 'Warning: turn-end notifications could not be armed (re-arm with WatchAgent).';
+    }
+  }
+  return { session, warning };
+}
 
 /** Merge optional `branch` with `base_branch` for CreateSession (stacked PR follow-ups). */
 export function resolveCreateSessionBaseBranch(baseBranch, branch) {
@@ -32,6 +114,8 @@ function createSessionDescription(mode) {
     'Only create a session when the user asks. For stacked PRs, pass branch as the parent remote_branch (create_new_branch defaults to true). ' +
     'Pass is_global for a global session and omit repo_id and base_branch. ' +
     'notify_parent true wakes you when that builder turn finishes or waits for approval — global sessions only — then end your turn. ' +
+    'From inside any session (repo or global), the user must approve before the session is created. ' +
+    'The result lists every field, including the resolved model. When it returns approval_requested, end your turn and do not retry. ' +
     `${agentCreatedModelClause(mode, 'session')} ` +
     'Use ListBranches for base_branch. Same fields as the dashboard form.'
   );
@@ -71,7 +155,9 @@ export function createCreateSessionTool(ctx) {
       is_global: z
         .boolean()
         .optional()
-        .describe('Start a global session in the shared repos folder (no git/PR tools)'),
+        .describe(
+          'Start a global coordination session (no filesystem, no shell, no git/PR write tools)'
+        ),
       initial_prompt: z.string().describe('Initial user prompt for the agent'),
       ...agentCreatedModelSchemaFields(mode),
       create_new_branch: z
@@ -197,59 +283,57 @@ export function createCreateSessionTool(ctx) {
         }
       }
 
-      const payload = {
+      const details = {
+        is_global: Boolean(is_global),
+        repo_id: is_global ? null : repo_id,
+        repo_full_name: is_global ? null : repoWithKeys.full_name,
+        base_branch: is_global ? null : resolvedBaseBranch,
+        create_new_branch: is_global ? null : create_new_branch,
+        branch_name: !is_global && branch_name ? branch_name : null,
+        auto_push: is_global ? null : auto_push,
         initial_prompt,
-        agent_config_id: resolved.agent_config_id,
+        model: resolved.model,
+        model_params: modelParams ?? null,
         agent_sdk,
+        agent_config_id: resolved.agent_config_id,
+        preset_model_id: preset_model_id ?? null,
+        plugins: plugins?.length ? plugins : [],
+        is_shared: Boolean(is_shared),
+        notify_parent: Boolean(notify_parent),
       };
-      if (is_global) {
-        payload.is_global = true;
-      } else {
-        payload.repo_full_name = repoWithKeys.full_name;
-        payload.base_branch = resolvedBaseBranch;
-        payload.create_new_branch = create_new_branch;
-        payload.auto_push = auto_push;
+
+      if (createSessionNeedsUserApproval(callerSession)) {
+        return ok({
+          message:
+            'Waiting for the user to approve this new session. End your turn and do not retry CreateSession.',
+          approval_requested: true,
+          status: 'awaiting_create_session_approval',
+          instruction: CREATE_SESSION_AWAITING_APPROVAL_INSTRUCTION,
+          request_id: randomUUID(),
+          ...details,
+        });
       }
-      payload.model = resolved.model;
-      if (modelParams) payload.model_params = modelParams;
-      if (!is_global && branch_name) payload.branch_name = branch_name;
-      if (plugins?.length) payload.plugins = plugins;
-      if (is_shared) payload.is_shared = true;
 
       try {
-        const session = await app.service('sessions').create(payload, {
-          ...userParams,
-          user: fullUser,
-        });
-        const message = `Session created: /sessions/${session.id}`;
-        if (notify_parent) {
-          // Atomic spawn+watch: insert the caller's observer row right after create so
-          // the session's first turn can never finish before the subscription exists.
-          try {
-            const db = app.get('db');
-            const observed = await getPrimaryBuilderAgent(db, session.id);
-            if (observed) {
-              await insertAgentObserver(db, {
-                agentId: observed.id,
-                observerAgentId: callerAgent.id,
-              });
-            }
-          } catch (err) {
-            logger.warn(
-              { sessionId: session.id, callerAgentId: callerAgent?.id, err: err?.message },
-              'Failed to insert CreateSession notify_parent observer row'
-            );
-            return ok({
-              sessionId: session.id,
-              sessionPath: `/sessions/${session.id}`,
-              message: `${message} Warning: turn-end notifications could not be armed (re-arm with WatchAgent).`,
-            });
+        const { session, warning } = await createApprovedSession(
+          app,
+          userParams,
+          fullUser,
+          details,
+          {
+            callerSession,
+            callerAgentId: callerAgent?.id ?? null,
           }
-        }
+        );
+        const sessionPath = `/sessions/${session.id}`;
+        const message = warning
+          ? `Session created: ${sessionPath}. ${warning}`
+          : `Session created: ${sessionPath}`;
         return ok({
           sessionId: session.id,
-          sessionPath: `/sessions/${session.id}`,
+          sessionPath,
           message,
+          ...details,
         });
       } catch (err) {
         return fail(err.message);

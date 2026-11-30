@@ -255,6 +255,13 @@ async function runMockGitPushOutcomeTurn({ writer }) {
   return {};
 }
 
+async function runMockCreateSessionOutcomeTurn({ writer }) {
+  await writer.appendAssistantText('Session approval noted.');
+  await writer.flushAssistant();
+  await persistMockTurnResult(writer);
+  return {};
+}
+
 /**
  * Real GitPush MCP tool call for e2e: commits a scratch file, then calls the
  * actual tool handler so the Push approval modal opens in the UI. Needs a
@@ -440,6 +447,9 @@ export async function runMockAgentTurn({
   }
   if (scenario === 'gitpush-outcome') {
     return runMockGitPushOutcomeTurn({ writer });
+  }
+  if (scenario === 'create-session-outcome') {
+    return runMockCreateSessionOutcomeTurn({ writer });
   }
   if (scenario === 'gitpush-session-e2e') {
     return runMockGitPushE2eTurn({

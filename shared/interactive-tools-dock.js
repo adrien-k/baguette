@@ -45,13 +45,22 @@ function askUserToolPending(msg, messages, index) {
   return true;
 }
 
-/** GitPush waiting on Push modal confirmation (persisted result). */
-export function gitPushAwaitingApproval(msg) {
-  if (mcpToolShortName(msg) !== 'GitPush') return false;
+function approvalToolAwaiting(msg, toolName) {
+  if (mcpToolShortName(msg) !== toolName) return false;
   const data = mcpResultData(msg.result);
   if (!data) return false;
   if (typeof data.approval_outcome === 'string' && data.approval_outcome) return false;
   return data.approval_requested === true;
+}
+
+/** GitPush waiting on Push modal confirmation (persisted result). */
+export function gitPushAwaitingApproval(msg) {
+  return approvalToolAwaiting(msg, 'GitPush');
+}
+
+/** CreateSession waiting on the chat card (persisted result). */
+export function createSessionAwaitingApproval(msg) {
+  return approvalToolAwaiting(msg, 'CreateSession');
 }
 
 /** Whether a tool_call may be pinned as an interactive dock item (reply checks are in the collector). */
@@ -68,6 +77,7 @@ export function isInteractiveDockToolCall(msg) {
     return true;
   }
   if (gitPushAwaitingApproval(msg)) return true;
+  if (createSessionAwaitingApproval(msg)) return true;
   return false;
 }
 
@@ -87,6 +97,8 @@ export function collectInteractiveToolsForDock(messages) {
   let latestAskIndex = -1;
   let latestGitPush = null;
   let latestGitPushIndex = -1;
+  let latestCreateSession = null;
+  let latestCreateSessionIndex = -1;
 
   for (let i = 0; i < messages.length; i++) {
     const msg = messages[i];
@@ -94,6 +106,10 @@ export function collectInteractiveToolsForDock(messages) {
     if (gitPushAwaitingApproval(msg)) {
       latestGitPush = msg;
       latestGitPushIndex = i;
+    }
+    if (createSessionAwaitingApproval(msg)) {
+      latestCreateSession = msg;
+      latestCreateSessionIndex = i;
     }
   }
 
@@ -123,6 +139,7 @@ export function collectInteractiveToolsForDock(messages) {
   if (latestPlanIndex >= 0) push(latestPlan);
   if (latestAskIndex >= 0) push(latestAsk);
   if (latestGitPushIndex >= 0) push(latestGitPush);
+  if (latestCreateSessionIndex >= 0) push(latestCreateSession);
 
   return out;
 }

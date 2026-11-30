@@ -110,7 +110,7 @@ export function mockUserPromptText(parsed) {
   return '';
 }
 
-/** @returns {'full' | 'quick' | 'subagent-e2e' | 'plan-create-non-interactive' | 'plan-create' | 'plan-run' | 'ask-question' | 'ask-answer' | 'gitpush-session-e2e' | 'gitpush-e2e' | 'gitpush-force-e2e' | 'gitpush-outcome'} */
+/** @returns {'full' | 'quick' | 'subagent-e2e' | 'plan-create-non-interactive' | 'plan-create' | 'plan-run' | 'ask-question' | 'ask-answer' | 'gitpush-session-e2e' | 'gitpush-e2e' | 'gitpush-force-e2e' | 'gitpush-outcome' | 'create-session-outcome'} */
 export function mockAgentScenarioForPrompt(promptText) {
   const text = (promptText ?? '').trim().toLowerCase();
   if (text.includes(MOCK_E2E_SUBAGENT_PROMPT.toLowerCase())) return 'subagent-e2e';
@@ -123,6 +123,7 @@ export function mockAgentScenarioForPrompt(promptText) {
   if (text.includes(MOCK_E2E_ASK_QUESTION_PROMPT.toLowerCase())) return 'ask-question';
   if (text.includes(MOCK_E2E_ASK_QUESTION_TEXT.toLowerCase())) return 'ask-answer';
   if (text.includes('gitpush approval resolved.')) return 'gitpush-outcome';
+  if (text.includes('createsession approval resolved.')) return 'create-session-outcome';
   if (text.includes(MOCK_E2E_GITPUSH_FORCE_PROMPT.toLowerCase())) return 'gitpush-force-e2e';
   if (text.includes(MOCK_E2E_GITPUSH_SESSION_PROMPT.toLowerCase())) return 'gitpush-session-e2e';
   if (text.includes(MOCK_E2E_GITPUSH_PROMPT.toLowerCase())) return 'gitpush-e2e';

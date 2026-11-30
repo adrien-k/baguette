@@ -20,6 +20,7 @@ import { DATA_DIR, resolveDataDirRelativePath } from '../../config.js';
 import logger from '../../logger.js';
 import { loadModelsForSdk } from '../../services/baguette-models-for-user.js';
 import { agentWorktreeCwd } from '../../services/subagent-worktree.js';
+import { isGlobalSession } from '../../../shared/session-scope.js';
 import { addTokenUsage, emptyTurnUsage } from '../../services/turn-usage.js';
 import { parseCursorModelPrefsJson } from '../../../shared/cursor-model-prefs.js';
 import { resolveCursorAgentModelParams } from './model-params.js';
@@ -268,15 +269,16 @@ export class CursorDriver implements AgentDriver {
         ? this.config.api_key.trim()
         : undefined;
 
+    const coordinationOnly = isGlobalSession(session);
     const dirs: string[] = [];
     if (params.systemPromptAppend) {
-      const absCwd = resolveDataDirRelativePath(session.session_path);
-      if (absCwd) {
-        const cursorDir = join(
-          dirname(absCwd),
-          'cursor-dir',
-          channel === 'review' ? 'review' : 'build'
-        );
+      const rulesRoot = coordinationOnly
+        ? this.cwd
+        : resolveDataDirRelativePath(session.session_path);
+      if (rulesRoot) {
+        const cursorDir = coordinationOnly
+          ? rulesRoot
+          : join(dirname(rulesRoot), 'cursor-dir', channel === 'review' ? 'review' : 'build');
         await writeAlwaysApplyRule(cursorDir, {
           description:
             channel === 'review'
@@ -284,11 +286,13 @@ export class CursorDriver implements AgentDriver {
               : 'Baguette session instructions',
           body: params.systemPromptAppend,
         });
-        dirs.push(cursorDir);
+        if (!coordinationOnly) dirs.push(cursorDir);
       }
     }
-    const pluginDirs = await getPluginRuleDirs(this.app, session);
-    dirs.push(...pluginDirs);
+    if (!coordinationOnly) {
+      const pluginDirs = await getPluginRuleDirs(this.app, session);
+      dirs.push(...pluginDirs);
+    }
 
     const customTools = toolListToCursorCustomTools(params.tools ?? this.ctx.baguetteTools ?? []);
 
@@ -297,7 +301,9 @@ export class CursorDriver implements AgentDriver {
       local: {
         cwd: this.cwd,
         store: this.store,
-        settingSources: (channel === 'review' ? [] : ['project']) as unknown as SettingSource[],
+        settingSources: (coordinationOnly || channel !== 'review'
+          ? ['project']
+          : []) as unknown as SettingSource[],
         dirs,
         customTools: customTools as unknown as Record<string, never>,
       },
@@ -341,6 +347,9 @@ export class CursorDriver implements AgentDriver {
 
     if (this.ctx.userMcpServers && Object.keys(this.ctx.userMcpServers).length > 0) {
       agentOptions.mcpServers = this.ctx.userMcpServers as AgentOptions['mcpServers'];
+    }
+    if (coordinationOnly) {
+      agentOptions.tools = ['mcp'];
     }
     return agentOptions;
   }

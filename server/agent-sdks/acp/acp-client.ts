@@ -21,6 +21,9 @@ import {
 } from '@agentclientprotocol/sdk/unstable';
 
 const DEFAULT_ACP_ARGS = ['acp', '--dangerously-skip-permissions', '--disable-telemetry'];
+const COORDINATION_ACP_ARGS = ['acp', '--disable-telemetry'];
+const FILESYSTEM_TOOL_KINDS = new Set(['read', 'edit', 'delete', 'move', 'search', 'execute']);
+const NON_FILESYSTEM_TOOL_KINDS = new Set(['think', 'fetch', 'switch_mode']);
 const STDERR_TAIL_LIMIT = 4096;
 
 export type AcpModelInfo = {
@@ -44,7 +47,43 @@ export type AcpSpawnOptions = {
   env?: Record<string, string | undefined>;
   spawnImpl?: typeof spawn;
   systemPromptMetaKey?: string;
+  /** When false, built-in file and shell tools are denied and permissions are not skipped. */
+  filesystemAccess?: boolean;
 };
+
+type AcpPermissionToolCall = {
+  kind?: string;
+  title?: string;
+  name?: string;
+};
+
+export function acpProcessArgs({
+  filesystemAccess = true,
+  args,
+}: {
+  filesystemAccess?: boolean;
+  args?: string[];
+}): string[] {
+  if (args) return args;
+  if (filesystemAccess) return DEFAULT_ACP_ARGS;
+  return COORDINATION_ACP_ARGS;
+}
+
+/** True when a global (no-filesystem) session should reject this permission request. */
+export function acpPermissionDeniesFilesystem(
+  toolCall: AcpPermissionToolCall | null | undefined,
+  filesystemAccess: boolean
+): boolean {
+  if (filesystemAccess) return false;
+  const kind = typeof toolCall?.kind === 'string' ? toolCall.kind : '';
+  if (FILESYSTEM_TOOL_KINDS.has(kind)) return true;
+  if (NON_FILESYSTEM_TOOL_KINDS.has(kind)) return false;
+  const label = [toolCall?.title, toolCall?.name]
+    .filter((part) => typeof part === 'string' && part.trim())
+    .join(' ');
+  if (!label) return true;
+  return /\b(shell|bash|read|write|edit|grep|glob|ls|delete|search|find|cat|sed)\b/i.test(label);
+}
 
 export interface AcpClientLike {
   readonly stderrTail: string;
@@ -77,8 +116,18 @@ export interface AcpClientLike {
   close(): Promise<void>;
 }
 
-function selectPermissionOption(options: PermissionOption[]): PermissionOption | null {
+export function selectAcpPermissionOption(
+  options: PermissionOption[],
+  { denyFilesystem = false }: { denyFilesystem?: boolean } = {}
+): PermissionOption | null {
   if (!options.length) return null;
+  if (denyFilesystem) {
+    return (
+      options.find((o) => o.kind === 'reject_once') ??
+      options.find((o) => o.kind === 'reject_always') ??
+      null
+    );
+  }
   return (
     options.find((o) => o.kind === 'allow_always') ??
     options.find((o) => o.kind === 'allow_once') ??
@@ -110,15 +159,21 @@ export class AcpProcessClient implements AcpClientLike {
   private readonly connection: ClientConnection;
   private readonly sessionUpdateListeners = new Set<(notification: SessionNotification) => void>();
   private readonly systemPromptMetaKey: string;
+  private readonly filesystemAccess: boolean;
   private stderrBuffer = '';
   private exited = false;
   private spawnError: Error | null = null;
   private closed = false;
   private closePromise: Promise<void> | null = null;
 
-  private constructor(child: ChildProcessWithoutNullStreams, systemPromptMetaKey = 'antigravity') {
+  private constructor(
+    child: ChildProcessWithoutNullStreams,
+    systemPromptMetaKey = 'antigravity',
+    filesystemAccess = true
+  ) {
     this.child = child;
     this.systemPromptMetaKey = systemPromptMetaKey;
+    this.filesystemAccess = filesystemAccess;
 
     child.stderr.on('data', (chunk: Buffer | string) => {
       const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
@@ -158,7 +213,9 @@ export class AcpProcessClient implements AcpClientLike {
           if (this.closed || signal.aborted) {
             return { outcome: { outcome: 'cancelled' } };
           }
-          const option = selectPermissionOption(params.options ?? []);
+          const toolCall = (params as { toolCall?: AcpPermissionToolCall }).toolCall;
+          const denyFilesystem = acpPermissionDeniesFilesystem(toolCall, this.filesystemAccess);
+          const option = selectAcpPermissionOption(params.options ?? [], { denyFilesystem });
           if (!option) {
             return { outcome: { outcome: 'cancelled' } };
           }
@@ -176,13 +233,14 @@ export class AcpProcessClient implements AcpClientLike {
 
   static spawn(options: AcpSpawnOptions): AcpProcessClient {
     const spawnFn = options.spawnImpl ?? spawn;
-    const args = options.args ?? DEFAULT_ACP_ARGS;
+    const filesystemAccess = options.filesystemAccess !== false;
+    const args = acpProcessArgs({ filesystemAccess, args: options.args });
     const child = spawnFn(options.binary, args, {
       cwd: options.cwd || process.cwd(),
       env: options.env ?? process.env,
       stdio: ['pipe', 'pipe', 'pipe'],
     }) as ChildProcessWithoutNullStreams;
-    return new AcpProcessClient(child, options.systemPromptMetaKey);
+    return new AcpProcessClient(child, options.systemPromptMetaKey, filesystemAccess);
   }
 
   get stderrTail(): string {

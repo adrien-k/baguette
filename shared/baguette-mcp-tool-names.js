@@ -95,7 +95,7 @@ export function baguettePlanToolIsInteractive(args) {
   return args.interactive !== false;
 }
 
-function gitPushApprovalRequestedInResult(result) {
+function approvalRequestedInResult(result) {
   const parsed = parseMcpJsonResult(result);
   return parsed?.approval_requested === true;
 }
@@ -104,11 +104,15 @@ function gitPushApprovalRequestedInResult(result) {
  * Whether a successful Baguette MCP tool call should mark the agent awaiting user input.
  * @param {string} name Tool name (short or mcp__baguette__ prefixed)
  * @param {Record<string, unknown> | null | undefined} args
- * @param {unknown} [result] Tool handler return value (needed for GitPush approval)
+ * @param {unknown} [result] Tool handler return value (needed for GitPush and CreateSession approval)
  */
 export function baguetteToolPausesForUserAfterSuccess(name, args, result) {
   const short = baguetteMcpShortName(name) || name;
-  if (short === 'GitPush' && result != null && gitPushApprovalRequestedInResult(result)) {
+  if (
+    (short === 'GitPush' || short === 'CreateSession') &&
+    result != null &&
+    approvalRequestedInResult(result)
+  ) {
     return true;
   }
   if (!isTurnEndingBaguetteTool(name)) return false;

@@ -11,6 +11,8 @@ import {
   baguetteMcpShortName,
   isBaguetteMcpToolName,
 } from '../../../shared/baguette-mcp-tool-names.js';
+import { isGlobalSession } from '../../../shared/session-scope.js';
+import type { AgentSessionRow } from '../../services/feathers/agent-service-types.ts';
 import type {
   AgentDriver,
   DriverCompleteTextParams,
@@ -131,6 +133,7 @@ export class AcpProcessDriver implements AgentDriver {
   private unsubClientUpdate: (() => void) | null = null;
   private readonly toolNameById = new Map<string, string>();
   private apiKey: string | null = null;
+  private session: AgentSessionRow | null = null;
 
   constructor(cfg: AcpProcessDriverConfig, config: Record<string, unknown> | null = null) {
     this.cfg = cfg;
@@ -164,6 +167,7 @@ export class AcpProcessDriver implements AgentDriver {
       cwd,
       env: this.resolveEnv(),
       systemPromptMetaKey: this.cfg.systemPromptMetaKey,
+      filesystemAccess: !isGlobalSession(this.session),
     });
   }
 
@@ -205,6 +209,7 @@ export class AcpProcessDriver implements AgentDriver {
   }
 
   async start(ctx: DriverContext): Promise<void> {
+    this.session = ctx.session;
     this.apiKey = this.resolveApiKey();
     this.userMcpServers = toAcpMcpServers(ctx.userMcpServers);
 

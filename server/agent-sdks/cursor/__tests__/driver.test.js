@@ -165,6 +165,45 @@ describe('CursorDriver + GenericAgentService', () => {
     ]);
   });
 
+  it('global sessions expose only MCP tools', async () => {
+    const { app } = makeApp();
+    const driver = new CursorDriver(app, { api_key: 'cur-key' });
+
+    await driver.start({
+      app,
+      sdk: 'cursor',
+      session: { id: 7, user_id: 2, session_path: 'repos', is_global: true },
+      agent: {
+        id: 10,
+        session_id: 7,
+        name: 'builder',
+        agent_type: 'builder',
+        is_primary: 1,
+        status: 'idle',
+      },
+      channel: 'chat',
+      userId: 2,
+      turnId: 1,
+      turnModel: { model: 'composer-2', modelParams: null },
+      turnAgentConfigId: 5,
+      cwd: '/data/repos',
+      baguetteTools: [],
+      systemPromptAppend: 'Coordinate sessions only.',
+    });
+
+    await driver.newSession({
+      cwd: '/data/repos',
+      model: 'composer-2',
+      systemPromptAppend: 'Coordinate sessions only.',
+    });
+
+    const options = Agent.create.mock.calls.at(-1)[0];
+    expect(options.tools).toEqual(['mcp']);
+    expect(options.local.cwd.endsWith('/global-sessions/7/workspace')).toBe(true);
+    expect(options.local.settingSources).toEqual(['project']);
+    expect(options.local.dirs).toEqual([]);
+  });
+
   it('surfaces Cursor usage limits via sessions.onUsageLimit', async () => {
     const { app, onUsageLimit } = makeApp();
     const driver = new CursorDriver(app, { api_key: 'cur-key' });

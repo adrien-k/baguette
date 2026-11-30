@@ -18,5 +18,8 @@ describe('mockAgentScenarioForPrompt', () => {
     expect(mockAgentScenarioForPrompt('GitPush approval resolved.\nOutcome: pushed.')).toBe(
       'gitpush-outcome'
     );
+    expect(mockAgentScenarioForPrompt('CreateSession approval resolved.\nOutcome: created.')).toBe(
+      'create-session-outcome'
+    );
   });
 });

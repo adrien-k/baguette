@@ -1,5 +1,6 @@
 import { KnexService } from '@feathersjs/knex';
 import { BadRequest, NotFound } from 'feathers/errors';
+import { isGlobalSession } from '../../../shared/session-scope.js';
 import logger from '../../logger.js';
 import { requireUser, scopeBySessionUser, only } from './hooks.js';
 import { getReviewAgentTurn, reviewTurnKey } from '../review-agent-turn.js';
@@ -304,6 +305,11 @@ class AgentsService extends KnexService {
     const isolatedWorktree = data.isolated_worktree === true;
 
     const session = await this.app.service('sessions').get(sessionId, { user: params.user });
+    if (isGlobalSession(session)) {
+      throw new BadRequest(
+        'Global sessions cannot create subagents. Start a repo session with CreateSession instead.'
+      );
+    }
     if (isolatedWorktree) {
       assertIsolatedWorktreeAllowed(session);
     }
@@ -817,6 +823,13 @@ async function validateCreate(context) {
   }
   const db = context.app.get('db');
   if (agent_type === 'subagent') {
+    const session = await db('sessions').where({ id: session_id }).first();
+    if (!session) throw new NotFound('Session not found');
+    if (isGlobalSession(session)) {
+      throw new BadRequest(
+        'Global sessions cannot create subagents. Start a repo session with CreateSession instead.'
+      );
+    }
     const name = context.data.name?.trim();
     if (!name) throw new BadRequest('name is required for a subagent');
     context.data.is_primary = 0;

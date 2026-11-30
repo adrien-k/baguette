@@ -304,7 +304,7 @@ describe('CreateSession MCP model defaults', () => {
     expect(createSpy).not.toHaveBeenCalled();
   });
 
-  it('notify_parent from a global session creates the session', async () => {
+  it('asks for approval from a global session and includes the resolved model', async () => {
     await db('users')
       .where({ id: user.id })
       .update({
@@ -325,6 +325,41 @@ describe('CreateSession MCP model defaults', () => {
       })
     );
     expect(result?.ok).toBe(true);
-    expect(createSpy).toHaveBeenCalled();
+    expect(result?.approval_requested).toBe(true);
+    expect(result?.request_id).toEqual(expect.any(String));
+    expect(result?.model).toBe('sonnet');
+    expect(result?.agent_sdk).toBe('claude');
+    expect(result?.agent_config_id).toBe(claudeConfigId);
+    expect(result?.repo_full_name).toBe('acme/repo');
+    expect(result?.base_branch).toBe('main');
+    expect(result?.initial_prompt).toBe('hello');
+    expect(result?.notify_parent).toBe(true);
+    expect(result?.is_global).toBe(false);
+    expect(createSpy).not.toHaveBeenCalled();
+  });
+
+  it('asks for approval when a repo session creates a global session', async () => {
+    await db('users')
+      .where({ id: user.id })
+      .update({
+        agent_default_config_id: claudeConfigId,
+        agent_default_model: JSON.stringify({ model: 'sonnet', model_params: null }),
+      });
+    const tools = buildBaguetteAccountToolList({ id: user.id }, app, {
+      callerSession: { id: 8, is_global: false },
+      callerAgent: { id: 4 },
+    });
+    const createSession = tools.find((t) => t.name === 'CreateSession');
+    const result = parseMcpToolResult(
+      await createSession.handler({
+        is_global: true,
+        initial_prompt: 'coordinate',
+      })
+    );
+    expect(result?.approval_requested).toBe(true);
+    expect(result?.is_global).toBe(true);
+    expect(result?.model).toBe('sonnet');
+    expect(result?.repo_full_name).toBeNull();
+    expect(createSpy).not.toHaveBeenCalled();
   });
 });

@@ -11,6 +11,7 @@ import {
   resolveSessionWorktreePath,
 } from './github.js';
 import { isGlobalSession } from '../../shared/session-scope.js';
+import { ensureGlobalAgentWorkspace } from './global-agent-workspace.js';
 import { isTaskStoppable } from '../../shared/task-status.js';
 import logger from '../logger.js';
 
@@ -47,6 +48,9 @@ export function assertIsolatedWorktreeAllowed(session) {
 
 /** Absolute cwd for an agent turn or task: isolated worktree when set, else the session worktree. */
 export function agentWorktreeCwd(session, agent) {
+  if (isGlobalSession(session)) {
+    return ensureGlobalAgentWorkspace(session);
+  }
   if (agent?.worktree_path) {
     const isolated = resolveDataDirRelativePath(agent.worktree_path);
     if (isolated) return isolated;

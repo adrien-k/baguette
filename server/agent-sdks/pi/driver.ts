@@ -28,6 +28,7 @@ import { lunaroutePiAdditionalExtensionPaths } from './lunaroute-extension-path.
 import { createPiModelRuntime, resolvePiSessionModel } from './models.js';
 import { recordPiTurnUsage } from './record-turn-usage.js';
 import { piAgentDir, piSessionsDir, piWorktreeCwd } from './session-paths.js';
+import { isGlobalSession } from '../../../shared/session-scope.js';
 
 const PI_METADATA_MODEL_ID = 'claude-haiku-4-5';
 
@@ -113,10 +114,18 @@ export class PiDriver implements AgentDriver {
       throw new Error('PiDriver not started');
     }
     const { session, agent } = this.ctx;
+    const coordinationOnly = isGlobalSession(session);
     const cwd = piWorktreeCwd(session, agent) || params.cwd;
     const agentDir = piAgentDir(session) ?? undefined;
     const sessionsDir = piSessionsDir(session) ?? undefined;
     const settingsManager = SettingsManager.create(cwd, agentDir);
+
+    const extensionFactories = [
+      createMcpExtension({ loadConfig: () => readPiUserMcpConfig(agentDir) }),
+    ];
+    if (!coordinationOnly) {
+      extensionFactories.push(createSpillOversizedToolResultsExtension(session.id));
+    }
 
     const resourceLoader = new DefaultResourceLoader({
       cwd,
@@ -124,10 +133,16 @@ export class PiDriver implements AgentDriver {
       settingsManager,
       appendSystemPrompt: params.systemPromptAppend ? [params.systemPromptAppend] : [],
       additionalExtensionPaths: lunaroutePiAdditionalExtensionPaths(this.envVar),
-      extensionFactories: [
-        createMcpExtension({ loadConfig: () => readPiUserMcpConfig(agentDir) }),
-        createSpillOversizedToolResultsExtension(session.id),
-      ],
+      extensionFactories,
+      ...(coordinationOnly
+        ? {
+            noExtensions: true,
+            noSkills: true,
+            noPromptTemplates: true,
+            noThemes: true,
+            noContextFiles: true,
+          }
+        : {}),
     });
     await resourceLoader.reload();
 
@@ -155,6 +170,12 @@ export class PiDriver implements AgentDriver {
       resourceLoader,
       settingsManager,
       sessionManager,
+      ...(coordinationOnly
+        ? {
+            noTools: 'builtin' as const,
+            excludeTools: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', 'powershell'],
+          }
+        : {}),
     });
     this.piSession = piSession;
 

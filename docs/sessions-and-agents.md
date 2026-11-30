@@ -2,16 +2,16 @@
 
 Baguette runs every unit of AI work as a **session**, and each session runs one or more **agents**. This page walks through the two session kinds — **repo sessions** and **global sessions** — and the agent types that live inside them, including **subagents**, the delegation pattern that ties it all together.
 
-|              | Repo session                                       | Global session                                                                 |
-| ------------ | -------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Purpose      | Code changes: branch, worktree, tests, preview, PR | Orchestration, coordination, questions — no file edits                         |
-| Working copy | Own git worktree per session                       | Shared `repos_path` clone folder (read-only)                                   |
-| Toolset      | Full git/PR tools, project commands, tasks         | Account-level tools only (repos, sessions, subagents, read-only PR inspection) |
-| Runs code    | Yes — dev server, tests, migrations                | No                                                                             |
+|              | Repo session                                       | Global session                                                                    |
+| ------------ | -------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Purpose      | Code changes: branch, worktree, tests, preview, PR | Orchestration, coordination, questions — no file edits                            |
+| Working copy | Own git worktree per session                       | None — no filesystem or shell                                                     |
+| Toolset      | Full git/PR tools, project commands, tasks         | Account-level tools only (repos, sessions, read-only PR inspection). No subagents |
+| Runs code    | Yes — dev server, tests, migrations                | No                                                                                |
 
 ## Repo sessions
 
-The default kind. Created from the UI (pick a repository and branch) or via the `CreateSession` MCP tool. A repo session gets:
+The default kind. Created from the UI (pick a repository and branch) or via the `CreateSession` MCP tool. An agent that calls `CreateSession` from inside a session — repo or global — waits for you to approve. The tool card lists the full request, including the resolved model, and the session is created only after you approve. A repo session gets:
 
 - **A git worktree** — one per session, branched from your chosen base branch, so several sessions can work the same repo in parallel.
 - **A primary builder agent** — the main worker you chat with. It has the full git/PR toolset: `GitPull`/`GitFetch`, the PR read/write family, `RunTask` for `.baguette.yaml` commands, and the project-command panel.
@@ -22,9 +22,9 @@ Agents inside a repo session (see below) can also spawn **subagents** for backgr
 
 ## Global sessions
 
-A global session is not checked out in a worktree. Its working directory is the shared repos folder, where it may **read but not modify** repository files. It carries **account-level tools** instead: `ListRepos`/`ListBranches`/`ListModels`, session inspection (`SearchSessions`, `GetSession`, `GetAgentMessages`), subagent tools, loops, and **read-only** PR inspection (`PrRead`, `PrWorkflows`, …) for other sessions.
+A global session is not checked out in a worktree and has **no filesystem or shell**. It cannot read or edit code, and it cannot create subagents (`StartSubagent` is rejected). It carries **account-level tools** instead: `ListRepos`/`ListBranches`/`ListModels`, session inspection (`SearchSessions`, `GetSession`, `GetSessionStatus`, `GetAgentMessages`), loops, and **read-only** PR inspection (`PrRead`, `PrWorkflows`, …) for other sessions.
 
-Git/PR write tools, `RunTask`, and the project-command family are deliberately unavailable — to change code, a global session starts (or asks you to open) a **repo session**.
+Git/PR write tools, `RunTask`, and the project-command family are unavailable. To read or change code, a global session delegates to a **repo session** already doing that work, or starts one with `CreateSession`.
 
 That makes global sessions the natural **orchestrator**: run several repo sessions in parallel, stay responsive to you between their turns, and report progress as it happens (see [Orchestrator workflow](#orchestrator-workflow)).
 
@@ -126,4 +126,4 @@ A global-session agent orchestrating child sessions:
 - **Code changes on one branch** → a repo session.
 - **Same repo, parallel attempts or unrelated tasks** → multiple repo sessions (they get separate worktrees and PRs).
 - **Background subtask _inside_ a session's work** → a subagent via `StartSubagent`.
-- **Supervising several sessions, triaging, or answering cross-repo questions** → a global session as orchestrator, with `notify_parent` subscriptions for progress.
+- **Supervising several sessions, triaging, or answering cross-repo questions** → a global session as orchestrator, with `notify_parent` subscriptions for progress. A global session does not create subagents; it starts or follows repo sessions.
