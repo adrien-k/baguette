@@ -6,7 +6,10 @@ import {
 } from '../../server/agent-sdks/acp-mapping.ts';
 import {
   collectInteractiveToolsForDock,
+  createSessionAwaitingApproval,
   gitPushAwaitingApproval,
+  isInteractiveDockToolCall,
+  sessionActionAwaitingApproval,
 } from '../interactive-tools-dock.js';
 
 function mcpCall(id, tool, args = {}, result = { ok: true, markdown: '# Plan' }) {
@@ -199,5 +202,69 @@ describe('collectInteractiveToolsForDock', () => {
     const dock = collectInteractiveToolsForDock(messages);
     expect(dock).toHaveLength(1);
     expect(dock[0].id).toBe('push1');
+  });
+
+  it('pins CreateSession and CreateSessionMessage while approval is requested and unpins once resolved', () => {
+    const startCreate = acpBuildToolCallStart('create-1', 'mcp__baguette__CreateSession', {
+      tool: 'CreateSession',
+      repo_id: 1,
+      base_branch: 'main',
+      initial_prompt: 'Build feature',
+    });
+    const doneCreate = acpBuildToolCallComplete(startCreate, {
+      rawResult: ok({ approval_requested: true, request_id: 'req-create-1' }),
+    });
+    const createMsg = {
+      type: 'tool_call',
+      id: 30,
+      call_id: 'create-1',
+      name: 'mcp__baguette__CreateSession',
+      kind: 'mcp',
+      args: { tool: 'CreateSession' },
+      result: doneCreate.result,
+      tool_status: 'completed',
+      status: 'completed',
+      created_at: '2026-01-01T00:02:00.000Z',
+    };
+    const sendMsg = mcpCall(
+      'send-1',
+      'CreateSessionMessage',
+      { session_id: 2, text: 'hi' },
+      { ok: true, approval_requested: true, request_id: 'req-send-1' }
+    );
+
+    expect(createSessionAwaitingApproval(createMsg)).toBe(true);
+    expect(sessionActionAwaitingApproval(sendMsg)).toBe(true);
+    expect(isInteractiveDockToolCall(createMsg)).toBe(true);
+    expect(isInteractiveDockToolCall(sendMsg)).toBe(true);
+
+    const dock = collectInteractiveToolsForDock([
+      { type: 'user', content: 'do it' },
+      createMsg,
+      sendMsg,
+    ]);
+    expect(dock.map((d) => d.id)).toEqual(['create-1', 'send-1']);
+
+    const resolvedCreate = mcpCall(
+      'create-1',
+      'CreateSession',
+      {},
+      { ok: true, approval_requested: false, approval_outcome: 'created' }
+    );
+    const resolvedSend = mcpCall(
+      'send-1',
+      'CreateSessionMessage',
+      {},
+      { ok: true, approval_requested: false, approval_outcome: 'denied' }
+    );
+    expect(createSessionAwaitingApproval(resolvedCreate)).toBe(false);
+    expect(sessionActionAwaitingApproval(resolvedSend)).toBe(false);
+    expect(
+      collectInteractiveToolsForDock([
+        { type: 'user', content: 'do it' },
+        resolvedCreate,
+        resolvedSend,
+      ])
+    ).toEqual([]);
   });
 });

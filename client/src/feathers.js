@@ -94,3 +94,5 @@ export const sessionImagesService = createService('session-images');
 export const agentModelPresetsService = createService('agent-model-presets');
 export const agentConfigsService = createService('agent-configs');
 export const mcpServersService = createService('mcp-servers');
+export const integrationsService = createService('integrations');
+export const userTelegramSettingsService = createService('user-telegram-settings');

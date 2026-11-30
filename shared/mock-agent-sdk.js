@@ -85,6 +85,17 @@ export const MOCK_E2E_GITPUSH_REASON = 'Fast-forward development with the commit
 export const MOCK_E2E_GITPUSH_SUMMARY = 'E2E GitPush approval requested.';
 export const MOCK_E2E_GITPUSH_OUTCOME_SUMMARY = 'E2E GitPush outcome acknowledged.';
 
+/** E2e: real TelegramSendMessage MCP tool call from any session. */
+export const MOCK_E2E_TELEGRAM_SEND_PROMPT = 'E2E telegram send message';
+export const MOCK_E2E_TELEGRAM_OUTBOUND_TEXT = 'E2E outbound Telegram update from mock builder.';
+export const MOCK_E2E_TELEGRAM_OUTBOUND_SUMMARY = 'E2E Telegram outbound message sent.';
+
+/** E2e: Telegram-originated Global session exercising ListRepos, CreateSession restriction, and TelegramSendMessage. */
+export const MOCK_E2E_TELEGRAM_INBOUND_MCP_PROMPT = 'E2E telegram inbound check';
+export const MOCK_E2E_TELEGRAM_INBOUND_REPLY = 'E2E Telegram inbound MCP reply.';
+export const MOCK_E2E_TELEGRAM_INBOUND_ASSISTANT_NOTE =
+  'E2E Telegram inbound assistant summary (must not duplicate).';
+
 /**
  * @param {object | null | undefined} parsed - normalized user payload (`normalizeUserPayloadForStorage`)
  */
@@ -110,7 +121,7 @@ export function mockUserPromptText(parsed) {
   return '';
 }
 
-/** @returns {'full' | 'quick' | 'subagent-e2e' | 'plan-create-non-interactive' | 'plan-create' | 'plan-run' | 'ask-question' | 'ask-answer' | 'gitpush-session-e2e' | 'gitpush-e2e' | 'gitpush-force-e2e' | 'gitpush-outcome' | 'create-session-outcome'} */
+/** @returns {'full' | 'quick' | 'subagent-e2e' | 'plan-create-non-interactive' | 'plan-create' | 'plan-run' | 'ask-question' | 'ask-answer' | 'gitpush-session-e2e' | 'gitpush-e2e' | 'gitpush-force-e2e' | 'gitpush-outcome' | 'create-session-outcome' | 'telegram-send-e2e' | 'telegram-inbound-mcp-e2e'} */
 export function mockAgentScenarioForPrompt(promptText) {
   const text = (promptText ?? '').trim().toLowerCase();
   if (text.includes(MOCK_E2E_SUBAGENT_PROMPT.toLowerCase())) return 'subagent-e2e';
@@ -127,6 +138,10 @@ export function mockAgentScenarioForPrompt(promptText) {
   if (text.includes(MOCK_E2E_GITPUSH_FORCE_PROMPT.toLowerCase())) return 'gitpush-force-e2e';
   if (text.includes(MOCK_E2E_GITPUSH_SESSION_PROMPT.toLowerCase())) return 'gitpush-session-e2e';
   if (text.includes(MOCK_E2E_GITPUSH_PROMPT.toLowerCase())) return 'gitpush-e2e';
+  if (text.includes(MOCK_E2E_TELEGRAM_SEND_PROMPT.toLowerCase())) return 'telegram-send-e2e';
+  if (text.includes(MOCK_E2E_TELEGRAM_INBOUND_MCP_PROMPT.toLowerCase())) {
+    return 'telegram-inbound-mcp-e2e';
+  }
   return 'full';
 }
 

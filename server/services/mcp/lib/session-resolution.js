@@ -1,3 +1,8 @@
+import {
+  isSessionAccessibleUnderRepoRestriction,
+  resolveAllowedRepoIdsForSession,
+} from './integration-repo-access.js';
+
 export const SESSION_LIST_COLUMNS = [
   'id',
   'label',
@@ -5,6 +10,7 @@ export const SESSION_LIST_COLUMNS = [
   'repo_id',
   'repo_full_name',
   'is_global',
+  'integration_id',
   'is_shared',
   'user_id',
   'base_branch',
@@ -20,11 +26,17 @@ export const SESSION_LIST_COLUMNS = [
   'archived_at',
 ];
 
-async function requireSession(app, sessionId, userId) {
+async function requireSession(app, sessionId, userId, callerSession = null) {
   try {
     const session = await app.service('sessions').get(sessionId, { user: { id: userId } });
     // `short_id` is internal (branch/worktree naming only) — never exposed to agents.
     if (!session) return null;
+    if (callerSession?.integration_id != null) {
+      const allowedRepoIds = await resolveAllowedRepoIdsForSession(app?.get?.('db'), callerSession);
+      if (!isSessionAccessibleUnderRepoRestriction(allowedRepoIds, session, callerSession)) {
+        return null;
+      }
+    }
     const { short_id: _shortId, ...rest } = session;
     return rest;
   } catch {
@@ -32,29 +44,34 @@ async function requireSession(app, sessionId, userId) {
   }
 }
 
-export async function resolveOwnedSession(app, { session_id }, userId) {
+export async function resolveOwnedSession(app, { session_id }, userId, callerSession = null) {
   if (session_id == null) return null;
-  return requireSession(app, session_id, userId);
+  return requireSession(app, session_id, userId, callerSession);
 }
 
-export async function resolveTargetSession(app, session_id, userId, callerSession) {
+export async function resolveTargetSession(app, session_id, userId, callerSession = null) {
   if (session_id != null) {
-    return requireSession(app, session_id, userId);
+    return requireSession(app, session_id, userId, callerSession);
   }
   if (callerSession?.id != null) {
-    return requireSession(app, callerSession.id, userId);
+    return requireSession(app, callerSession.id, userId, callerSession);
   }
   return null;
 }
 
-export async function requireOwnedSessionById(app, session_id, userId) {
+export async function requireOwnedSessionById(app, session_id, userId, callerSession = null) {
   if (session_id == null) return { session: null, error: 'Provide session_id' };
-  const session = await requireSession(app, session_id, userId);
+  const session = await requireSession(app, session_id, userId, callerSession);
   if (!session) return { session: null, error: 'Session not found' };
   return { session, error: null };
 }
 
-export function applySessionSearchFilters(query, filters, userId) {
+export function applySessionSearchFilters(
+  query,
+  filters,
+  userId,
+  { allowedRepoIds = null, callerIntegrationId = null } = {}
+) {
   if (filters.list_scope === 'shared') {
     query.where('sessions.is_shared', 1).whereNot('sessions.user_id', userId);
   } else if (filters.list_scope === 'mine') {
@@ -67,6 +84,31 @@ export function applySessionSearchFilters(query, filters, userId) {
   if (!filters.include_archived) query.whereNull('sessions.archived_at');
   if (filters.repo_id != null) query.where('sessions.repo_id', filters.repo_id);
   if (filters.is_global) query.where('sessions.is_global', true);
+  if (filters.integration_id != null) {
+    query.where('sessions.integration_id', Number(filters.integration_id));
+  }
+  if (allowedRepoIds != null) {
+    const allowedIds = [...allowedRepoIds];
+    query.where(function restrictToAllowedReposOrSameIntegration() {
+      if (allowedIds.length > 0 && callerIntegrationId != null) {
+        this.whereIn('sessions.repo_id', allowedIds).orWhere(function sameIntegration() {
+          this.where('sessions.is_global', true).andWhere(
+            'sessions.integration_id',
+            callerIntegrationId
+          );
+        });
+      } else if (allowedIds.length > 0) {
+        this.whereIn('sessions.repo_id', allowedIds);
+      } else if (callerIntegrationId != null) {
+        this.where('sessions.is_global', true).andWhere(
+          'sessions.integration_id',
+          callerIntegrationId
+        );
+      } else {
+        this.whereRaw('1 = 0');
+      }
+    });
+  }
   if (filters.base_branch) query.where('sessions.base_branch', filters.base_branch);
   if (filters.remote_branch) query.where('sessions.remote_branch', filters.remote_branch);
   if (filters.target_branch) {

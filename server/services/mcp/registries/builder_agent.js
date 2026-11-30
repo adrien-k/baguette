@@ -24,6 +24,7 @@ import { createReadTaskOutputTool } from '../tools/read-task-output.js';
 import { createConfigRepoPromptTool } from '../tools/config-repo-prompt.js';
 import { createUploadImageTool } from '../tools/upload-image.js';
 import { createSlackPostMessageTool } from '../tools/slack-post-message.js';
+import { createTelegramSendMessageTool } from '../tools/telegram-send-message.js';
 import { createIssueHandlers } from '../lib/issue-handlers.js';
 import { createCreateIssueTool } from '../tools/create-issue.js';
 import { createUpdateIssueTool } from '../tools/update-issue.js';
@@ -55,8 +56,16 @@ function buildBuilderIssueTools(ctx, session, app, agent) {
 }
 
 /** Repo session builder MCP tools (git, PR, tasks, issues for the coding agent). */
-export function buildBuilderAgentTools(session, app, { slackApps = [], agent = null } = {}) {
-  const ctx = createSessionAgentContext(session, app, { slackApps, callerAgent: agent });
+export function buildBuilderAgentTools(
+  session,
+  app,
+  { slackApps = [], telegramIntegrations = [], agent = null } = {}
+) {
+  const ctx = createSessionAgentContext(session, app, {
+    slackApps,
+    telegramIntegrations,
+    callerAgent: agent,
+  });
   const todoHandlers = createTodoHandlers(session, app, { callerAgent: agent });
   const planHandlers = createPlanHandlers(session, app, { callerAgent: agent });
   const tools = [
@@ -102,6 +111,11 @@ export function buildBuilderAgentTools(session, app, { slackApps = [], agent = n
   ];
   if (slackApps.length) {
     tools.push(createSlackPostMessageTool(ctx));
+  }
+  const isTelegramConversationSession =
+    session?.integration_id != null && Boolean(session?.is_global);
+  if (telegramIntegrations.length && !isTelegramConversationSession) {
+    tools.push(createTelegramSendMessageTool(ctx));
   }
   return tools;
 }

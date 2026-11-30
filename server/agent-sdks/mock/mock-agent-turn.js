@@ -21,12 +21,21 @@ import {
   MOCK_E2E_PLAN_NON_INTERACTIVE_MARKDOWN,
   MOCK_E2E_PLAN_NON_INTERACTIVE_SUMMARY,
   MOCK_E2E_PLAN_RUN_SUMMARY,
+  MOCK_E2E_TELEGRAM_INBOUND_REPLY,
+  MOCK_E2E_TELEGRAM_OUTBOUND_SUMMARY,
+  MOCK_E2E_TELEGRAM_OUTBOUND_TEXT,
   MOCK_REVIEW_ISSUES,
   MOCK_REVIEWER_SUMMARY_TEXT,
   mockAgentScenarioForPrompt,
 } from '../../../shared/mock-agent-sdk.js';
 import { createGitPushTool } from '../../services/mcp/tools/git-push.js';
+import { createTelegramSendMessageTool } from '../../services/mcp/tools/telegram-send-message.js';
+import { createListReposTool } from '../../services/mcp/tools/list-repos.js';
+import { createCreateSessionTool } from '../../services/mcp/tools/create-session.js';
 import { createSessionAgentContext } from '../../services/mcp/lib/session-agent-context.js';
+import { createAccountContext } from '../../services/mcp/lib/account-context.js';
+import { loadConfiguredTelegramIntegrations } from '../../services/mcp/lib/telegram.js';
+import { baguetteMcpToolSucceeded } from '../../services/baguette-mcp-tool-result.js';
 import {
   SUBAGENT_DEFAULT_PRESET,
   normalizeSubagentDefaultMode,
@@ -405,6 +414,109 @@ async function runMockSubagentE2eTurn({ app, session, userId, writer, abortSigna
   return {};
 }
 
+function unwrapMcpToolResultText(rawResult) {
+  const text = rawResult?.content?.[0]?.text;
+  return typeof text === 'string' ? text : rawResult;
+}
+
+/**
+ * E2e: invokes the real TelegramSendMessage MCP tool from any session.
+ * @param {import('../../shared/message-stream-writer.ts').MessageStreamWriter} writer
+ */
+async function runMockTelegramSendE2eTurn({ app, session, agent, writer, abortSignal, turnId }) {
+  if (!app || !session) {
+    throw new Error('telegram-send-e2e mock turn requires app and session');
+  }
+  await writer.appendThinking('Sending outbound message via TelegramSendMessage MCP tool…');
+  await delay(mockStepDelayMs(), abortSignal);
+
+  const telegramIntegrations = await loadConfiguredTelegramIntegrations(app, session.user_id);
+  const ctx = createSessionAgentContext(session, app, {
+    telegramIntegrations,
+    callerAgent: agent,
+  });
+  const tool = createTelegramSendMessageTool(ctx);
+  const toolArgs = { text: MOCK_E2E_TELEGRAM_OUTBOUND_TEXT };
+  const rawResult = await tool.handler(toolArgs);
+  const callSuffix = turnId != null ? String(turnId) : String(Date.now());
+
+  await runMockTool(writer, abortSignal, {
+    callId: `mock-telegram-send-${callSuffix}`,
+    name: 'mcp__baguette__TelegramSendMessage',
+    args: toolArgs,
+    rawResult: unwrapMcpToolResultText(rawResult),
+    isError: !baguetteMcpToolSucceeded(rawResult),
+  });
+
+  await writer.appendAssistantText(MOCK_E2E_TELEGRAM_OUTBOUND_SUMMARY);
+  await writer.flushAssistant();
+  await persistMockTurnResult(writer);
+  return {};
+}
+
+/**
+ * E2e: runs inside a Telegram-originated Global session, exercising real ListRepos,
+ * CreateSession repo restriction enforcement, and TelegramSendMessage (which must
+ * suppress turn-end fallback duplication of the subsequent assistant summary).
+ * @param {import('../../shared/message-stream-writer.ts').MessageStreamWriter} writer
+ */
+async function runMockTelegramInboundMcpE2eTurn({
+  app,
+  session,
+  agent,
+  userPrompt,
+  writer,
+  abortSignal,
+  turnId,
+}) {
+  if (!app || !session) {
+    throw new Error('telegram-inbound-mcp-e2e mock turn requires app and session');
+  }
+  await writer.appendThinking('Running Telegram inbound MCP verification…');
+  await delay(mockStepDelayMs(), abortSignal);
+
+  const callSuffix = turnId != null ? String(turnId) : String(Date.now());
+  const user = await app.service('users').get(session.user_id, {});
+  const accountCtx = createAccountContext(user, app, {
+    callerSession: session,
+    callerAgent: agent,
+  });
+
+  const listReposTool = createListReposTool(accountCtx);
+  const listReposResult = await listReposTool.handler({});
+  await runMockTool(writer, abortSignal, {
+    callId: `mock-telegram-list-repos-${callSuffix}`,
+    name: 'mcp__baguette__ListRepos',
+    args: {},
+    rawResult: unwrapMcpToolResultText(listReposResult),
+    isError: !baguetteMcpToolSucceeded(listReposResult),
+  });
+
+  const blockedMatch = /blocked_repo_id=(\d+)/i.exec(userPrompt || '');
+  if (blockedMatch) {
+    const blockedRepoId = Number(blockedMatch[1]);
+    const createSessionTool = createCreateSessionTool(accountCtx);
+    const createArgs = {
+      repo_id: blockedRepoId,
+      base_branch: 'master',
+      initial_prompt: 'E2E blocked repo attempt',
+    };
+    const createResult = await createSessionTool.handler(createArgs);
+    await runMockTool(writer, abortSignal, {
+      callId: `mock-telegram-create-session-${callSuffix}`,
+      name: 'mcp__baguette__CreateSession',
+      args: createArgs,
+      rawResult: unwrapMcpToolResultText(createResult),
+      isError: !baguetteMcpToolSucceeded(createResult),
+    });
+  }
+
+  await writer.appendAssistantText(MOCK_E2E_TELEGRAM_INBOUND_REPLY);
+  await writer.flushAssistant();
+  await persistMockTurnResult(writer);
+  return {};
+}
+
 /**
  * Deterministic dev-only turn exercising every agent tool kind in chat.
  * @param {import('../../shared/message-stream-writer.ts').MessageStreamWriter} writer
@@ -477,6 +589,27 @@ export async function runMockAgentTurn({
       abortSignal,
       branch: MOCK_E2E_GITPUSH_TARGET_BRANCH,
       force: 'force',
+    });
+  }
+  if (scenario === 'telegram-send-e2e') {
+    return runMockTelegramSendE2eTurn({
+      app,
+      session,
+      agent,
+      writer,
+      abortSignal,
+      turnId,
+    });
+  }
+  if (scenario === 'telegram-inbound-mcp-e2e') {
+    return runMockTelegramInboundMcpE2eTurn({
+      app,
+      session,
+      agent,
+      userPrompt,
+      writer,
+      abortSignal,
+      turnId,
     });
   }
 

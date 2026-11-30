@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ok, fail } from '../lib/result.js';
+import { isRepoAllowed } from '../lib/integration-repo-access.js';
 import { SESSION_LIST_COLUMNS, applySessionSearchFilters } from '../lib/session-resolution.js';
 
 /** Each session row carries the primary builder's status so fleet views need no second call. */
@@ -16,7 +17,7 @@ function sessionsWithBuilderStatusQuery(db, columns) {
 }
 
 export function createSearchSessionsTool(ctx) {
-  const { app, userId } = ctx;
+  const { app, userId, callerSession, getAllowedRepoIds } = ctx;
   return {
     name: 'SearchSessions',
     description:
@@ -24,6 +25,11 @@ export function createSearchSessionsTool(ctx) {
     schema: {
       repo_id: z.number().int().optional().describe('Filter by repository id from ListRepos'),
       is_global: z.boolean().optional().describe('Filter to global sessions'),
+      integration_id: z
+        .number()
+        .int()
+        .optional()
+        .describe('Filter sessions belonging to this integration'),
       q: z.string().optional().describe('Search in session label and initial_prompt'),
       base_branch: z.string().optional(),
       remote_branch: z
@@ -50,7 +56,11 @@ export function createSearchSessionsTool(ctx) {
       limit: z.number().int().min(1).max(100).optional().describe('Max results (default 50)'),
     },
     handler: async (args) => {
+      const allowedRepoIds = getAllowedRepoIds ? await getAllowedRepoIds() : null;
       if (args.repo_id != null) {
+        if (!isRepoAllowed(allowedRepoIds, args.repo_id)) {
+          return fail(`Repository ${args.repo_id} is not allowed for this integration.`);
+        }
         const db = app.get('db');
         const linked = await db('user_repos')
           .where({ user_id: userId, repo_id: args.repo_id })
@@ -61,7 +71,10 @@ export function createSearchSessionsTool(ctx) {
       const db = app.get('db');
       const limit = args.limit ?? 50;
       let query = sessionsWithBuilderStatusQuery(db, SESSION_LIST_COLUMNS);
-      query = applySessionSearchFilters(query, args, userId);
+      query = applySessionSearchFilters(query, args, userId, {
+        allowedRepoIds,
+        callerIntegrationId: callerSession?.integration_id ?? null,
+      });
       const sessions = await query
         .orderByRaw('CASE WHEN sessions.archived_at IS NOT NULL THEN 1 ELSE 0 END ASC')
         .orderBy('sessions.last_activity_at', 'desc')

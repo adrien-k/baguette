@@ -45,6 +45,8 @@ function askUserToolPending(msg, messages, index) {
   return true;
 }
 
+const SESSION_ACTION_APPROVAL_TOOLS = new Set(['CreateSessionMessage', 'CreateAgentMessage']);
+
 function approvalToolAwaiting(msg, toolName) {
   if (mcpToolShortName(msg) !== toolName) return false;
   const data = mcpResultData(msg.result);
@@ -63,6 +65,15 @@ export function createSessionAwaitingApproval(msg) {
   return approvalToolAwaiting(msg, 'CreateSession');
 }
 
+/** CreateSessionMessage / CreateAgentMessage waiting on inline Accept/Deny confirmation. */
+export function sessionActionAwaitingApproval(msg) {
+  if (!SESSION_ACTION_APPROVAL_TOOLS.has(mcpToolShortName(msg))) return false;
+  const data = mcpResultData(msg.result);
+  if (!data) return false;
+  if (typeof data.approval_outcome === 'string' && data.approval_outcome) return false;
+  return data.approval_requested === true;
+}
+
 /** Whether a tool_call may be pinned as an interactive dock item (reply checks are in the collector). */
 export function isInteractiveDockToolCall(msg) {
   if (!msg || msg.type !== 'tool_call') return false;
@@ -78,6 +89,7 @@ export function isInteractiveDockToolCall(msg) {
   }
   if (gitPushAwaitingApproval(msg)) return true;
   if (createSessionAwaitingApproval(msg)) return true;
+  if (sessionActionAwaitingApproval(msg)) return true;
   return false;
 }
 
@@ -99,6 +111,7 @@ export function collectInteractiveToolsForDock(messages) {
   let latestGitPushIndex = -1;
   let latestCreateSession = null;
   let latestCreateSessionIndex = -1;
+  const pendingSessionActions = [];
 
   for (let i = 0; i < messages.length; i++) {
     const msg = messages[i];
@@ -110,6 +123,9 @@ export function collectInteractiveToolsForDock(messages) {
     if (createSessionAwaitingApproval(msg)) {
       latestCreateSession = msg;
       latestCreateSessionIndex = i;
+    }
+    if (sessionActionAwaitingApproval(msg)) {
+      pendingSessionActions.push(msg);
     }
   }
 
@@ -140,6 +156,7 @@ export function collectInteractiveToolsForDock(messages) {
   if (latestAskIndex >= 0) push(latestAsk);
   if (latestGitPushIndex >= 0) push(latestGitPush);
   if (latestCreateSessionIndex >= 0) push(latestCreateSession);
+  for (const msg of pendingSessionActions) push(msg);
 
   return out;
 }

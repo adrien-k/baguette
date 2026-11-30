@@ -1,9 +1,54 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { isGlobalSession } from '../../../../shared/session-scope.js';
 import { ok, fail } from '../lib/result.js';
 import { requireOwnedSessionById, buildMcpUserMessageJson } from '../lib/session-resolution.js';
 import { resolveMcpMessageSender } from '../lib/mcp-message-sender.js';
 import { getAgentById, getAgentBySessionRef } from '../../agents-db.js';
 import { sessionMessageIdentity } from '../../feathers/message-create-fields.js';
+
+/**
+ * Execute a validated CreateAgentMessage / CreateSessionMessage payload (shared by immediate execution and post-approval execution).
+ */
+export async function executeCreateAgentMessageAction(app, userId, pendingAction) {
+  const { session_id, send_at, force, identity, message_json, agent_id, target_meta } =
+    pendingAction;
+  const meta = target_meta ?? {
+    session_id,
+    ...(agent_id != null ? { agent_id } : {}),
+  };
+
+  if (send_at) {
+    const row = await app
+      .service('queued-messages')
+      .schedule({ session_id, message_json, send_at, ...identity }, { user: { id: userId } });
+    return {
+      scheduled: true,
+      queued_message_id: row.id,
+      send_at: row.send_at,
+      ...meta,
+    };
+  }
+
+  const userParams = { provider: 'rest', user: { id: userId } };
+  const result = await app.service('messages').create(
+    {
+      session_id,
+      type: 'user',
+      subtype: 'mcp',
+      message_json,
+      ...identity,
+      ...(force ? { force: true } : {}),
+    },
+    userParams
+  );
+  if (result?.queued) {
+    return { queued: true, ...meta };
+  }
+  return { message_id: result.id, ...meta };
+}
+
+export const executeCreateSessionMessageAction = executeCreateAgentMessageAction;
 
 async function resolveMessageAgent(db, sessionId, { agent_id, agent_ref }) {
   if (agent_id != null && agent_ref != null) {
@@ -29,10 +74,10 @@ async function resolveMessageAgent(db, sessionId, { agent_id, agent_ref }) {
   return { agent };
 }
 
-export function createCreateAgentMessageTool(ctx) {
-  const { app, userId } = ctx;
+export function createCreateAgentMessageTool(ctx, { toolName = 'CreateAgentMessage' } = {}) {
+  const { app, userId, callerSession } = ctx;
   return {
-    name: 'CreateAgentMessage',
+    name: toolName,
     description:
       'IMPORTANT: Do not use this tool unless the user explicitly asks you to send or schedule a message to an agent. ' +
       'Send a user message now, or schedule it with send_at (ISO timestamp in the future). ' +
@@ -72,7 +117,7 @@ export function createCreateAgentMessageTool(ctx) {
       const { session_id, text, send_at, force, agent_id, agent_ref } = args;
       const body = String(text ?? '').trim();
       if (!body) return fail('text is required');
-      const owned = await requireOwnedSessionById(app, session_id, userId);
+      const owned = await requireOwnedSessionById(app, session_id, userId, callerSession);
       if (owned.error) return fail(owned.error);
 
       const db = app.get('db');
@@ -92,7 +137,6 @@ export function createCreateAgentMessageTool(ctx) {
 
       const mcpSender = await resolveMcpMessageSender(db, ctx);
       const message_json = buildMcpUserMessageJson(body, mcpSender);
-      const userParams = { provider: 'rest', user: { id: userId } };
       const targetMeta = {
         session_id,
         session_label: (owned.session.label ?? '').trim() || `Session ${session_id}`,
@@ -103,41 +147,53 @@ export function createCreateAgentMessageTool(ctx) {
         ...(agent.name ? { agent_name: agent.name } : {}),
       };
 
-      if (send_at) {
-        try {
-          const row = await app
-            .service('queued-messages')
-            .schedule({ session_id, message_json, send_at, ...identity }, { user: { id: userId } });
-          return ok({
-            scheduled: true,
-            queued_message_id: row.id,
-            send_at: row.send_at,
-            ...targetMeta,
-          });
-        } catch (err) {
-          return fail(err.message);
-        }
+      const isCrossSessionFromNonGlobal =
+        callerSession != null &&
+        !isGlobalSession(callerSession) &&
+        Number(session_id) !== Number(callerSession.id);
+
+      const pendingAction = {
+        tool: toolName,
+        session_id,
+        text: body,
+        send_at: send_at ?? null,
+        force: Boolean(force),
+        agent_id: agent.id,
+        agent_ref: agent.ref ?? null,
+        identity,
+        message_json,
+        target_meta: targetMeta,
+      };
+
+      if (isCrossSessionFromNonGlobal) {
+        const requestId = randomUUID();
+        return ok({
+          approval_requested: true,
+          status: 'awaiting_session_action_approval',
+          tool: toolName,
+          request_id: requestId,
+          summary: send_at
+            ? `Schedule message to session #${session_id}`
+            : `Send message to session #${session_id}`,
+          target_session_id: session_id,
+          target_session_label: owned.session?.label ?? null,
+          pending_action: pendingAction,
+          message:
+            'User approval is required before a repo session can send a message to another session. Accept/Deny buttons are shown on this tool call in chat. End your turn and wait for the user to respond.',
+          instruction: `Do not retry ${toolName} while approval is pending. End your turn immediately; Baguette will post the approval outcome as a new user message when the user clicks Accept or Deny.`,
+        });
       }
 
       try {
-        const result = await app.service('messages').create(
-          {
-            session_id,
-            type: 'user',
-            subtype: 'mcp',
-            message_json,
-            ...identity,
-            ...(force ? { force: true } : {}),
-          },
-          userParams
-        );
-        if (result?.queued) {
-          return ok({ queued: true, ...targetMeta });
-        }
-        return ok({ message_id: result.id, ...targetMeta });
+        const result = await executeCreateAgentMessageAction(app, userId, pendingAction);
+        return ok(result);
       } catch (err) {
         return fail(err.message);
       }
     },
   };
+}
+
+export function createCreateSessionMessageTool(ctx) {
+  return createCreateAgentMessageTool(ctx, { toolName: 'CreateSessionMessage' });
 }

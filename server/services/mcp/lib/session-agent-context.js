@@ -7,6 +7,10 @@ import {
   githubApiAvailable,
   isLocalRepo,
 } from '../../../../shared/repo-origin.js';
+import {
+  isSessionAccessibleUnderRepoRestriction,
+  resolveAllowedRepoIdsForSession,
+} from './integration-repo-access.js';
 
 /**
  * Context shared by repo-session MCP tools (git, PR, tasks, config, etc.).
@@ -14,7 +18,7 @@ import {
 export function createSessionAgentContext(
   session,
   app,
-  { slackApps = [], callerAgent = null } = {}
+  { slackApps = [], telegramIntegrations = [], callerAgent = null } = {}
 ) {
   const db = app.get('db');
   let sessionRef = session;
@@ -93,6 +97,12 @@ export function createSessionAgentContext(
     if (target.is_global) {
       return { session: null, error: 'Global sessions do not have pull requests.' };
     }
+    if (sessionRef.integration_id != null) {
+      const allowedRepoIds = await resolveAllowedRepoIdsForSession(db, sessionRef);
+      if (!isSessionAccessibleUnderRepoRestriction(allowedRepoIds, target, sessionRef)) {
+        return { session: null, error: 'Session not found' };
+      }
+    }
     return { session: target, error: null };
   };
 
@@ -157,6 +167,7 @@ export function createSessionAgentContext(
     },
     callerAgent,
     slackApps,
+    telegramIntegrations,
     getSession,
     getToken,
     getGitAuth,

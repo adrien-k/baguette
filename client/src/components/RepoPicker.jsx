@@ -1,10 +1,17 @@
 import { useMemo } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { isLoopsPath } from '@baguette/shared/session-scope.js';
+import {
+  integrationIdFromScope,
+  integrationScope,
+  isIntegrationScope,
+  isLoopsPath,
+} from '@baguette/shared/session-scope.js';
 import { Bot, Layers, Plus } from 'lucide-react';
 import { useRepoContext, ALL_REPOS, GLOBAL_SCOPE, SHARED_SCOPE } from '../context/RepoContext.jsx';
+import { useIntegrationsContext } from '../context/IntegrationsContext.jsx';
 import RepoDropdown, { repoDropdownRepoSections } from './RepoDropdown.jsx';
 import GithubIcon from './svg/GithubIcon.jsx';
+import TelegramIcon from './svg/TelegramIcon.jsx';
 import { repoDisplayName } from '../utils/repoDisplayName.js';
 
 const ICON_CLS = 'w-3.5 h-3.5 shrink-0';
@@ -12,6 +19,7 @@ const ICON_CLS = 'w-3.5 h-3.5 shrink-0';
 function navIcon(value) {
   if (value === ALL_REPOS || value === SHARED_SCOPE) return <Layers className={ICON_CLS} />;
   if (value === GLOBAL_SCOPE) return <Bot className={ICON_CLS} />;
+  if (isIntegrationScope(value)) return <TelegramIcon className={ICON_CLS} />;
   return <GithubIcon className={ICON_CLS} />;
 }
 
@@ -19,6 +27,7 @@ export default function RepoPicker({
   className = '',
   includeAllSessions = true,
   includeGlobal = true,
+  includeIntegrations = true,
   includeManage = true,
   navigateOnSelect = true,
   syncContext = true,
@@ -31,6 +40,7 @@ export default function RepoPicker({
   onChange,
 }) {
   const { repos, selectedRepo, setSelectedRepo, uniqueLabel } = useRepoContext();
+  const { integrations, getIntegrationById } = useIntegrationsContext();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const onLoops = isLoopsPath(pathname);
@@ -66,9 +76,19 @@ export default function RepoPicker({
         ],
       });
     }
+    if (includeIntegrations && integrations.length > 0) {
+      blocks.push({
+        heading: 'Integrations',
+        options: integrations.map((integration) => ({
+          value: integrationScope(integration.id),
+          label: integration.name,
+          icon: <TelegramIcon className={ICON_CLS} />,
+        })),
+      });
+    }
     blocks.push(...repoDropdownRepoSections(repos));
     return blocks;
-  }, [repos, includeAllSessions, includeGlobal]);
+  }, [repos, integrations, includeAllSessions, includeGlobal, includeIntegrations]);
 
   const selectedDisplay = useMemo(() => {
     const flat = sections.flatMap((s) => s.options);
@@ -80,7 +100,8 @@ export default function RepoPicker({
         current &&
         current !== ALL_REPOS &&
         current !== GLOBAL_SCOPE &&
-        current !== SHARED_SCOPE
+        current !== SHARED_SCOPE &&
+        !isIntegrationScope(current)
       ) {
         label = uniqueLabel(current);
       }
@@ -95,12 +116,19 @@ export default function RepoPicker({
     if (current === GLOBAL_SCOPE) {
       return { label: 'Global', icon: navIcon(GLOBAL_SCOPE) };
     }
+    if (isIntegrationScope(current)) {
+      const integration = getIntegrationById(integrationIdFromScope(current));
+      return {
+        label: integration?.name ?? 'Telegram',
+        icon: navIcon(current),
+      };
+    }
     if (current) {
       const label = showOrgInLabel ? uniqueLabel(current) : repoDisplayName(current);
       return { label, icon: navIcon(current) };
     }
     return { label: 'Select repo', icon: null };
-  }, [sections, current, showOrgInLabel, uniqueLabel]);
+  }, [sections, current, showOrgInLabel, uniqueLabel, getIntegrationById]);
 
   const handleChange = (next) => {
     onChange?.(next);
@@ -109,7 +137,10 @@ export default function RepoPicker({
       if (next === ALL_REPOS) navigate(onLoops ? '/loops' : '/');
       else if (next === SHARED_SCOPE) navigate(onLoops ? '/shared/loops' : '/shared');
       else if (next === GLOBAL_SCOPE) navigate(onLoops ? '/global/loops' : '/global');
-      else {
+      else if (isIntegrationScope(next)) {
+        const integrationId = integrationIdFromScope(next);
+        if (integrationId != null) navigate(`/integrations/${integrationId}`);
+      } else {
         const repo = repos.find((r) => r.full_name === next);
         if (repo) navigate(onLoops ? `/repos/${repo.id}/loops` : `/repos/${repo.id}`);
       }

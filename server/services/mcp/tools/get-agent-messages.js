@@ -6,7 +6,7 @@ import { getAgentById, getPrimaryBuilderAgent } from '../../agents-db.js';
 import { sliceByteRange, validateLogByteRange, DEFAULT_LOG_BYTES } from '../../mcp-pagination.js';
 
 export function createGetAgentMessagesTool(ctx) {
-  const { app, userId } = ctx;
+  const { app, userId, callerSession } = ctx;
   return {
     name: 'GetAgentMessages',
     description:
@@ -55,7 +55,7 @@ export function createGetAgentMessagesTool(ctx) {
       const validationError = validateLogByteRange({ startByte, endByte });
       if (validationError) return fail(validationError);
 
-      const { error } = await requireOwnedSessionById(app, session_id, userId);
+      const { error } = await requireOwnedSessionById(app, session_id, userId, callerSession);
       if (error) return fail(error);
 
       const db = app.get('db');

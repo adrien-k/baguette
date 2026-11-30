@@ -12,6 +12,8 @@ import {
   sessionTodosService,
   agentModelPresetsService,
   usageModelPricingService,
+  integrationsService,
+  userTelegramSettingsService,
 } from '../feathers.js';
 import {
   sessionKeys,
@@ -26,6 +28,8 @@ import {
   sessionTodoKeys,
   agentWatchKeys,
   usageModelPricingKeys,
+  integrationKeys,
+  userTelegramSettingsKeys,
 } from './keys.js';
 import { runAfterReconnectResync } from './reconnectResync.js';
 import { getRealtimeScope } from './realtimeScope.js';
@@ -253,6 +257,18 @@ export function startSseCacheBridge(queryClient) {
       refetchType: 'active',
     });
   });
+  const onIntegrationChange = live(() => {
+    void queryClient.invalidateQueries({
+      queryKey: integrationKeys.all,
+      refetchType: 'active',
+    });
+  });
+  const onUserTelegramSettingsChange = live(() => {
+    void queryClient.invalidateQueries({
+      queryKey: userTelegramSettingsKeys.all,
+      refetchType: 'active',
+    });
+  });
 
   sessionsService.on('created', onSessionUpsert);
   sessionsService.on('updated', onSessionUpsert);
@@ -289,6 +305,11 @@ export function startSseCacheBridge(queryClient) {
   agentModelPresetsService.on('patched', onPresetChange);
   agentModelPresetsService.on('removed', onPresetRemove);
   usageModelPricingService.on('patched', onUsageModelPricingPatched);
+  integrationsService.on('created', onIntegrationChange);
+  integrationsService.on('patched', onIntegrationChange);
+  integrationsService.on('removed', onIntegrationChange);
+  userTelegramSettingsService.on('created', onUserTelegramSettingsChange);
+  userTelegramSettingsService.on('patched', onUserTelegramSettingsChange);
 
   return () => {
     sessionsService.off('created', onSessionUpsert);
@@ -324,5 +345,10 @@ export function startSseCacheBridge(queryClient) {
     agentModelPresetsService.off('patched', onPresetChange);
     agentModelPresetsService.off('removed', onPresetRemove);
     usageModelPricingService.off('patched', onUsageModelPricingPatched);
+    integrationsService.off('created', onIntegrationChange);
+    integrationsService.off('patched', onIntegrationChange);
+    integrationsService.off('removed', onIntegrationChange);
+    userTelegramSettingsService.off('created', onUserTelegramSettingsChange);
+    userTelegramSettingsService.off('patched', onUserTelegramSettingsChange);
   };
 }

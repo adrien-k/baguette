@@ -11,6 +11,7 @@ import SessionCardLayout from './SessionCardLayout.jsx';
 import SessionListIndicator, { SessionUnreadDot } from './SessionListIndicator.jsx';
 import ReviewInProgressBadge, { isReviewInProgress } from './ReviewInProgressBadge.jsx';
 import { SessionLoopBadge } from './SessionLoopIndicator.jsx';
+import { SessionIntegrationBadge } from './SessionIntegrationIndicator.jsx';
 import { useCurrentUser } from '../context/CurrentUserContext.jsx';
 import { isSessionOwner } from '@baguette/shared/session-sharing.js';
 import ListOwnerLabel from './ListOwnerLabel.jsx';
@@ -68,6 +69,7 @@ export default function SessionCard({ session, suppressRepoBadge = false }) {
     }
   }
 
+  const showingRepoBadge = showRepoDetails && !suppressRepoBadge;
   const titleExtras = (
     <>
       {isArchiving && (
@@ -77,6 +79,9 @@ export default function SessionCard({ session, suppressRepoBadge = false }) {
       )}
       {isReviewInProgress(session) && <ReviewInProgressBadge />}
       {session.loop_id && <SessionLoopBadge />}
+      {session.integration_id != null && !showingRepoBadge && (
+        <SessionIntegrationBadge integrationId={session.integration_id} />
+      )}
     </>
   );
 
@@ -91,6 +96,7 @@ export default function SessionCard({ session, suppressRepoBadge = false }) {
             show
             isGlobal={isGlobalSession(session)}
             repoFullName={session.repo_full_name}
+            integrationId={session.integration_id}
           />
         ) : null
       }

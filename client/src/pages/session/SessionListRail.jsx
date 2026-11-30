@@ -16,6 +16,7 @@ export default function SessionListRail({
   homeUrl,
   loopsHomeUrl,
   isLoopsView,
+  isIntegrationRoute = false,
   highlightNewCreate,
   onNewLoop,
   onNewSession,
@@ -72,10 +73,13 @@ export default function SessionListRail({
           role="tablist"
           aria-label="Workspace"
         >
-          {[
-            { to: homeUrl, label: 'Sessions', active: !isLoopsView, icon: MessageSquare },
-            { to: loopsHomeUrl, label: 'Loops', active: isLoopsView, icon: Repeat },
-          ].map(({ to, label, active, icon: TabIcon }) => (
+          {(isIntegrationRoute
+            ? [{ to: homeUrl, label: 'Sessions', active: true, icon: MessageSquare }]
+            : [
+                { to: homeUrl, label: 'Sessions', active: !isLoopsView, icon: MessageSquare },
+                { to: loopsHomeUrl, label: 'Loops', active: isLoopsView, icon: Repeat },
+              ]
+          ).map(({ to, label, active, icon: TabIcon }) => (
             <Link
               key={label}
               to={to}
@@ -92,11 +96,11 @@ export default function SessionListRail({
             </Link>
           ))}
         </div>
-        <div className="shrink-0 border-b border-line p-2">
-          {isLoopsView ? (
+        {!isIntegrationRoute && (
+          <div className="shrink-0 border-b border-line p-2">
             <button
               type="button"
-              onClick={onNewLoop}
+              onClick={isLoopsView ? onNewLoop : onNewSession}
               className={`flex min-h-9 w-full items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition-colors ${
                 highlightNewCreate
                   ? 'bg-control-hover text-fg'
@@ -104,23 +108,10 @@ export default function SessionListRail({
               }`}
             >
               <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span>New loop</span>
+              <span>{isLoopsView ? 'New loop' : 'New session'}</span>
             </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onNewSession}
-              className={`flex min-h-9 w-full items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition-colors ${
-                highlightNewCreate
-                  ? 'bg-control-hover text-fg'
-                  : 'text-fg-muted hover:bg-control/50 hover:text-heading'
-              }`}
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span>New session</span>
-            </button>
-          )}
-        </div>
+          </div>
+        )}
         <div className="flex-1 overflow-auto min-h-0">
           {isLoopsView ? (
             <>
@@ -152,6 +143,11 @@ export default function SessionListRail({
               {sidebarSessions.length === 0 && listScope === LIST_SCOPE_SHARED && (
                 <p className="px-3 py-4 text-xs text-faint text-center">
                   No sessions shared with you.
+                </p>
+              )}
+              {sidebarSessions.length === 0 && isIntegrationRoute && (
+                <p className="px-3 py-4 text-xs text-faint text-center">
+                  No sessions from this integration yet.
                 </p>
               )}
               {sidebarSessions.map((s) => (

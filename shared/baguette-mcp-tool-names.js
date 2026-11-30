@@ -58,6 +58,7 @@ export const BAGUETTE_MCP_TOOL_NAMES = new Set([
   'ConfigRepoPrompt',
   'UploadImage',
   'SlackPostMessage',
+  'TelegramSendMessage',
   'CreateTodo',
   'UpdateTodo',
   'DeleteTodo',
@@ -95,6 +96,13 @@ export function baguettePlanToolIsInteractive(args) {
   return args.interactive !== false;
 }
 
+const APPROVAL_GATED_BAGUETTE_TOOLS = new Set([
+  'GitPush',
+  'CreateSession',
+  'CreateSessionMessage',
+  'CreateAgentMessage',
+]);
+
 function approvalRequestedInResult(result) {
   const parsed = parseMcpJsonResult(result);
   return parsed?.approval_requested === true;
@@ -104,12 +112,12 @@ function approvalRequestedInResult(result) {
  * Whether a successful Baguette MCP tool call should mark the agent awaiting user input.
  * @param {string} name Tool name (short or mcp__baguette__ prefixed)
  * @param {Record<string, unknown> | null | undefined} args
- * @param {unknown} [result] Tool handler return value (needed for GitPush and CreateSession approval)
+ * @param {unknown} [result] Tool handler return value (needed for approval-gated tools)
  */
 export function baguetteToolPausesForUserAfterSuccess(name, args, result) {
   const short = baguetteMcpShortName(name) || name;
   if (
-    (short === 'GitPush' || short === 'CreateSession') &&
+    APPROVAL_GATED_BAGUETTE_TOOLS.has(short) &&
     result != null &&
     approvalRequestedInResult(result)
   ) {

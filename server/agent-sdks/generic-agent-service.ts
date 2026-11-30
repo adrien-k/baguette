@@ -12,6 +12,7 @@ import { attachAppErrorHandler } from '../lib/app-error-handler.js';
 import { usageLimitStatusText } from '../lib/usage-limit.js';
 import { buildBaguetteToolList, buildReviewerAgentTools } from '../services/mcp/server.js';
 import { loadConfiguredSlackApps } from '../services/mcp/lib/slack.js';
+import { loadConfiguredTelegramIntegrations } from '../services/mcp/lib/telegram.js';
 import { loadEnabledMcpServersForSession } from '../services/user-mcp-runtime.js';
 import { buildSystemPromptAppend } from '../services/session-prompt.js';
 import { emptyTurnUsage } from '../services/turn-usage.js';
@@ -22,6 +23,8 @@ import {
 import { loadOwnedAgentConfigDecrypted } from '../services/agent-context.js';
 import { getReviewAgentTurn, reviewTurnKey } from '../services/review-agent-turn.js';
 import { agentWorktreeCwd } from '../services/subagent-worktree.js';
+import { isGlobalSession } from '../../shared/session-scope.js';
+import { syncIntegrationSessionWorkspace } from '../services/integration-workspace.js';
 import type { MessageOp } from '../../shared/message-types.ts';
 import type {
   AgentApp,
@@ -263,6 +266,25 @@ export class GenericAgentService {
               )) as Record<string, unknown> | null)
             : null;
 
+        if (isGlobalSession(session) && session.integration_id != null) {
+          const workspace = await syncIntegrationSessionWorkspace(db as never, session);
+          if (workspace.relativePath !== session.session_path) {
+            session.session_path = workspace.relativePath;
+            if (workspace.absolutePath) {
+              session.absolute_session_path = workspace.absolutePath;
+            }
+            await db('sessions')
+              .where({ id: sessionId })
+              .update({ session_path: workspace.relativePath })
+              .catch((err: unknown) => {
+                logger.warn(
+                  { sessionId, err: (err as Error)?.message },
+                  'Failed to persist updated integration workspace session_path'
+                );
+              });
+          }
+        }
+
         const cwd = agentWorktreeCwd(session, agent) || os.homedir();
         const userMcpServers = ((await loadEnabledMcpServersForSession(this.app, session, {
           withDescription: true,
@@ -283,8 +305,10 @@ export class GenericAgentService {
           systemPromptAppend = ctx.systemPrompt || null;
         } else {
           const slackApps = await loadConfiguredSlackApps(this.app);
+          const telegramIntegrations = await loadConfiguredTelegramIntegrations(this.app);
           baguetteTools = await buildBaguetteToolList(session, this.app, {
             slackApps,
+            telegramIntegrations,
             agent,
           });
           systemPromptAppend = await buildSystemPromptAppend(session, {

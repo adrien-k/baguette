@@ -19,7 +19,7 @@ export function createUnwatchSessionTool(ctx) {
           'Unwatching requires an in-session agent (caller session); external MCP callers cannot hold watches.'
         );
       }
-      const { error } = await requireOwnedSessionById(app, session_id, userId);
+      const { error } = await requireOwnedSessionById(app, session_id, userId, callerSession);
       if (error) return fail(error);
       try {
         const result = await app.service('agent-observers').unwatch(

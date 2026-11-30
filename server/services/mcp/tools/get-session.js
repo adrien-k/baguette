@@ -4,7 +4,7 @@ import { requireOwnedSessionById, summarizeAssistantMessage } from '../lib/sessi
 import { collectLastFailedTasks } from '../lib/task-helpers.js';
 
 export function createGetSessionTool(ctx) {
-  const { app, userId } = ctx;
+  const { app, userId, callerSession } = ctx;
   return {
     name: 'GetSession',
     description:
@@ -17,7 +17,12 @@ export function createGetSessionTool(ctx) {
       if (args.session_id == null) {
         return fail('Provide session_id');
       }
-      const { session, error } = await requireOwnedSessionById(app, args.session_id, userId);
+      const { session, error } = await requireOwnedSessionById(
+        app,
+        args.session_id,
+        userId,
+        callerSession
+      );
       if (!session) return fail(error);
 
       const session_id = session.id;

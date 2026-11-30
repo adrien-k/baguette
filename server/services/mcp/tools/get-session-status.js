@@ -38,7 +38,7 @@ function queuedMessageCounts(rows, primaryAgentId) {
 }
 
 export function createGetSessionStatusTool(ctx) {
-  const { app, userId } = ctx;
+  const { app, userId, callerSession } = ctx;
   return {
     name: 'GetSessionStatus',
     description:
@@ -53,7 +53,12 @@ export function createGetSessionStatusTool(ctx) {
       if (session_id == null) {
         return fail('Provide session_id');
       }
-      const { session, error } = await requireOwnedSessionById(app, session_id, userId);
+      const { session, error } = await requireOwnedSessionById(
+        app,
+        session_id,
+        userId,
+        callerSession
+      );
       if (!session) return fail(error);
 
       const db = app.get('db');

@@ -169,3 +169,29 @@ export const DB_PATH = resolveDataDirRelativePath('baguette.sqlite3');
 
 export const DEFAULT_PAGINATE = { default: 20, max: 100 };
 export const MESSAGES_PAGINATE = { default: 100, max: 200 };
+
+const DEFAULT_TELEGRAM_API_BASE_URL = 'https://api.telegram.org';
+
+/** Resolve the Telegram Bot API base URL (trimmed, without trailing slash). */
+export function getTelegramApiBaseUrl() {
+  const raw = process.env.TELEGRAM_API_BASE_URL?.trim();
+  if (!raw) return DEFAULT_TELEGRAM_API_BASE_URL;
+  return raw.replace(/\/+$/, '') || DEFAULT_TELEGRAM_API_BASE_URL;
+}
+
+export const TELEGRAM_API_BASE_URL = getTelegramApiBaseUrl();
+
+/** Resolve Telegram long-poll timeout in seconds (shorter in mock-agent mode). */
+export function getTelegramPollTimeoutSec() {
+  const raw = process.env.TELEGRAM_POLL_TIMEOUT_SEC?.trim();
+  if (raw !== undefined && raw !== '') {
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return parsed;
+    }
+  }
+  if (['true', '1'].includes(process.env.ENABLE_MOCK_AGENT)) {
+    return 2;
+  }
+  return 30;
+}

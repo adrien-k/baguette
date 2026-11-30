@@ -2,6 +2,7 @@ import { AbortableSseService } from '../../lib/abortable-sse-service.js';
 import db from '../../db.js';
 import { requireUser } from './hooks.js';
 import { loadSessionForPublish } from './shared-access.js';
+import { sanitizeIntegrationForPublish } from './integrations.service.js';
 
 const CRUD_EVENTS = ['created', 'updated', 'patched', 'removed'];
 
@@ -166,6 +167,22 @@ export function registerFeathersRealtime(app) {
     if (!data?.session_id) return null;
     return channelsForSessionId(app, data.session_id);
   });
+
+  if (app.services.integrations) {
+    for (const event of CRUD_EVENTS) {
+      app.service('integrations').publish(event, (data) => {
+        return app.channel('authenticated').send(sanitizeIntegrationForPublish(data));
+      });
+    }
+  }
+
+  if (app.services['user-telegram-settings']) {
+    for (const event of CRUD_EVENTS) {
+      app
+        .service('user-telegram-settings')
+        .publish(event, (data) => channelForUserId(app, data?.user_id));
+    }
+  }
 
   if (app.services['usage-model-pricing']) {
     app.service('usage-model-pricing').publish('patched', () => app.channel('authenticated'));

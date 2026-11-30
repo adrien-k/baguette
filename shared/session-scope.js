@@ -4,6 +4,38 @@ export const ALL_REPOS = '__all__';
 /** Navbar / dashboard: sessions and loops others have shared with the current user. */
 export const SHARED_SCOPE = '__shared__';
 
+/** Navbar / dashboard: prefix for per-integration session scope values (`__integration__:<id>`). */
+export const INTEGRATION_SCOPE_PREFIX = '__integration__:';
+
+export function integrationScope(id) {
+  if (id == null) return null;
+  const str = String(id).trim();
+  if (!str) return null;
+  return `${INTEGRATION_SCOPE_PREFIX}${str}`;
+}
+
+export function isIntegrationScope(value) {
+  return typeof value === 'string' && value.startsWith(INTEGRATION_SCOPE_PREFIX);
+}
+
+export function integrationIdFromScope(value) {
+  if (!isIntegrationScope(value)) return null;
+  const raw = value.slice(INTEGRATION_SCOPE_PREFIX.length);
+  if (!/^\d+$/.test(raw)) return null;
+  return Number(raw);
+}
+
+export function isIntegrationPath(pathname) {
+  if (!pathname) return false;
+  return /^\/integrations\/\d+(?:\/|$)/.test(pathname);
+}
+
+export function integrationIdFromPathname(pathname) {
+  if (!pathname) return null;
+  const match = pathname.match(/^\/integrations\/(\d+)(?:\/|$)/);
+  return match ? Number(match[1]) : null;
+}
+
 /** URL segment for the in-app “new session” form (`…/sessions/new`). */
 export const NEW_SESSION_ROUTE_ID = 'new';
 
@@ -18,11 +50,11 @@ export function isNewLoopRouteId(routeValue) {
   return routeValue === NEW_LOOP_ROUTE_ID;
 }
 
-/** Session workspace home (list + new-session form): `/`, `/global`, `/shared`, `/repos/:id`. */
+/** Session workspace home (list + new-session form): `/`, `/global`, `/shared`, `/repos/:id`, `/integrations/:id`. */
 export function isSessionHomePathname(pathname) {
   if (!pathname) return false;
   if (pathname === '/' || pathname === '/global' || pathname === '/shared') return true;
-  return /^\/repos\/\d+$/.test(pathname);
+  return /^\/repos\/\d+$/.test(pathname) || /^\/integrations\/\d+$/.test(pathname);
 }
 
 /** Loops workspace home (list + new-loop form): `/loops`, `/global/loops`, `/shared/loops`, `/repos/:id/loops`. */
@@ -43,7 +75,8 @@ export function isSessionWorkspacePathname(pathname) {
   return (
     /^\/(?:(?:global|shared)\/)?sessions\/[^/]+$/.test(pathname) ||
     /^\/(?:(?:global|shared)\/)?loops\/[^/]+$/.test(pathname) ||
-    /^\/repos\/\d+\/(?:sessions|loops)\/[^/]+$/.test(pathname)
+    /^\/repos\/\d+\/(?:sessions|loops)\/[^/]+$/.test(pathname) ||
+    /^\/integrations\/\d+\/sessions\/[^/]+$/.test(pathname)
   );
 }
 
@@ -81,10 +114,20 @@ export function isSharedWithMePath(pathname) {
   return scopePath === '/shared' || scopePath.startsWith('/shared/');
 }
 
-/** Dashboard home for agents in the current picker scope (All sessions, Shared with me, Global, or a repo). */
-export function homeUrlForScope({ fromAllSessions, fromSharedWithMe, selectedRepo, repoId } = {}) {
+/** Dashboard home for agents in the current picker scope (All sessions, Shared with me, Global, Integration, or a repo). */
+export function homeUrlForScope({
+  fromAllSessions,
+  fromSharedWithMe,
+  selectedRepo,
+  repoId,
+  integrationId,
+} = {}) {
   if (fromSharedWithMe) return '/shared';
-  if (fromAllSessions || selectedRepo === ALL_REPOS || !selectedRepo) return '/';
+  if (fromAllSessions) return '/';
+  const resolvedIntegrationId =
+    integrationId != null ? integrationId : integrationIdFromScope(selectedRepo);
+  if (resolvedIntegrationId != null) return `/integrations/${resolvedIntegrationId}`;
+  if (selectedRepo === ALL_REPOS || !selectedRepo) return '/';
   if (selectedRepo === SHARED_SCOPE) return '/shared';
   if (selectedRepo === GLOBAL_SCOPE) return '/global';
   if (repoId == null) return '/';
@@ -128,6 +171,9 @@ export function loopEditUrlForScope(loopId, scope) {
 export function sessionHref(session, { fromAllSessions } = {}) {
   if (!session?.id) return '/';
   if (fromAllSessions) return `/sessions/${session.id}`;
+  if (session.integration_id != null) {
+    return `/integrations/${session.integration_id}/sessions/${session.id}`;
+  }
   if (isGlobalSession(session) || !session.repo_id) {
     return `/global/sessions/${session.id}`;
   }

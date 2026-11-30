@@ -10,6 +10,7 @@ import SessionAgentTree from './SessionAgentTree.jsx';
 import SessionListIndicator, { SessionUnreadDot } from './SessionListIndicator.jsx';
 import ReviewInProgressBadge, { isReviewInProgress } from './ReviewInProgressBadge.jsx';
 import { SessionLoopIcon } from './SessionLoopIndicator.jsx';
+import { SessionIntegrationIcon } from './SessionIntegrationIndicator.jsx';
 import { sessionListPromptPreview } from '../pages/session/sessionListDisplay.js';
 import { useCurrentUser } from '../context/CurrentUserContext.jsx';
 import { formatCompactRelativeTime } from '../utils/dates.js';
@@ -139,6 +140,9 @@ export default function MiniSessionEntry({
                   {title}
                 </span>
                 {s.loop_id && <SessionLoopIcon />}
+                {s.integration_id != null && !showRepo && (
+                  <SessionIntegrationIcon integrationId={s.integration_id} />
+                )}
                 {isReviewInProgress(s) && !isArchiving && <ReviewInProgressBadge compact />}
               </span>
               {showRepo && (
@@ -147,6 +151,7 @@ export default function MiniSessionEntry({
                     show
                     isGlobal={isGlobalSession(s)}
                     repoFullName={s.repo_full_name}
+                    integrationId={s.integration_id}
                   />
                 </span>
               )}

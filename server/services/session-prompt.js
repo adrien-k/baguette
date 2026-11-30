@@ -5,6 +5,11 @@ import { repoAccessMode } from '../../shared/repo-origin.js';
 import { loadBaguetteAgentPrompt } from './baguette-config.js';
 import { sessionMcpPromptServers } from './user-mcp-runtime.js';
 import { buildPreloadedSkillsPrompt, parseAutoLoadSkillLabels } from './skill-resolution.js';
+import {
+  loadIntegrationMetadataForSession,
+  resolveAllowedReposForSession,
+} from './mcp/lib/integration-repo-access.js';
+import { parseIntegrationContext } from './mcp/lib/telegram.js';
 
 const PR_METADATA_HINT_GITHUB =
   'Use **`UpdateSession`** to change label and description; for pull request title, URL, and description on GitHub, call **`PrRead`**.';
@@ -16,6 +21,12 @@ const SUBAGENT_SESSION_TOOLS_GITHUB =
   '**`CurrentSessionInfo`**, **`PrRead`**, **`GitPull`**, **`GitFetch`**';
 
 const SUBAGENT_SESSION_TOOLS_LOCAL = '**`CurrentSessionInfo`**';
+
+const GLOBAL_REPOS_ACCESS_NOTE_DEFAULT =
+  'Other top-level entries under `repos_path` are other linked repos. You may list and read them; do not change, delete, or wipe them.';
+
+const GLOBAL_REPOS_ACCESS_NOTE_RESTRICTED =
+  'Only the repositories allowed by this integration are present in `repos_path`. Do not read, list, or access any files outside `repos_path`.';
 
 /** @param {{ agent_type?: string | null }} [agent] */
 function buildPromptRole(agent) {
@@ -117,6 +128,80 @@ async function userMcpSection(sessionRow, { db = null, agentSdk = null } = {}) {
   ].join('\n');
 }
 
+function formatTelegramSenderHint(context) {
+  if (!context || typeof context !== 'object') return '';
+  const parts = [];
+  if (context.message_thread_id != null && context.message_thread_id !== '') {
+    parts.push(`topic ${context.message_thread_id}`);
+  }
+  const username = context.from_username || context.username;
+  const displayName = context.from_name || context.from_first_name || context.first_name;
+  if (displayName && username) {
+    parts.push(`from ${displayName} (@${username})`);
+  } else if (username) {
+    parts.push(`from @${username}`);
+  } else if (displayName) {
+    parts.push(`from ${displayName}`);
+  }
+  if (!parts.length) return '';
+  return `, ${parts.join(', ')}`;
+}
+
+function formatAllowedReposSection(allowedRepos) {
+  if (allowedRepos == null) return '';
+  if (!allowedRepos.length) {
+    return [
+      '',
+      '',
+      '## Repository restrictions',
+      '',
+      'No repositories are currently enabled for this integration.',
+      '',
+      '**CRITICAL:** Do **not** list, read, inspect, search, or operate on any repository directory under `repos_path`, and do **not** create repository sessions until repositories are enabled in Settings → Integrations.',
+    ].join('\n');
+  }
+
+  const lines = allowedRepos.map((repo) => {
+    const folder = repo.stripped_name || String(repo.full_name || '').replaceAll('/', '-');
+    return `- \`${repo.full_name}\` (id: \`${repo.id}\`) — folder under \`repos_path\`: \`${folder}\``;
+  });
+
+  return [
+    '',
+    '',
+    '## Repository restrictions',
+    '',
+    'This Telegram integration is restricted to **only** the following repositories:',
+    '',
+    ...lines,
+    '',
+    '**CRITICAL:** You may inspect, reference, search, and spawn child sessions (`CreateSession`) **only** for the repositories listed above. Do **not** list, read, inspect, search, or operate on any other repository folder under `repos_path` or any session/loop belonging to other repositories.',
+  ].join('\n');
+}
+
+async function buildTelegramIntegrationPromptSection(db, sessionRow, preloadedMetadata = null) {
+  const metadata = preloadedMetadata ?? (await loadIntegrationMetadataForSession(db, sessionRow));
+  if (!metadata || metadata.type !== 'telegram') return '';
+
+  const context = parseIntegrationContext(sessionRow.integration_context_json);
+  const telegramChatId = metadata.chat_id != null ? String(metadata.chat_id) : 'unknown';
+  const telegramSenderHint = formatTelegramSenderHint(context);
+
+  let allowedReposSection = '';
+  if (metadata.allowed_repos != null) {
+    const allowedRepos = await resolveAllowedReposForSession(db, sessionRow);
+    allowedReposSection = formatAllowedReposSection(allowedRepos ?? metadata.allowed_repos);
+  }
+
+  const rendered = await loadPrompt('telegram-prompt', {
+    integration_name: metadata.name,
+    telegram_chat_id: telegramChatId,
+    telegram_sender_hint: telegramSenderHint,
+    allowed_repos_section: allowedReposSection,
+  });
+  return rendered.trimEnd();
+}
+
 export async function buildSystemPromptAppend(
   sessionRow,
   { agent = null, repo = null, db = null, agentSdk = null, app = null } = {}
@@ -134,7 +219,27 @@ export async function buildSystemPromptAppend(
   }
 
   if (isGlobalSession(sessionRow)) {
-    const prompt = await loadPrompt('global-prompt', {});
+    const integrationMetadata =
+      sessionRow?.integration_id != null && db
+        ? await loadIntegrationMetadataForSession(db, sessionRow)
+        : null;
+    const reposAccessNote =
+      integrationMetadata?.allowed_repos != null
+        ? GLOBAL_REPOS_ACCESS_NOTE_RESTRICTED
+        : GLOBAL_REPOS_ACCESS_NOTE_DEFAULT;
+    let prompt = await loadPrompt('global-prompt', {
+      repos_access_note: reposAccessNote,
+    });
+    if (integrationMetadata) {
+      const telegramSection = await buildTelegramIntegrationPromptSection(
+        db,
+        sessionRow,
+        integrationMetadata
+      );
+      if (telegramSection) {
+        prompt = `${prompt}\n\n${telegramSection}`;
+      }
+    }
     return finishPrompt(prompt);
   }
 

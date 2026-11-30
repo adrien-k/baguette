@@ -108,3 +108,13 @@ export const usageModelPricingKeys = {
   all: ['usage-model-pricing'],
   list: () => ['usage-model-pricing', 'list'],
 };
+
+export const integrationKeys = {
+  all: ['integrations'],
+  list: () => ['integrations', 'list'],
+};
+
+export const userTelegramSettingsKeys = {
+  all: ['user-telegram-settings'],
+  me: () => ['user-telegram-settings', 'me'],
+};

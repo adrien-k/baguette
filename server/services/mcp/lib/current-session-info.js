@@ -45,22 +45,40 @@ function isolatedSubagentFromCaller(callerAgent) {
 
 /**
  * @param {object} sessionRow
- * @param {{ readOnlySession?: boolean, repo?: object | null, token?: string | null, callerAgent?: object | null }} [options]
+ * @param {{ readOnlySession?: boolean, repo?: object | null, token?: string | null, callerAgent?: object | null, integration?: object | null }} [options]
  */
 function buildCurrentSessionInfo(
   sessionRow,
-  { readOnlySession = false, repo = null, token = null, callerAgent = null } = {}
+  {
+    readOnlySession = false,
+    repo = null,
+    token = null,
+    callerAgent = null,
+    integration = null,
+  } = {}
 ) {
   const sessionPath =
     sessionRow.absolute_session_path || resolveDataDirRelativePath(sessionRow.session_path) || '';
 
   if (isGlobalSession(sessionRow)) {
-    return {
+    const effectiveIntegration = sessionRow.integration_id != null ? integration : null;
+    const info = {
       is_global: true,
       session_id: sessionRow.id,
       label: sessionRow.label ?? null,
       working_directory_restrictions: GLOBAL_NO_FILESYSTEM_RESTRICTIONS,
     };
+    if (effectiveIntegration) {
+      info.integration = {
+        id: effectiveIntegration.id,
+        type: effectiveIntegration.type,
+        name: effectiveIntegration.name,
+        chat_id: effectiveIntegration.chat_id ?? null,
+        message_thread_id: effectiveIntegration.message_thread_id ?? null,
+        allowed_repos: effectiveIntegration.allowed_repos ?? null,
+      };
+    }
+    return info;
   }
 
   const baseBranch = sessionRow.base_branch || 'main';
@@ -113,6 +131,7 @@ export function createCurrentSessionInfoTool(getSessionRow, options = {}) {
     getRepo = null,
     getToken = null,
     getCallerAgent = null,
+    getIntegration = null,
   } = options;
   const apiAvailable = options.githubApiAvailable ?? true;
   return {
@@ -124,6 +143,7 @@ export function createCurrentSessionInfoTool(getSessionRow, options = {}) {
       let repo = null;
       let token = null;
       let callerAgent = null;
+      let integration = null;
       if (getRepo) {
         try {
           repo = await getRepo();
@@ -145,7 +165,22 @@ export function createCurrentSessionInfoTool(getSessionRow, options = {}) {
           callerAgent = null;
         }
       }
-      return ok(buildCurrentSessionInfo(session, { readOnlySession, repo, token, callerAgent }));
+      if (getIntegration && session?.integration_id != null) {
+        try {
+          integration = await getIntegration(session);
+        } catch {
+          integration = null;
+        }
+      }
+      return ok(
+        buildCurrentSessionInfo(session, {
+          readOnlySession,
+          repo,
+          token,
+          callerAgent,
+          integration,
+        })
+      );
     },
   };
 }

@@ -1,7 +1,12 @@
 import { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import { useGetRepos } from '../hooks/useGetRepos.js';
 import { useAuth } from '../hooks/useAuth.jsx';
-import { ALL_REPOS, GLOBAL_SCOPE, SHARED_SCOPE } from '@baguette/shared/session-scope.js';
+import {
+  ALL_REPOS,
+  GLOBAL_SCOPE,
+  SHARED_SCOPE,
+  isIntegrationScope,
+} from '@baguette/shared/session-scope.js';
 import { duplicateRepoDisplayNames, formatRepoLabel } from '../utils/repoDisplayName.js';
 
 export { ALL_REPOS, GLOBAL_SCOPE, SHARED_SCOPE };
@@ -20,7 +25,8 @@ export function RepoProvider({ children }) {
       !selectedRepo ||
       selectedRepo === ALL_REPOS ||
       selectedRepo === GLOBAL_SCOPE ||
-      selectedRepo === SHARED_SCOPE
+      selectedRepo === SHARED_SCOPE ||
+      isIntegrationScope(selectedRepo)
     )
       return;
     const exists = repos.some((r) => r.full_name === selectedRepo);

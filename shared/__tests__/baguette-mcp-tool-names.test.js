@@ -55,16 +55,32 @@ describe('baguetteToolPausesForUserAfterSuccess', () => {
     expect(baguetteToolPausesForUserAfterSuccess('GitPush', {}, result)).toBe(false);
   });
 
-  it('pauses for CreateSession when approval is requested', () => {
-    const result = ok({ approval_requested: true, request_id: 'req-1', model: 'sonnet' });
+  it('pauses for CreateSession and CreateSessionMessage when approval is requested', () => {
+    const result = ok({ approval_requested: true, request_id: 'req-2' });
     expect(baguetteToolPausesForUserAfterSuccess('CreateSession', {}, result)).toBe(true);
     expect(baguetteToolPausesForUserAfterSuccess('mcp__baguette__CreateSession', {}, result)).toBe(
       true
     );
+    expect(baguetteToolPausesForUserAfterSuccess('CreateSessionMessage', {}, result)).toBe(true);
+    expect(
+      baguetteToolPausesForUserAfterSuccess('mcp__baguette__CreateSessionMessage', {}, result)
+    ).toBe(true);
   });
 
-  it('does not pause for CreateSession when the session was created immediately', () => {
-    const result = ok({ sessionId: 1, model: 'sonnet' });
-    expect(baguetteToolPausesForUserAfterSuccess('CreateSession', {}, result)).toBe(false);
+  it('does not pause for CreateSession or CreateSessionMessage on immediate execution', () => {
+    expect(
+      baguetteToolPausesForUserAfterSuccess(
+        'CreateSession',
+        {},
+        ok({ sessionId: 42, sessionPath: '/sessions/42' })
+      )
+    ).toBe(false);
+    expect(
+      baguetteToolPausesForUserAfterSuccess(
+        'CreateSessionMessage',
+        {},
+        ok({ message_id: 99, session_id: 2 })
+      )
+    ).toBe(false);
   });
 });

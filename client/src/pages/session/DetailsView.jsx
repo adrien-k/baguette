@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Copy, GitBranch, Pencil } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { isGlobalSession } from '@baguette/shared/session-scope.js';
@@ -11,6 +12,10 @@ import {
 import { sessionsService, sessionImagesService } from '../../feathers.js';
 import { toastError } from '../../utils/toastError.jsx';
 import CardRepoBadge from '../../components/CardRepoBadge.jsx';
+import TelegramIcon from '../../components/svg/TelegramIcon.jsx';
+import { useIntegrationsContext } from '../../context/IntegrationsContext.jsx';
+import { useRepoContext } from '../../context/RepoContext.jsx';
+import { useUserTelegramSettings } from '../../hooks/useUserTelegramSettings.js';
 import CollapsibleMarkdown from '../../components/chat/CollapsibleMarkdown.tsx';
 import TextInput from '../../components/TextInput.jsx';
 import PrStatusBadge from '../../components/PrStatusBadge.jsx';
@@ -68,6 +73,104 @@ function GitBranchRow({ label, value, emptyMessage }) {
         <span className="w-[1.625rem] shrink-0" aria-hidden />
       )}
     </div>
+  );
+}
+
+function parseIntegrationContext(raw) {
+  if (!raw) return null;
+  if (typeof raw === 'object') return raw;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function IntegrationDetailRow({ label, value }) {
+  if (!value) return null;
+  return (
+    <div className="flex min-w-0 items-baseline gap-1.5 text-[11px] leading-snug">
+      <span className="w-[5.25rem] shrink-0 text-faint">{label}</span>
+      <span className="min-w-0 flex-1 break-words font-mono text-secondary">{value}</span>
+    </div>
+  );
+}
+
+function IntegrationDetailsCard({ session, isOwner }) {
+  const { getIntegrationById } = useIntegrationsContext();
+  const { repos } = useRepoContext() ?? {};
+  const { settings: userTelegramSettings } = useUserTelegramSettings(Boolean(isOwner));
+  const integration = getIntegrationById(session.integration_id);
+  const context = useMemo(
+    () => parseIntegrationContext(session.integration_context_json),
+    [session.integration_context_json]
+  );
+
+  const integrationName = integration?.name ?? `Integration #${session.integration_id}`;
+  const botUsername = integration?.config?.bot_username;
+
+  let chatDisplay = null;
+  if (context?.chat_title && context?.chat_id != null) {
+    chatDisplay = `${context.chat_title} (${context.chat_id})`;
+  } else if (context?.chat_title) {
+    chatDisplay = context.chat_title;
+  } else if (context?.chat_id != null) {
+    chatDisplay = String(context.chat_id);
+  }
+
+  const senderFirstName = context?.telegram_first_name ?? context?.from_display_name ?? null;
+  const senderUsername = context?.telegram_username ?? context?.from_username ?? null;
+  let senderDisplay = null;
+  if (senderFirstName && senderUsername) {
+    senderDisplay = `${senderFirstName} (@${senderUsername})`;
+  } else if (senderUsername) {
+    senderDisplay = `@${senderUsername}`;
+  } else if (senderFirstName) {
+    senderDisplay = senderFirstName;
+  }
+
+  let reposDisplay = null;
+  if (isOwner) {
+    const allowedRepoIds = userTelegramSettings?.allowed_repo_ids;
+    if (Array.isArray(allowedRepoIds) && allowedRepoIds.length > 0) {
+      const names = allowedRepoIds.map((id) => {
+        const match = repos?.find((r) => String(r.id) === String(id));
+        return match?.full_name ?? `#${id}`;
+      });
+      reposDisplay = names.join(', ');
+    } else if (userTelegramSettings) {
+      reposDisplay = 'All repositories';
+    }
+  }
+
+  return (
+    <DetailsCard label="Integration">
+      <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <TelegramIcon className="w-4 h-4 shrink-0 text-accent" />
+        <Link
+          to={`/integrations/${session.integration_id}/sessions/${session.id}`}
+          className="text-sm font-medium text-heading hover:text-accent hover:underline truncate"
+        >
+          {integrationName}
+        </Link>
+        {botUsername && <span className="text-xs font-mono text-faint">@{botUsername}</span>}
+        {integration && !integration.enabled && (
+          <span className="rounded border border-strong px-1.5 py-0.5 text-[10px] font-medium text-fg-muted">
+            Disabled
+          </span>
+        )}
+      </div>
+      <div className="space-y-1.5 pt-1">
+        <IntegrationDetailRow label="Chat" value={chatDisplay} />
+        <IntegrationDetailRow
+          label="Topic"
+          value={context?.message_thread_id != null ? `#${context.message_thread_id}` : null}
+        />
+        <IntegrationDetailRow label="Sender" value={senderDisplay} />
+        <IntegrationDetailRow label="Repositories" value={reposDisplay} />
+      </div>
+    </DetailsCard>
   );
 }
 
@@ -293,6 +396,10 @@ export default function DetailsView({ session, readonly, onSessionUpdate }) {
             </p>
           )}
         </DetailsCard>
+
+        {session?.integration_id != null && (
+          <IntegrationDetailsCard session={session} isOwner={isOwner} />
+        )}
 
         <DetailsCard label="Git">
           <CardRepoBadge

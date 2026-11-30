@@ -50,7 +50,7 @@ function startSubagentSchema(mode) {
 }
 
 export function createStartSubagentTool(ctx) {
-  const { app, userId, userParams, user } = ctx;
+  const { app, userId, userParams, user, callerSession } = ctx;
   const mode = normalizeSubagentDefaultMode(user?.subagent_default_mode);
 
   return {
@@ -71,7 +71,7 @@ export function createStartSubagentTool(ctx) {
         isolated_worktree,
       } = args;
       const waitForCompletion = attach !== false;
-      const { error } = await requireOwnedSessionById(app, session_id, userId);
+      const { error } = await requireOwnedSessionById(app, session_id, userId, callerSession);
       if (error) return fail(error);
 
       try {

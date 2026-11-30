@@ -35,7 +35,12 @@ export function createListAgentsTool(ctx) {
     handler: async ({ session_id, agent_types, status, active_only }) => {
       let targetSessionId = callerSession?.id ?? null;
       if (session_id != null) {
-        const { session, error } = await requireOwnedSessionById(app, session_id, userId);
+        const { session, error } = await requireOwnedSessionById(
+          app,
+          session_id,
+          userId,
+          callerSession
+        );
         if (error) return fail(error);
         targetSessionId = session.id;
       }

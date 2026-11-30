@@ -3,7 +3,10 @@ import { useLocation } from 'react-router-dom';
 import { ALL_REPOS, GLOBAL_SCOPE, SHARED_SCOPE, useRepoContext } from '../context/RepoContext.jsx';
 import {
   homeUrlForScope,
+  integrationIdFromPathname,
+  integrationIdFromScope,
   isAllSessionsPath,
+  isIntegrationScope,
   isLoopsPath,
   isSharedWithMePath,
   loopEditUrlForScope,
@@ -14,7 +17,7 @@ import {
 } from '@baguette/shared/session-scope.js';
 
 /**
- * Routes for the current picker scope (All sessions, Shared with me, Global, or a repo).
+ * Routes for the current picker scope (All sessions, Shared with me, Global, Integration, or a repo).
  * `sessionUrl` / `loopEditUrl` take a record id; `sessionNewUrl` / `loopNewUrl` open the create forms.
  */
 export function useFilterRoutes() {
@@ -24,12 +27,18 @@ export function useFilterRoutes() {
   const fromSharedWithMe = isSharedWithMePath(pathname);
   const isLoopsView = isLoopsPath(pathname);
 
+  const integrationId = useMemo(
+    () => integrationIdFromScope(selectedRepo) ?? integrationIdFromPathname(pathname),
+    [selectedRepo, pathname]
+  );
+
   const repoId = useMemo(() => {
     if (
       !selectedRepo ||
       selectedRepo === ALL_REPOS ||
       selectedRepo === GLOBAL_SCOPE ||
-      selectedRepo === SHARED_SCOPE
+      selectedRepo === SHARED_SCOPE ||
+      isIntegrationScope(selectedRepo)
     ) {
       return null;
     }
@@ -37,8 +46,8 @@ export function useFilterRoutes() {
   }, [selectedRepo, repos]);
 
   const scope = useMemo(
-    () => ({ fromAllSessions, fromSharedWithMe, selectedRepo, repoId }),
-    [fromAllSessions, fromSharedWithMe, selectedRepo, repoId]
+    () => ({ fromAllSessions, fromSharedWithMe, selectedRepo, repoId, integrationId }),
+    [fromAllSessions, fromSharedWithMe, selectedRepo, repoId, integrationId]
   );
 
   const homeUrl = homeUrlForScope(scope);
@@ -58,6 +67,7 @@ export function useFilterRoutes() {
     homeUrl,
     loopsHomeUrl,
     isLoopsView,
+    integrationId,
     sessionUrl,
     sessionNewUrl,
     loopEditUrl,

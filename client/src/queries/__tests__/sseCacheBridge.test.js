@@ -33,6 +33,8 @@ const mocks = vi.hoisted(() => {
     sessionTodosService: makeService(),
     agentModelPresetsService: makeService(),
     usageModelPricingService: makeService(),
+    integrationsService: makeService(),
+    userTelegramSettingsService: makeService(),
   };
 });
 
@@ -50,6 +52,8 @@ vi.mock('../../feathers.js', () => ({
   sessionTodosService: mocks.sessionTodosService,
   agentModelPresetsService: mocks.agentModelPresetsService,
   usageModelPricingService: mocks.usageModelPricingService,
+  integrationsService: mocks.integrationsService,
+  userTelegramSettingsService: mocks.userTelegramSettingsService,
 }));
 
 import { QueryClient } from '@tanstack/react-query';
@@ -62,6 +66,8 @@ import {
   loopKeys,
   agentModelPresetKeys,
   agentWatchKeys,
+  integrationKeys,
+  userTelegramSettingsKeys,
 } from '../keys.js';
 
 let queryClient;
@@ -307,5 +313,25 @@ describe('sseCacheBridge', () => {
 
     mocks.agentModelPresetsService.emit('removed', { id: 5 });
     expect(queryClient.getQueryData(agentModelPresetKeys.list()).map((row) => row.id)).toEqual([6]);
+  });
+
+  it('invalidates integrations entries on created, patched, and removed events', () => {
+    for (const event of ['created', 'patched', 'removed']) {
+      queryClient.setQueryData(integrationKeys.list(), [{ id: 1, name: 'Telegram Adrien' }]);
+      expect(queryClient.getQueryState(integrationKeys.list()).isInvalidated).toBe(false);
+
+      mocks.integrationsService.emit(event, { id: 1 });
+      expect(queryClient.getQueryState(integrationKeys.list()).isInvalidated).toBe(true);
+    }
+  });
+
+  it('invalidates user-telegram-settings entries on created and patched events', () => {
+    for (const event of ['created', 'patched']) {
+      queryClient.setQueryData(userTelegramSettingsKeys.me(), { telegram_username: 'adrien' });
+      expect(queryClient.getQueryState(userTelegramSettingsKeys.me()).isInvalidated).toBe(false);
+
+      mocks.userTelegramSettingsService.emit(event, { user_id: 1 });
+      expect(queryClient.getQueryState(userTelegramSettingsKeys.me()).isInvalidated).toBe(true);
+    }
   });
 });

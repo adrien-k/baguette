@@ -5,6 +5,7 @@ import { fileToContentBlock } from '../utils/fileToContentBlock.js';
 import { PushApprovalUiProvider } from '../context/PushApprovalUiContext.jsx';
 import { useSessionsContext } from '../context/SessionsContext.jsx';
 import { useRepoContext, ALL_REPOS, GLOBAL_SCOPE, SHARED_SCOPE } from '../context/RepoContext.jsx';
+import { useIntegrationsContext } from '../context/IntegrationsContext.jsx';
 import toast from 'react-hot-toast';
 import { toastError, toastFeathersError } from '../utils/toastError.jsx';
 import { useAgentConfigs } from '../hooks/useAgentConfigs.js';
@@ -46,6 +47,7 @@ import SessionWorkspaceHeader from './session/SessionWorkspaceHeader.jsx';
 import SessionStatusBanners from './session/SessionStatusBanners.jsx';
 import SessionViewTabs from './session/SessionViewTabs.jsx';
 import SessionCreateBody from './session/SessionCreateBody.jsx';
+import IntegrationLandingBody from './session/IntegrationLandingBody.jsx';
 import SessionWorkspaceModals from './session/SessionWorkspaceModals.jsx';
 import { SESSION_VIEWS } from './session/sessionViews.js';
 import { nextVisibleSession } from './session/sessionListDisplay.js';
@@ -56,8 +58,11 @@ import { firstSessionBuilder } from '../utils/sessionAgentList.js';
 import { useSessionColumnLayout } from '../hooks/useSessionColumnLayout.js';
 import { useCursorModelPrefs } from '../hooks/useAgentPreferences.js';
 import {
+  integrationIdFromPathname,
+  integrationScope,
   isGlobalSession,
   isAllSessionsPath,
+  isIntegrationPath,
   isSharedWithMePath,
   isNewSessionRouteId,
   agentsScopePathFromPathname,
@@ -87,6 +92,11 @@ export default function Session() {
   const fromAllSessions = isAllSessionsPath(pathname);
   const fromSharedWithMe = isSharedWithMePath(pathname);
   const isGlobalSessionsRoute = pathname.startsWith('/global/');
+  const isIntegrationRoute = isIntegrationPath(pathname);
+  const activeIntegrationId = integrationIdFromPathname(pathname);
+  const { getIntegrationById } = useIntegrationsContext();
+  const activeIntegration =
+    activeIntegrationId != null ? getIntegrationById(activeIntegrationId) : null;
   const {
     homeUrl,
     loopsHomeUrl,
@@ -565,6 +575,11 @@ export default function Session() {
       if (selectedRepo !== SHARED_SCOPE) setSelectedRepo(SHARED_SCOPE);
       return;
     }
+    if (isIntegrationPath(pathname)) {
+      const scopeValue = integrationScope(integrationIdFromPathname(pathname));
+      if (scopeValue && selectedRepo !== scopeValue) setSelectedRepo(scopeValue);
+      return;
+    }
     if (repoId) {
       if (!repos.length) return;
       const repo = repos.find((r) => String(r.id) === String(repoId));
@@ -606,6 +621,20 @@ export default function Session() {
     }
     if (fromAllSessions) {
       if (selectedRepo !== ALL_REPOS) setSelectedRepo(ALL_REPOS);
+      return;
+    }
+    if (isIntegrationPath(pathname)) {
+      const scopeValue = integrationScope(integrationIdFromPathname(pathname));
+      if (scopeValue && selectedRepo !== scopeValue) setSelectedRepo(scopeValue);
+      return;
+    }
+    if (agentsScopePathFromPathname(pathname).startsWith('/global')) {
+      if (selectedRepo !== GLOBAL_SCOPE) setSelectedRepo(GLOBAL_SCOPE);
+      return;
+    }
+    if (sessionFromHook?.integration_id != null) {
+      const scopeValue = integrationScope(sessionFromHook.integration_id);
+      if (scopeValue && selectedRepo !== scopeValue) setSelectedRepo(scopeValue);
       return;
     }
     if (isGlobalSession(sessionFromHook)) {
@@ -1107,7 +1136,10 @@ export default function Session() {
 
   const hideSessionListRepo = useMemo(() => {
     const keys = new Set(
-      sidebarSessions.map((s) => (isGlobalSession(s) ? '__global__' : s.repo_full_name || ''))
+      sidebarSessions.map((s) => {
+        if (s.integration_id != null) return integrationScope(s.integration_id);
+        return isGlobalSession(s) ? '__global__' : s.repo_full_name || '';
+      })
     );
     return keys.size <= 1;
   }, [sidebarSessions]);
@@ -1341,6 +1373,8 @@ export default function Session() {
             loopsHomeUrl={loopsHomeUrl}
             showRepoDetails={showRepoDetails}
             isNewSessionRoute={isNewSessionRoute}
+            isIntegrationRoute={isIntegrationRoute}
+            activeIntegration={activeIntegration}
             homeUrl={homeUrl}
             headerSession={headerSession}
             isMdUp={isMdUp}
@@ -1378,6 +1412,7 @@ export default function Session() {
             homeUrl={homeUrl}
             loopsHomeUrl={loopsHomeUrl}
             isLoopsView={isLoopsView}
+            isIntegrationRoute={isIntegrationRoute}
             highlightNewCreate={highlightNewCreate}
             onNewLoop={() => navigate(loopNewUrl())}
             onNewSession={() => {
@@ -1458,7 +1493,10 @@ export default function Session() {
                   runningLoop={loopWorkspace.runningLoop}
                 />
               )}
-              {!isLoopsView && isNewSessionRoute && (
+              {!isLoopsView && isNewSessionRoute && isIntegrationRoute && (
+                <IntegrationLandingBody integration={activeIntegration} />
+              )}
+              {!isLoopsView && isNewSessionRoute && !isIntegrationRoute && (
                 <SessionCreateBody
                   creatingSession={creatingSession}
                   createSessionError={createSessionError}

@@ -1,3 +1,9 @@
+import {
+  isRepoAllowed,
+  isSessionAccessibleUnderRepoRestriction,
+  resolveAllowedRepoIdsForSession,
+} from './integration-repo-access.js';
+
 /**
  * Account-scoped context for MCP tools (repos, sessions, loops).
  */
@@ -5,7 +11,17 @@ export function createAccountContext(user, app, { callerSession = null, callerAg
   const userId = user.id;
   const userParams = { provider: undefined, user: { id: userId } };
 
+  const getAllowedRepoIds = async () =>
+    resolveAllowedRepoIdsForSession(app?.get?.('db'), callerSession);
+
+  const requireSessionAllowed = async (targetSession) => {
+    const allowedRepoIds = await getAllowedRepoIds();
+    return isSessionAccessibleUnderRepoRestriction(allowedRepoIds, targetSession, callerSession);
+  };
+
   const requireRepoAccess = async (repoId) => {
+    const allowedRepoIds = await getAllowedRepoIds();
+    if (!isRepoAllowed(allowedRepoIds, repoId)) return null;
     const db = app.get('db');
     const row = await db('repos')
       .join('user_repos', 'repos.id', 'user_repos.repo_id')
@@ -23,6 +39,8 @@ export function createAccountContext(user, app, { callerSession = null, callerAg
   };
 
   const loadRepoWithKeys = async (repoId) => {
+    const allowedRepoIds = await getAllowedRepoIds();
+    if (!isRepoAllowed(allowedRepoIds, repoId)) return null;
     const repos = await app.service('repos').find(userParams);
     const list = Array.isArray(repos) ? repos : (repos?.data ?? []);
     return list.find((r) => r.id === repoId) ?? null;
@@ -35,6 +53,8 @@ export function createAccountContext(user, app, { callerSession = null, callerAg
     app,
     callerSession,
     callerAgent,
+    getAllowedRepoIds,
+    requireSessionAllowed,
     requireRepoAccess,
     loadRepoWithKeys,
   };

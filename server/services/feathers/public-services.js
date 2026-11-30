@@ -19,6 +19,7 @@ const PUBLIC_SERVICES = [
   'agent-model-presets',
   'agents',
   'instance-settings',
+  'integrations',
   'loops',
   'mcp-servers',
   'messages',
@@ -36,6 +37,7 @@ const PUBLIC_SERVICES = [
   'usage',
   'usage-model-pricing',
   'user-repos',
+  'user-telegram-settings',
   'users',
 ];
 

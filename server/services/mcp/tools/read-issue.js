@@ -12,7 +12,7 @@ const DESCRIPTION =
   'Read one session review issue by ref. session_id is required (from CurrentSessionInfo or GetSession).';
 
 export function createReadIssueTool(ctx) {
-  const { app, userId } = ctx;
+  const { app, userId, callerSession } = ctx;
   return {
     name: 'ReadIssue',
     description: DESCRIPTION,
@@ -21,7 +21,12 @@ export function createReadIssueTool(ctx) {
       ref: issueRefSchema,
     },
     handler: async ({ ref, session_id }) => {
-      const { session, result: sessionError } = await requireMcpSession(app, session_id, userId);
+      const { session, result: sessionError } = await requireMcpSession(
+        app,
+        session_id,
+        userId,
+        callerSession
+      );
       if (sessionError) return sessionError;
       return createIssueHandlers(session, app).readIssue({ ref });
     },

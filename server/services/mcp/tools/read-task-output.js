@@ -48,9 +48,15 @@ export function createReadTaskOutputTool(ctx) {
         return fail('Provide taskId or task_key');
       }
 
-      let targetSessionId = session.id;
+      const callerSession = (await ctx.getSession?.()) ?? session;
+      let targetSessionId = callerSession.id;
       if (session_id != null) {
-        const owned = await resolveOwnedSession(app, { session_id }, session.user_id);
+        const owned = await resolveOwnedSession(
+          app,
+          { session_id },
+          callerSession.user_id,
+          callerSession
+        );
         if (!owned) return fail('Session not found');
         targetSessionId = owned.id;
       }

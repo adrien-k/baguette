@@ -915,6 +915,7 @@ export default function BuilderForm({
               <label className="mb-1 block text-sm font-medium text-heading">Repository</label>
               <RepoPicker
                 includeAllSessions={false}
+                includeIntegrations={false}
                 includeManage
                 navigateOnSelect={false}
                 syncContext={false}

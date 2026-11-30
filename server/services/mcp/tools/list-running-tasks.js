@@ -21,7 +21,12 @@ export function createListRunningTasksTool(ctx) {
     handler: async ({ session_id }) => {
       let targetSessionId = callerSession?.id ?? null;
       if (session_id != null) {
-        const { session, error } = await requireOwnedSessionById(app, session_id, userId);
+        const { session, error } = await requireOwnedSessionById(
+          app,
+          session_id,
+          userId,
+          callerSession
+        );
         if (error) return fail(error);
         targetSessionId = session.id;
       }

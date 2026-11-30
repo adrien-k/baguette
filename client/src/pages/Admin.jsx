@@ -15,8 +15,10 @@ import {
 import { SettingsSection, SettingsTabHeader } from '../components/SettingsSection.jsx';
 import TextInput from '../components/TextInput.jsx';
 import GithubIcon from '../components/svg/GithubIcon.jsx';
+import TelegramIcon from '../components/svg/TelegramIcon.jsx';
 import { PRIMARY_BUTTON_SIZED } from '../utils/buttonStyles.js';
 import PublicStorageTab from './admin/PublicStorageTab.jsx';
+import AdminTelegramTab from './admin/AdminTelegramTab.jsx';
 
 const TABS = [
   { id: 'users', label: 'Users', icon: Users },
@@ -24,6 +26,7 @@ const TABS = [
   { id: 'github', label: 'GitHub App', icon: GithubIcon },
   { id: 'secrets', label: 'Secrets', icon: KeyRound },
   { id: 'slack', label: 'Slack', icon: MessageSquare },
+  { id: 'telegram', label: 'Telegram', icon: TelegramIcon },
   { id: 'storage', label: 'Public storage', icon: HardDrive },
 ];
 
@@ -174,6 +177,7 @@ export default function Admin() {
           {activeTab === 'github' && <GithubAppTab />}
           {activeTab === 'secrets' && <SecretsTab scope="global" />}
           {activeTab === 'slack' && <SlackTab />}
+          {activeTab === 'telegram' && <AdminTelegramTab />}
           {activeTab === 'storage' && <PublicStorageTab />}
         </div>
       </div>

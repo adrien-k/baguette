@@ -1,5 +1,6 @@
 import {
   agentsScopePathFromPathname,
+  integrationIdFromPathname,
   isAllSessionsPath,
   isGlobalSession,
   isSharedWithMePath,
@@ -38,6 +39,11 @@ export function sessionsListQueryFromPath(pathname) {
     query.list_scope = LIST_SCOPE_SHARED;
     return query;
   }
+  const integrationId = integrationIdFromPathname(pathname);
+  if (integrationId != null) {
+    query.integration_id = integrationId;
+    return query;
+  }
   if (!scopePath || isAllSessionsPath(pathname)) {
     query.all_sessions = true;
     return query;
@@ -60,13 +66,24 @@ export function sessionMatchesListQuery(session, query = {}, repos, { currentUse
   if (!session) return false;
   if (queryFlagDisabled(query.include_archived) && session.archived_at) return false;
   if (queryFlagDisabled(query.include_loop_runs) && session.loop_id) return false;
+  const isSharedScope = normalizeListScope(query.list_scope) === LIST_SCOPE_SHARED;
   if (currentUserId != null) {
     const own = String(session.user_id) === String(currentUserId);
-    if (normalizeListScope(query.list_scope) === LIST_SCOPE_SHARED) {
+    if (isSharedScope) {
       if (!session.is_shared || own) return false;
-    } else if (!own) {
+      return true;
+    }
+    if (!own) {
       return false;
     }
+  } else if (isSharedScope) {
+    return Boolean(session.is_shared);
+  }
+  if (query.integration_id != null) {
+    return (
+      session.integration_id != null &&
+      String(session.integration_id) === String(query.integration_id)
+    );
   }
   if (queryFlagEnabled(query.all_sessions)) {
     return isSessionShownInAllSessionsView(session, repos);

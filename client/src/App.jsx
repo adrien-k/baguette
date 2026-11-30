@@ -27,6 +27,7 @@ const ModelPricing = lazy(() => import('./pages/ModelPricing.jsx'));
 const Onboarding = lazy(() => import('./pages/Onboarding.jsx'));
 import { SessionsProvider } from './context/SessionsContext.jsx';
 import { RepoProvider } from './context/RepoContext.jsx';
+import { IntegrationsProvider } from './context/IntegrationsContext.jsx';
 import { useFilterRoutes } from './hooks/useFilterRoutes.js';
 import RepoPicker from './components/RepoPicker.jsx';
 import GitHubBadCredentialsListener from './components/GitHubBadCredentialsListener.jsx';
@@ -392,6 +393,22 @@ function AppRoutes() {
               }
             />
             <Route
+              path="/integrations/:integrationId"
+              element={
+                <ProtectedRoute>
+                  <Session />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/integrations/:integrationId/sessions/:id"
+              element={
+                <ProtectedRoute>
+                  <Session />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/settings"
               element={
                 <ProtectedRoute>
@@ -491,10 +508,12 @@ function AppContent() {
   return (
     <AgentConfigProvider>
       <RepoProvider>
-        <SessionsProvider>
-          <GitHubBadCredentialsListener />
-          {routes}
-        </SessionsProvider>
+        <IntegrationsProvider>
+          <SessionsProvider>
+            <GitHubBadCredentialsListener />
+            {routes}
+          </SessionsProvider>
+        </IntegrationsProvider>
       </RepoProvider>
     </AgentConfigProvider>
   );

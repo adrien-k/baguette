@@ -3,10 +3,25 @@ import { getAgentById } from './agents-db.js';
 import logger from '../logger.js';
 import { notifyAgentObservers } from './agent-observers-notify.js';
 import { ensureFailedTurnResult } from './agent-error-message.js';
+import {
+  handleTelegramTurnTerminal,
+  startTelegramTyping,
+  stopTelegramTyping,
+} from './telegram-turn-fallback.js';
 
 export async function setAgentTurnRunning(app, agent, userId) {
-  if (!agent?.id || agent.status === 'running') return;
-  await patchAgentInternal(app, agent.id, { status: 'running' }, userId);
+  if (!agent?.id) return;
+  if (agent.status !== 'running') {
+    await patchAgentInternal(app, agent.id, { status: 'running' }, userId);
+  }
+  try {
+    await startTelegramTyping(app, agent);
+  } catch (err) {
+    logger.warn(
+      { agentId: agent.id, err: err?.message },
+      'Failed to start Telegram typing indicator'
+    );
+  }
 }
 
 /**
@@ -26,6 +41,7 @@ export async function setAgentTurnTerminal(app, agent, userId, status, { error_m
   const isTurnEnd = status === 'completed' || status === 'failed';
   const db = app.get('db');
   const row = await getAgentById(db, agent.id);
+  const turnId = agent.active_turn_id ?? row?.active_turn_id ?? null;
 
   const patch = { status, active_turn_id: null };
   let resolvedError = null;
@@ -34,7 +50,7 @@ export async function setAgentTurnTerminal(app, agent, userId, status, { error_m
       app,
       {
         ...(row ?? agent),
-        active_turn_id: agent.active_turn_id ?? row?.active_turn_id ?? null,
+        active_turn_id: turnId,
       },
       userId,
       error_message
@@ -55,6 +71,24 @@ export async function setAgentTurnTerminal(app, agent, userId, status, { error_m
         'Failed to notify agent observers of turn end'
       );
     }
+  }
+
+  if (row && (status === 'completed' || status === 'failed' || status === 'approval')) {
+    try {
+      await handleTelegramTurnTerminal(
+        app,
+        { ...row, ...patch, error_message: resolvedError },
+        userId,
+        { status, error_message: resolvedError, active_turn_id: turnId }
+      );
+    } catch (err) {
+      logger.warn(
+        { agentId: agent.id, err: err?.message },
+        'Failed to run Telegram turn-end fallback'
+      );
+    }
+  } else if (row?.session_id != null || agent?.session_id != null) {
+    stopTelegramTyping(row?.session_id ?? agent?.session_id);
   }
 }
 

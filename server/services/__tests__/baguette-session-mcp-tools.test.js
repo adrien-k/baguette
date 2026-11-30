@@ -322,7 +322,7 @@ describe('baguette session MCP tools', () => {
     expect(JSON.parse(queued.message_json).content).toBe('later');
   });
 
-  it('CreateAgentMessage allows repo agent to post to another owned session', async () => {
+  it('CreateAgentMessage requires user approval when repo agent posts to another owned session', async () => {
     const otherId = await insertTestSession(db, {
       user_id: userId,
       repo_id: (await db('repos').where({ full_name: 'o/r' }).first()).id,
@@ -337,7 +337,12 @@ describe('baguette session MCP tools', () => {
     });
     const create = tools.find((t) => t.name === 'CreateAgentMessage');
     const out = parseOk(await create.handler({ session_id: otherId, text: 'from repo agent' }));
-    expect(out.message_id).toBeTruthy();
+    expect(out.approval_requested).toBe(true);
+    expect(out.status).toBe('awaiting_session_action_approval');
+    expect(out.request_id).toBeTruthy();
+    expect(out.message_id).toBeUndefined();
+    const sent = await db('session_messages').where({ session_id: otherId, type: 'user' });
+    expect(sent).toHaveLength(0);
   });
 
   it('CreateAgentMessage allows global agent to post to another session', async () => {

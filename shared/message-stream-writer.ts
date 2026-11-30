@@ -63,6 +63,8 @@ export type WriterDeps = {
   builders: ToolCallBuilders;
   /** Spill or trim oversized tool raw results before they are stored on the tool_call row. */
   guardToolRawResult?: (toolName: string, rawResult: unknown) => Promise<unknown>;
+  /** Invoked when a buffered assistant message with visible text is finalized. */
+  onAssistantFlush?: (rowId: number, payload: AssistantMessagePayload) => Promise<void> | void;
 };
 
 type PendingTool = { id: number; payload: ToolCallPayload; rawInput: Record<string, unknown> };
@@ -173,12 +175,17 @@ export class MessageStreamWriter {
 
   async flushAssistant(): Promise<void> {
     if (!this.assistantRowId) return;
+    const rowId = this.assistantRowId;
+    const payload = this.assistantPayload;
     this.clearAssistantPatchTimer();
     this._assistantPatchDirty = false;
-    await this.patchPayload(this.assistantRowId, this.assistantPayload);
+    await this.patchPayload(rowId, payload);
     this.assistantRowId = null;
     this.assistantPayload = { type: 'assistant', blocks: [] };
     this.streamBufferKind = null;
+    if (assistantPayloadHasVisibleText(payload)) {
+      await this.deps.onAssistantFlush?.(rowId, payload);
+    }
   }
 
   async appendAssistantText(text?: string | null): Promise<void> {

@@ -28,7 +28,7 @@ function turnWaitTimeoutMessage(session, agent) {
 
 async function resolveWatchSession(app, userId, callerSession, sessionId) {
   if (sessionId != null) {
-    const owned = await requireOwnedSessionById(app, sessionId, userId);
+    const owned = await requireOwnedSessionById(app, sessionId, userId, callerSession);
     if (owned.error) return { error: owned.error };
     return { session: owned.session };
   }

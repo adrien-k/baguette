@@ -21,6 +21,7 @@ import { useSessionsContext } from '../context/SessionsContext.jsx';
 import { repoDisplayName, repoAccessModeLabel } from '../utils/repoDisplayName.js';
 import McpAccessSection from '../components/McpAccessSection.jsx';
 import McpServersSection from '../components/McpServersSection.jsx';
+import TelegramIntegrationsSection from '../components/TelegramIntegrationsSection.jsx';
 import RepoSearchInput from '../components/RepoSearchInput.jsx';
 import PublicRepoSearchInput from '../components/PublicRepoSearchInput.jsx';
 import GroupedRepositoriesList from '../components/GroupedRepositoriesList.jsx';
@@ -509,7 +510,8 @@ function IntegrationsTab({ settings, onRefreshSettings }) {
   return (
     <div>
       <SettingsTabHeader title="Integrations">
-        Let external agents call this account, and add MCP servers your agents can call.
+        Connect Telegram bots, let external agents call this account, and add MCP servers your
+        agents can call.
       </SettingsTabHeader>
 
       <div className="space-y-6">
@@ -519,6 +521,7 @@ function IntegrationsTab({ settings, onRefreshSettings }) {
           endpoint={settings?.mcp_endpoint}
           onTokenChange={onRefreshSettings}
         />
+        <TelegramIntegrationsSection />
         <McpServersSection />
       </div>
     </div>

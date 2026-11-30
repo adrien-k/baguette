@@ -33,6 +33,7 @@ import { disableExternal } from './feathers/hooks.js';
 import { sessionMessageIdentity } from './feathers/message-create-fields.js';
 import { createMessageStreamWriter } from './message-writer-factory.ts';
 import { getReviewAgentTurn, reviewTurnKey } from './review-agent-turn.js';
+import { handleTelegramAssistantMessage } from './telegram-turn-fallback.js';
 import { emptyTurnUsage } from './turn-usage.js';
 import type {
   AgentApp,
@@ -401,6 +402,12 @@ export async function runAgentTurnLifecycle<TState extends BaseTurnSessionState,
       );
     }
 
+    const streamTelegramAssistant =
+      channel !== 'review' &&
+      Boolean(agent.is_primary) &&
+      (!agent.agent_type || agent.agent_type === 'builder') &&
+      session.integration_id != null;
+
     writer =
       turnId != null
         ? createMessageStreamWriter(app, {
@@ -414,6 +421,10 @@ export async function runAgentTurnLifecycle<TState extends BaseTurnSessionState,
             model: turnModel.model ?? '',
             modelParams: turnModel.modelParams,
             agentConfigId: turnAgentConfigId,
+            onAssistantFlush: streamTelegramAssistant
+              ? (rowId, payload) =>
+                  handleTelegramAssistantMessage(app, session, agent, rowId, payload)
+              : undefined,
           })
         : null;
     sessionState.writer = writer;

@@ -5,6 +5,7 @@ import fs from 'fs/promises';
 import { NotFound, BadRequest } from 'feathers/errors';
 import { applyCreateSessionApproval } from '../create-session-approval.js';
 import { KnexService } from '@feathersjs/knex';
+import { syncTelegramTopicClosedState, syncTelegramTopicTitle } from '../telegram-turn-fallback.js';
 const execFileAsync = promisify(execFile);
 import {
   loadBaguetteConfig,
@@ -48,6 +49,7 @@ import {
 } from '../github.js';
 import { trimSessionMessagesForArchive } from '../session-archive.js';
 import { persistGitPushApprovalOutcome } from '../git-push-approval-persistence.js';
+import { resolveMcpActionApproval } from '../session-action-approval.js';
 import * as sessionPushWorktree from '../session-push-worktree.js';
 import { loadSessionFooterUsageLines } from '../pr-footer-usage.js';
 import logger from '../../logger.js';
@@ -77,6 +79,11 @@ import { getUtilityModelService } from '../utility-model.js';
 import { completeSessionMetadata } from '../session-metadata.js';
 import { assertAgentConfigOnCreate, loadOwnedAgentConfig } from '../agent-config-resolver.js';
 import { isGlobalSession } from '../../../shared/session-scope.js';
+import { LIST_SCOPE_SHARED, normalizeListScope } from '../../../shared/session-sharing.js';
+import {
+  removeIntegrationSessionWorkspace,
+  syncIntegrationSessionWorkspace,
+} from '../integration-workspace.js';
 import { gitAuthFromRepo, isLocalRepo } from '../../../shared/repo-origin.js';
 import {
   findSessionImagePlaceholders,
@@ -715,7 +722,11 @@ export class SessionsService extends KnexService {
       await this._stopAllBuilderAgents(session);
       await this._stopReviewer(session);
       await this._runCleanupAndFinalize(session);
-      return await this.options.Model('sessions').where({ id }).first();
+      const archived = await this.options.Model('sessions').where({ id }).first();
+      if (!params?.skipTelegramTopicSync) {
+        void syncTelegramTopicClosedState(this.app, archived, { closed: true }).catch(() => {});
+      }
+      return archived;
     } finally {
       this._provisioningAbortSessionIds.delete(id);
       this._archivePendingSessionIds.delete(id);
@@ -788,7 +799,9 @@ export class SessionsService extends KnexService {
       );
     }
     await trimSessionMessagesForArchive(db, sessionId);
-    if (!isGlobalSession(session)) {
+    if (isGlobalSession(session)) {
+      await removeIntegrationSessionWorkspace(session);
+    } else {
       await teardownSubagentWorktreesForSessionArchive(this.app, sessionId, session, repo);
       await removeWorktree(session, repo, { keepLocalBranch: true });
     }
@@ -1642,6 +1655,19 @@ export class SessionsService extends KnexService {
     return { ok: true, ...result };
   }
 
+  async resolveMcpActionApproval(data, params) {
+    const session = params.resolvedSession;
+    const requestId = data?.request_id;
+    const decision = data?.decision;
+    if (!requestId || typeof requestId !== 'string') {
+      throw new BadRequest('request_id is required');
+    }
+    if (decision !== 'accept' && decision !== 'deny') {
+      throw new BadRequest('decision must be accept or deny');
+    }
+    return resolveMcpActionApproval(this.app, session, { requestId, decision });
+  }
+
   async respondCreateSessionApproval(data, params) {
     const session = params.resolvedSession;
     const requestId = data?.request_id;
@@ -1765,7 +1791,12 @@ export class SessionsService extends KnexService {
     const dbUpdate = { archived_at: null, status: 'stopped' };
 
     if (isGlobalSession(session)) {
-      dbUpdate.session_path = 'repos';
+      if (session.integration_id != null) {
+        const workspace = await syncIntegrationSessionWorkspace(db, session);
+        dbUpdate.session_path = workspace.relativePath;
+      } else {
+        dbUpdate.session_path = 'repos';
+      }
     } else if (!worktreeExists) {
       const repo = session.repo_id
         ? await db('repos').where({ id: session.repo_id }).first()
@@ -1820,6 +1851,7 @@ export class SessionsService extends KnexService {
 
     const updated = await db('sessions').where({ id: session.id }).first();
     this.emit('patched', withoutShortId(updated));
+    void syncTelegramTopicClosedState(this.app, updated, { closed: false }).catch(() => {});
 
     return { ok: true };
   }
@@ -2563,6 +2595,26 @@ async function validateSessionCreate(context) {
   const createNewBranch = context.data.create_new_branch ?? true;
   context.params._createNewBranch = createNewBranch;
 
+  if (context.data.integration_id != null) {
+    const parsedId = Number(context.data.integration_id);
+    if (!Number.isInteger(parsedId) || parsedId <= 0) {
+      throw new BadRequest('Integration not found');
+    }
+    const db = context.app.get('db');
+    const integration = await db('integrations').where({ id: parsedId }).first();
+    if (!integration) {
+      throw new BadRequest('Integration not found');
+    }
+    context.data.integration_id = integration.id;
+    context.data.is_global = true;
+    if (
+      context.data.integration_context_json != null &&
+      typeof context.data.integration_context_json === 'object'
+    ) {
+      context.data.integration_context_json = JSON.stringify(context.data.integration_context_json);
+    }
+  }
+
   const isGlobal = !!context.data.is_global || !context.data.repo_full_name;
   if (isGlobal) {
     context.data.is_global = true;
@@ -2660,8 +2712,16 @@ function taskBranchForShortId(branchPrefix, shortId) {
 
 async function provisionGlobalSession(app, session, params) {
   const userParams = { provider: undefined, user: params.user };
+  let sessionPath = 'repos';
+  if (session.integration_id != null) {
+    const workspace = await syncIntegrationSessionWorkspace(app.get('db'), {
+      ...session,
+      is_global: true,
+    });
+    sessionPath = workspace.relativePath;
+  }
   const patch = {
-    session_path: 'repos',
+    session_path: sessionPath,
     auto_push: false,
     is_global: true,
   };
@@ -2890,12 +2950,19 @@ async function failSessionProvisioning(app, sessionId, user, err) {
   try {
     const session = await db('sessions').where({ id: sessionId }).first();
     if (session && !session.archived_at) {
-      const repo = session.repo_id
-        ? await db('repos').where({ id: session.repo_id }).first()
-        : null;
-      await removeWorktree(session, repo).catch((rmErr) =>
-        logger.warn({ err: rmErr, sessionId }, 'Failed to remove worktree after provisioning error')
-      );
+      if (isGlobalSession(session)) {
+        await removeIntegrationSessionWorkspace(session);
+      } else {
+        const repo = session.repo_id
+          ? await db('repos').where({ id: session.repo_id }).first()
+          : null;
+        await removeWorktree(session, repo).catch((rmErr) =>
+          logger.warn(
+            { err: rmErr, sessionId },
+            'Failed to remove worktree after provisioning error'
+          )
+        );
+      }
     }
     if (session && !aborted) {
       const builder = await getPrimaryBuilderAgent(db, sessionId);
@@ -3377,6 +3444,7 @@ export function registerSessionsService(app, path = 'sessions') {
       'push',
       'pull',
       'recordGitPushApprovalOutcome',
+      'resolveMcpActionApproval',
       'respondCreateSessionApproval',
       'archive',
       'restore',
@@ -3407,12 +3475,19 @@ function sanitizeSessionFindQuery(context) {
     }
   }
   if ('is_global' in query) query.is_global = sqliteBool(query.is_global);
+  if ('integration_id' in query && query.integration_id != null && query.integration_id !== '') {
+    const num = Number(query.integration_id);
+    if (Number.isInteger(num)) {
+      query.integration_id = num;
+    }
+  }
   context.params.sessionListFilters = filters;
   return context;
 }
 
 function applySessionListFilters(context) {
   const filters = context.params.sessionListFilters || {};
+  const query = context.params.query || {};
   const knex = context.params.knex ?? context.service.createQuery(context.params);
   if (queryFlagDisabled(filters.include_archived)) {
     knex.whereNull('archived_at');
@@ -3422,6 +3497,10 @@ function applySessionListFilters(context) {
   }
   if (queryFlagEnabled(filters.all_sessions)) {
     const userId = context.params.user?.id;
+    const listScope = context.params.listScope ?? filters.list_scope ?? query.list_scope;
+    if (normalizeListScope(listScope) !== LIST_SCOPE_SHARED) {
+      knex.whereNull('integration_id');
+    }
     knex.where(function hideOptedOutRepos() {
       this.where('is_global', 1).orWhereNotExists(function () {
         const sub = this.select(1)
@@ -3500,6 +3579,7 @@ const sessionsHooks = {
     push: [resolveSessionFromData, requireOwnResolvedSession],
     pull: [resolveSessionFromData, requireOwnResolvedSession],
     recordGitPushApprovalOutcome: [resolveSessionFromData, requireOwnResolvedSession],
+    resolveMcpActionApproval: [resolveSessionFromData, requireOwnResolvedSession],
     respondCreateSessionApproval: [resolveSessionFromData, requireOwnResolvedSession],
     archive: [resolveSessionFromData, requireOwnResolvedSession],
     restore: [resolveSessionFromData, requireOwnResolvedSession],
@@ -3539,9 +3619,18 @@ const sessionsHooks = {
       attachUsageLimitResume,
       addHasWebserver,
       stampWasShared,
+      syncTelegramTopicTitleAfterPatch,
     ],
   },
 };
+
+function syncTelegramTopicTitleAfterPatch(context) {
+  if (context.data?.label === undefined) return context;
+  const session = context.result;
+  if (!session?.integration_id || !session?.label) return context;
+  void syncTelegramTopicTitle(context.app, session).catch(() => {});
+  return context;
+}
 
 function refreshPrStatusInBackground(app, session) {
   if (

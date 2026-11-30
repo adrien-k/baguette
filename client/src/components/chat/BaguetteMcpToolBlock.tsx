@@ -14,6 +14,7 @@ import SubagentMcpToolBlock from './SubagentMcpToolBlock.tsx';
 import TaskMcpToolBlock from './TaskMcpToolBlock.tsx';
 import ConfigureMcpServerBlock from './ConfigureMcpServerBlock.tsx';
 import GitPushToolBlock from './GitPushToolBlock.tsx';
+import McpSessionActionApprovalBlock from './McpSessionActionApprovalBlock.tsx';
 import CreateSessionToolBlock from './CreateSessionToolBlock.jsx';
 import CreateAgentMessageBlock from './CreateAgentMessageBlock.tsx';
 import { parseMcpJsonResult, type McpResultData } from '../../utils/parseMcpJsonResult.ts';
@@ -448,6 +449,21 @@ export default function BaguetteMcpToolBlock({
   if (toolShortName === 'CreateSession') {
     return (
       <CreateSessionToolBlock args={args} result={result} isError={isError} sessionId={sessionId} />
+    );
+  }
+
+  if (
+    (toolShortName === 'CreateSessionMessage' || toolShortName === 'CreateAgentMessage') &&
+    (mcpResult?.approval_requested != null || mcpResult?.approval_outcome != null)
+  ) {
+    return (
+      <McpSessionActionApprovalBlock
+        toolName={toolShortName}
+        args={args}
+        result={result}
+        isError={isError}
+        sessionId={sessionId}
+      />
     );
   }
 

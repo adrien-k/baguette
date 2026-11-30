@@ -1,5 +1,6 @@
 import { MessageStreamWriter } from '../../shared/message-stream-writer.ts';
 import type { ToolCallBuilders } from '../../shared/message-stream-writer.ts';
+import type { AssistantMessagePayload } from '../../shared/message-types.ts';
 import { dbRowFromPayload } from '../../shared/message-db-row.js';
 import { agentEventLogPath, appendAgentEvent } from './agent-event-log.js';
 import type { SessionMessagePayload, SessionMessageRow } from '../../shared/session-messages.ts';
@@ -34,6 +35,7 @@ export type MessageWriterOpts = {
   model: string;
   modelParams?: unknown;
   agentConfigId?: number | null;
+  onAssistantFlush?: (rowId: number, payload: AssistantMessagePayload) => Promise<void> | void;
 };
 
 const EMPTY_TOOL_CALL_BUILDERS: ToolCallBuilders = {
@@ -108,6 +110,7 @@ export function createMessageStreamWriter(app: WriterFactoryApp, opts: MessageWr
       ? async (toolName, rawResult) =>
           spillOversizedRawToolResult(rawResult, { sessionPath, toolName })
       : undefined,
+    onAssistantFlush: opts.onAssistantFlush,
   });
 }
 
@@ -121,6 +124,7 @@ export type TypedMessageOpts = {
   model: string;
   modelParams?: unknown;
   agentConfigId?: number | null;
+  onAssistantFlush?: (rowId: number, payload: AssistantMessagePayload) => Promise<void> | void;
 };
 
 /**

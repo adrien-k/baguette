@@ -44,6 +44,9 @@ export function sessionCreatePayloadFromApproval(data) {
   if (data.model_params) payload.model_params = data.model_params;
   if (data.is_global) {
     payload.is_global = true;
+    if (data.integration_id != null) {
+      payload.integration_id = data.integration_id;
+    }
   } else {
     if (!data.repo_full_name || !data.base_branch) {
       throw new Error('CreateSession approval is missing the repository or base branch');
@@ -109,6 +112,50 @@ export function resolveCreateSessionBaseBranch(baseBranch, branch) {
   return { base_branch: resolved };
 }
 
+/**
+ * Execute a validated CreateSession payload (shared by immediate execution and post-approval execution).
+ */
+export async function executeCreateSessionAction(
+  app,
+  userId,
+  pendingAction,
+  { callerAgent = null, userParams = null, fullUser = null, notifyParent = false } = {}
+) {
+  const user = fullUser ?? (await app.service('users').get(userId, {}));
+  const createParams = { provider: undefined, ...(userParams ?? {}), user };
+  const session = await app.service('sessions').create(pendingAction.payload, createParams);
+  const message = `Session created: /sessions/${session.id}`;
+  if (notifyParent && callerAgent?.id != null) {
+    // Atomic spawn+watch: insert the caller's observer row right after create so
+    // the session's first turn can never finish before the subscription exists.
+    try {
+      const db = app.get('db');
+      const observed = await getPrimaryBuilderAgent(db, session.id);
+      if (observed) {
+        await insertAgentObserver(db, {
+          agentId: observed.id,
+          observerAgentId: callerAgent.id,
+        });
+      }
+    } catch (err) {
+      logger.warn(
+        { sessionId: session.id, callerAgentId: callerAgent?.id, err: err?.message },
+        'Failed to insert CreateSession notify_parent observer row'
+      );
+      return {
+        sessionId: session.id,
+        sessionPath: `/sessions/${session.id}`,
+        message: `${message} Warning: turn-end notifications could not be armed (re-arm with WatchAgent).`,
+      };
+    }
+  }
+  return {
+    sessionId: session.id,
+    sessionPath: `/sessions/${session.id}`,
+    message,
+  };
+}
+
 function createSessionDescription(mode) {
   return (
     'Only create a session when the user asks. For stacked PRs, pass branch as the parent remote_branch (create_new_branch defaults to true). ' +
@@ -127,6 +174,7 @@ export function createCreateSessionTool(ctx) {
     userId,
     userParams,
     user,
+    getAllowedRepoIds,
     requireRepoAccess,
     loadRepoWithKeys,
     callerSession,
@@ -197,6 +245,10 @@ export function createCreateSessionTool(ctx) {
     }) => {
       if (!is_global && repo_id == null) {
         return fail('repo_id is required unless is_global is true');
+      }
+      const allowedRepoIds = getAllowedRepoIds ? await getAllowedRepoIds() : null;
+      if (!is_global && allowedRepoIds != null && !allowedRepoIds.has(Number(repo_id))) {
+        return fail(`Repository ${repo_id} is not allowed for this integration.`);
       }
       if (notify_parent && (callerSession?.id == null || callerAgent?.id == null)) {
         return fail(
@@ -300,6 +352,9 @@ export function createCreateSessionTool(ctx) {
         plugins: plugins?.length ? plugins : [],
         is_shared: Boolean(is_shared),
         notify_parent: Boolean(notify_parent),
+        ...(is_global && callerSession?.integration_id != null
+          ? { integration_id: callerSession.integration_id }
+          : {}),
       };
 
       if (createSessionNeedsUserApproval(callerSession)) {

@@ -35,6 +35,11 @@ export function nextVisibleSession({
     )
       return false;
     if (fromAllSessions || fromSharedWithMe) return true;
+    if (session?.integration_id != null) {
+      return (
+        s.integration_id != null && String(s.integration_id) === String(session.integration_id)
+      );
+    }
     if (isGlobalSession(session)) return isGlobalSession(s);
     const currentRepoId = repoId || session?.repo_id;
     return !currentRepoId || String(s.repo_id) === String(currentRepoId);

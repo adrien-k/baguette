@@ -4,6 +4,10 @@ import { ok, fail } from '../lib/result.js';
 import { loopPatchSchema } from '../lib/loop-schemas.js';
 import { applyLoopPresetModel } from '../lib/apply-loop-preset-model.js';
 import { agentCreatedModelClause } from '../lib/agent-created-model-fields.js';
+import {
+  isLoopAllowedUnderRepoRestriction,
+  resolveAllowedRepoFullNames,
+} from '../lib/integration-repo-access.js';
 
 function loopPatchTouchesModel(patch) {
   if (patch.preset_model_id != null) return true;
@@ -14,7 +18,7 @@ function loopPatchTouchesModel(patch) {
 }
 
 export function createUpsertLoopTool(ctx) {
-  const { app, userId, user } = ctx;
+  const { app, userId, user, getAllowedRepoIds } = ctx;
   const mode = normalizeSubagentDefaultMode(user?.subagent_default_mode);
   const userParams = { provider: 'rest', user: { id: userId } };
   return {
@@ -35,6 +39,34 @@ export function createUpsertLoopTool(ctx) {
     },
     handler: async ({ loop_id, ...data }) => {
       try {
+        const allowedRepoIds = getAllowedRepoIds ? await getAllowedRepoIds() : null;
+        if (allowedRepoIds != null) {
+          if (data.is_global) {
+            return fail('Global loops are not allowed for this integration.');
+          }
+          const allowedRepoNames = await resolveAllowedRepoFullNames(
+            app.get('db'),
+            userId,
+            allowedRepoIds
+          );
+          if (loop_id == null) {
+            if (!data.repo_full_name || !allowedRepoNames.has(data.repo_full_name)) {
+              return fail(
+                `Repository "${data.repo_full_name ?? ''}" is not allowed for this integration.`
+              );
+            }
+          } else {
+            const existing = await app.service('loops').get(loop_id, userParams);
+            if (!isLoopAllowedUnderRepoRestriction(allowedRepoNames, existing)) {
+              return fail('Loop not found');
+            }
+            if (data.repo_full_name !== undefined && !allowedRepoNames.has(data.repo_full_name)) {
+              return fail(
+                `Repository "${data.repo_full_name}" is not allowed for this integration.`
+              );
+            }
+          }
+        }
         if (loop_id == null) {
           await applyLoopPresetModel(app, userId, data);
           const loop = await app.service('loops').create(data, userParams);
@@ -51,3 +83,5 @@ export function createUpsertLoopTool(ctx) {
     },
   };
 }
+
+export const createUpdateLoopTool = createUpsertLoopTool;

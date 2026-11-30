@@ -15,9 +15,14 @@ export { buildReviewerAgentTools } from './registries/reviewer_agent.js';
  * Returns an array of { name, description, schema (Zod shape), handler }.
  *
  * Slack tools are included only when `slackApps` has at least one bot token.
- * Callers (agent services) load configured Slack apps and pass them in.
+ * Telegram tools are included only when `telegramIntegrations` has at least one enabled integration.
+ * Callers (agent services) load configured integrations and pass them in.
  */
-export async function buildBaguetteToolList(session, app, { slackApps = [], agent = null } = {}) {
+export async function buildBaguetteToolList(
+  session,
+  app,
+  { slackApps = [], telegramIntegrations = [], agent = null } = {}
+) {
   let baseTools = [];
   let owner = null;
   try {
@@ -27,11 +32,17 @@ export async function buildBaguetteToolList(session, app, { slackApps = [], agen
     baseTools = [];
   }
 
-  const tools = [...baseTools, ...buildBuilderAgentTools(session, app, { slackApps, agent })];
+  const tools = [
+    ...baseTools,
+    ...buildBuilderAgentTools(session, app, { slackApps, telegramIntegrations, agent }),
+  ];
 
   let wrapped = wrapBaguetteToolList(session, app, tools);
   if (isGlobalSession(session)) {
     const excluded = new Set(GLOBAL_SESSION_EXCLUDED_MCP_TOOLS);
+    if (session?.integration_id != null) {
+      excluded.add('TelegramSendMessage');
+    }
     wrapped = wrapped.filter((t) => !excluded.has(t.name));
   }
   if (agent?.agent_type === 'subagent') {

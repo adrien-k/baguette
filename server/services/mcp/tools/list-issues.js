@@ -9,7 +9,7 @@ const DESCRIPTION =
   'session_id is required (from CurrentSessionInfo or GetSession). Issues are numbered by ref within the session.';
 
 export function createListIssuesTool(ctx) {
-  const { app, userId } = ctx;
+  const { app, userId, callerSession } = ctx;
   return {
     name: 'ListIssues',
     description: DESCRIPTION,
@@ -21,7 +21,8 @@ export function createListIssuesTool(ctx) {
       const { session, result: sessionError } = await requireMcpSession(
         app,
         args.session_id,
-        userId
+        userId,
+        callerSession
       );
       if (sessionError) return sessionError;
       return createIssueHandlers(session, app).listIssues(args);

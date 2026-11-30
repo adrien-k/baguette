@@ -31,6 +31,7 @@ import { DevProxy } from './services/dev-proxy.js';
 import { CodeServerHandler } from './services/codeserver-handler.js';
 import { DevserverHandler } from './services/devserver-handler.js';
 import { LoopScheduler } from './services/loop-scheduler.js';
+import { TelegramPoller } from './services/telegram-poller.js';
 import db from './db.js';
 import { seedInstanceSettings, getGithubAppConfig } from './lib/instance-settings.js';
 import { packageRoot } from './lib/package-root.js';
@@ -146,6 +147,8 @@ expressApp.use(createExpressErrorHandler(feathersApp));
 
 const loopScheduler = new LoopScheduler(feathersApp);
 feathersApp.set('loopScheduler', loopScheduler);
+const telegramPoller = new TelegramPoller(feathersApp);
+feathersApp.set('telegramPoller', telegramPoller);
 feathersApp.setup(server).then(
   async () => {
     await seedInstanceSettings(db);
@@ -157,6 +160,9 @@ feathersApp.setup(server).then(
     }
     await feathersApp.service('sessions').restartInterruptedSessions();
     loopScheduler.start();
+    void telegramPoller.start().catch((err) => {
+      logger.error({ err }, 'Telegram poller failed to start');
+    });
   },
   (err) => logger.error({ err }, 'App setup failed')
 );
@@ -179,6 +185,11 @@ async function shutdown() {
   shuttingDown = true;
   logger.info('Shutting down');
   loopScheduler.stop();
+  try {
+    await telegramPoller.stop();
+  } catch (err) {
+    logger.error({ err }, 'Error while stopping Telegram poller');
+  }
   try {
     await feathersApp.service('tasks').killAllTasks();
   } catch (err) {
