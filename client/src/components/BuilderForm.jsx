@@ -5,7 +5,13 @@ import Alert from './Alert.jsx';
 import GithubIcon from './svg/GithubIcon.jsx';
 import LoopScheduleFields from './LoopScheduleFields.jsx';
 import Tooltip from './Tooltip.jsx';
-import { scheduleFromLoop, schedulePayload, isScheduleComplete } from '../utils/loopSchedule.js';
+import {
+  scheduleFromLoop,
+  schedulePayload,
+  isScheduleComplete,
+  shouldHydrateLoopScheduleFields,
+  loopScheduleHydrationKey,
+} from '../utils/loopSchedule.js';
 import {
   agentConfigsService,
   mcpServersService,
@@ -286,14 +292,57 @@ export default function BuilderForm({
   );
   const [schedule, setSchedule] = persistentState.useState(
     'loopSchedule',
-    () => scheduleFromLoop(editingLoop),
+    scheduleFromLoop(editingLoop),
     { persistWhen: hasPromptText }
   );
+  const hydratedLoopKeyRef = useRef(null);
+  const scheduleFieldsDirtyRef = useRef(false);
+  const scheduleFieldsEditGenRef = useRef(0);
+  const markScheduleFieldsDirty = () => {
+    scheduleFieldsDirtyRef.current = true;
+    scheduleFieldsEditGenRef.current += 1;
+  };
+  const setScheduleFromUser = (next) => {
+    markScheduleFieldsDirty();
+    setSchedule(next);
+  };
+  const setNewBranchFromUser = (next) => {
+    markScheduleFieldsDirty();
+    setNewBranch(next);
+  };
 
   useEffect(() => {
     if (!editingLoop) return;
     setLoopEnabled(!!editingLoop.enabled);
   }, [editingLoop]);
+
+  useEffect(() => {
+    const recordKey = loopScheduleHydrationKey(editingLoop);
+    if (
+      !shouldHydrateLoopScheduleFields({
+        recordKey,
+        lastHydratedKey: hydratedLoopKeyRef.current,
+        dirty: scheduleFieldsDirtyRef.current,
+      })
+    ) {
+      return;
+    }
+    setSchedule(scheduleFromLoop(editingLoop));
+    setNewBranch(!!editingLoop.create_new_branch);
+    hydratedLoopKeyRef.current = recordKey;
+  }, [
+    editingLoop,
+    editingLoop?.id,
+    editingLoop?.updated_at,
+    editingLoop?.schedule_type,
+    editingLoop?.interval_minutes,
+    editingLoop?.time_of_day,
+    editingLoop?.days_of_week,
+    editingLoop?.timezone,
+    editingLoop?.create_new_branch,
+    setSchedule,
+    setNewBranch,
+  ]);
 
   useEffect(() => {
     if (editingLoop || userSettings == null) return;
@@ -718,9 +767,15 @@ export default function BuilderForm({
 
   const handleSaveLoop = async () => {
     if (!canSubmit) return;
+    const editGenAtSubmit = scheduleFieldsEditGenRef.current;
     try {
-      if (editingLoop) await onUpdateLoop(editingLoop.id, buildLoopPayload());
-      else await onCreateLoop(buildLoopPayload());
+      if (editingLoop) {
+        const saved = await onUpdateLoop(editingLoop.id, buildLoopPayload());
+        if (scheduleFieldsEditGenRef.current === editGenAtSubmit) {
+          scheduleFieldsDirtyRef.current = false;
+          hydratedLoopKeyRef.current = loopScheduleHydrationKey(saved);
+        }
+      } else await onCreateLoop(buildLoopPayload());
     } catch (err) {
       toastError(editingLoop ? 'Failed to save loop' : 'Failed to create loop', err);
       return;
@@ -1035,7 +1090,11 @@ export default function BuilderForm({
       </div>
 
       {isLoop && (
-        <LoopScheduleFields schedule={schedule} onChange={setSchedule} disabled={loopReadOnly} />
+        <LoopScheduleFields
+          schedule={schedule}
+          onChange={setScheduleFromUser}
+          disabled={loopReadOnly}
+        />
       )}
 
       <div className="space-y-4 border-t border-line pt-4">
@@ -1138,7 +1197,7 @@ export default function BuilderForm({
               <div className="flex items-center gap-2">
                 <Toggle
                   checked={!isGlobal && newBranch}
-                  onChange={setNewBranch}
+                  onChange={setNewBranchFromUser}
                   disabled={isGlobal}
                   label="Create new branch"
                   title={isGlobal ? 'Global loops have no repository or branch' : undefined}

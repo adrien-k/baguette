@@ -77,6 +77,21 @@ export function schedulePayload(schedule) {
   };
 }
 
+/**
+ * Whether the edit form should copy schedule / create-new-branch from the server record.
+ * Skip when the user has already changed those controls, or when this record was already applied.
+ */
+export function shouldHydrateLoopScheduleFields({ recordKey, lastHydratedKey, dirty }) {
+  if (!recordKey) return false;
+  if (dirty) return false;
+  return lastHydratedKey !== recordKey;
+}
+
+export function loopScheduleHydrationKey(loop) {
+  if (!loop?.id) return '';
+  return `${loop.id}:${loop.updated_at ?? ''}`;
+}
+
 export function isScheduleComplete(schedule) {
   if (schedule.schedule_type === 'manual') return true;
   if (schedule.schedule_type === 'interval') return !!schedule.interval_minutes;

@@ -6,6 +6,28 @@ export function findByRouteId(list, routeId) {
   return list?.find((item) => String(item.id) === String(routeId));
 }
 
+function updatedAtMs(row) {
+  const value = row?.updated_at;
+  if (value == null || value === '') return 0;
+  // SQLite CURRENT_TIMESTAMP is UTC without a zone marker; Date.parse would read it as local.
+  const isZoneless =
+    typeof value === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value);
+  const ms = Date.parse(isZoneless ? `${value.replace(' ', 'T')}Z` : value);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/**
+ * Prefer the later `updated_at` between a loops.get row and the sidebar list row.
+ * Ties keep `fetched` so a stale list cannot overlay a just-saved get.
+ */
+export function preferFresherLoop(fetched, listRow) {
+  if (!fetched) return listRow ?? null;
+  if (!listRow) return fetched;
+  if (String(fetched.id) !== String(listRow.id)) return fetched;
+  if (updatedAtMs(listRow) > updatedAtMs(fetched)) return listRow;
+  return fetched;
+}
+
 /**
  * Prefer the fetched record when it matches the route; otherwise the list row.
  * Synchronous so workspace headers can render the current name on the first paint.

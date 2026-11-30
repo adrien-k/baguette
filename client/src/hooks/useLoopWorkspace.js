@@ -13,7 +13,11 @@ import {
   formatLoopRunSubtitle,
   loopDisplayTitle,
 } from '../utils/loopSchedule.js';
-import { useWorkspaceHeaderEntity } from './useWorkspaceHeaderEntity.js';
+import {
+  findByRouteId,
+  preferFresherLoop,
+  useWorkspaceHeaderEntity,
+} from './useWorkspaceHeaderEntity.js';
 
 /**
  * Loop editor + past runs for the Session page main column.
@@ -54,7 +58,13 @@ export function useLoopWorkspace({ routeLoopId, isNewLoopRoute = false, loops = 
     list: loops,
   });
 
-  const editingLoop = isNewLoopRoute ? null : loop;
+  const editingLoop = useMemo(() => {
+    if (isNewLoopRoute) return null;
+    const fetched =
+      fetchedLoop && String(fetchedLoop.id) === String(routeLoopId) ? fetchedLoop : null;
+    const listRow = findByRouteId(loops, routeLoopId) ?? null;
+    return preferFresherLoop(fetched, listRow);
+  }, [isNewLoopRoute, fetchedLoop, routeLoopId, loops]);
   const loopLoading = loopAwaiting && !loopLoadFailed;
 
   const retryLoadLoop = useCallback(() => {
