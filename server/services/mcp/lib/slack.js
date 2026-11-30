@@ -9,9 +9,9 @@ import { fail } from './result.js';
 
 /** Slack apps with a usable bot token, via the admin CRUD service (internal = decrypted). */
 export async function loadConfiguredSlackApps(app) {
-  const service = app.service?.('admin/slack');
-  if (!service?.find) return [];
   try {
+    const service = app.service?.('admin/slack');
+    if (!service?.find) return [];
     const result = await service.find({ paginate: false });
     const rows = Array.isArray(result) ? result : (result?.data ?? []);
     return rows.filter((row) => row.bot_token);

@@ -282,7 +282,7 @@ export class GenericAgentService {
           baguetteTools = buildReviewerAgentTools(session, this.app, ctx.turnAgent);
           systemPromptAppend = ctx.systemPrompt || null;
         } else {
-          const slackApps = await loadConfiguredSlackApps(db as never, userId);
+          const slackApps = await loadConfiguredSlackApps(this.app);
           baguetteTools = await buildBaguetteToolList(session, this.app, {
             slackApps,
             agent,
