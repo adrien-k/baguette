@@ -1,5 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
+import MessageTimestamp from './MessageTimestamp.tsx';
 import MessageTurnModelBadge from './MessageTurnModelBadge.jsx';
 
 /** Collapsed Baguette- or loop-injected user turn (shared accent styling). */
@@ -17,6 +18,12 @@ export default function InjectedUserTurnBlock({ label, defaultTitle, message }) 
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <span className="text-accent text-xs font-medium shrink-0">{label}</span>
+          {message.created_at && (
+            <MessageTimestamp
+              createdAt={message.created_at}
+              className="text-faint font-normal shrink-0"
+            />
+          )}
           <span className="text-fg-muted text-xs truncate min-w-0">{title}</span>
         </div>
         <div className="flex items-center gap-2 shrink-0 min-w-0">
