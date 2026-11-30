@@ -256,6 +256,12 @@ describe('baguette session MCP tools', () => {
     const create = tools.find((t) => t.name === 'CreateAgentMessage');
     const out = parseOk(await create.handler({ session_id: sessionId, text: 'ping' }));
     expect(out.message_id).toBeTruthy();
+    expect(out).toMatchObject({
+      session_id: sessionId,
+      session_label: 'Fix auth bug',
+      is_global: false,
+      agent_id: primaryAgentId,
+    });
     const row = await db('session_messages').where({ id: out.message_id }).first();
     const parsed = JSON.parse(row.message_json);
     expect(parsed.content).toBe('ping');

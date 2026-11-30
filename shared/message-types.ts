@@ -200,7 +200,7 @@ export type UserMessagePayload = {
   target_branch?: string | null;
   source_branch?: string | null;
   error?: string;
-  /** Source session/agent or external MCP when `source` is `mcp`. */
+  /** Source session/agent or external MCP when `source` is `mcp` or cross-session `baguette`. */
   mcp_sender?: McpMessageSender;
 };
 

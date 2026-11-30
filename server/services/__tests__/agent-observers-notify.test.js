@@ -424,6 +424,13 @@ describe('agent_observers wake-ups', () => {
     );
     expect(payload.content).toContain('/sessions/' + sessionId);
     expect(payload.content).toContain('Shipped the fix and pushed.');
+    expect(payload.mcp_sender).toMatchObject({
+      kind: 'session',
+      session_id: sessionId,
+      session_label: 'Fix login bug',
+      is_global: false,
+      agent_id: primaryId,
+    });
   });
 
   it('skips observers whose session is archived', async () => {

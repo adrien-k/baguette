@@ -49,6 +49,7 @@ export function normalizeUserPayloadForStorage(parsed) {
       out.source = 'baguette';
       if (parsed.title) out.title = parsed.title;
       out.subtype = 'baguette';
+      if (isMcpMessageSender(parsed.mcp_sender)) out.mcp_sender = parsed.mcp_sender;
     }
     if (parsed.source === 'loop' || parsed.subtype === 'loop') {
       out.source = 'loop';
@@ -77,6 +78,7 @@ export function normalizeUserPayloadForStorage(parsed) {
     out.source = 'baguette';
     if (parsed.title) out.title = parsed.title;
     out.subtype = 'baguette';
+    if (isMcpMessageSender(parsed.mcp_sender)) out.mcp_sender = parsed.mcp_sender;
   }
   if (parsed.source === 'loop' || parsed.subtype === 'loop') {
     out.source = 'loop';

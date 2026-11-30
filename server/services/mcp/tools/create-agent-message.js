@@ -93,6 +93,15 @@ export function createCreateAgentMessageTool(ctx) {
       const mcpSender = await resolveMcpMessageSender(db, ctx);
       const message_json = buildMcpUserMessageJson(body, mcpSender);
       const userParams = { provider: 'rest', user: { id: userId } };
+      const targetMeta = {
+        session_id,
+        session_label: (owned.session.label ?? '').trim() || `Session ${session_id}`,
+        is_global: !!owned.session.is_global,
+        repo_id: owned.session.repo_id ?? null,
+        agent_id: agent.id,
+        ...(agent.ref != null ? { agent_ref: agent.ref } : {}),
+        ...(agent.name ? { agent_name: agent.name } : {}),
+      };
 
       if (send_at) {
         try {
@@ -103,8 +112,7 @@ export function createCreateAgentMessageTool(ctx) {
             scheduled: true,
             queued_message_id: row.id,
             send_at: row.send_at,
-            session_id,
-            agent_id: agent.id,
+            ...targetMeta,
           });
         } catch (err) {
           return fail(err.message);
@@ -124,9 +132,9 @@ export function createCreateAgentMessageTool(ctx) {
           userParams
         );
         if (result?.queued) {
-          return ok({ queued: true, session_id, agent_id: agent.id });
+          return ok({ queued: true, ...targetMeta });
         }
-        return ok({ message_id: result.id, session_id, agent_id: agent.id });
+        return ok({ message_id: result.id, ...targetMeta });
       } catch (err) {
         return fail(err.message);
       }

@@ -14,7 +14,7 @@ export default function MessageTimestamp({ createdAt, className = '' }: MessageT
 
   return (
     <Tooltip content={tooltip}>
-      <span className={className}>{time}</span>
+      <span className={`text-xs ${className}`.trim()}>{time}</span>
     </Tooltip>
   );
 }

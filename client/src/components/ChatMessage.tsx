@@ -99,10 +99,16 @@ function UserMessageModelBadge({
   );
 }
 
-function TypedUserMessage({ message }: { message: TypedMessageView & { type: 'user' } }) {
+function TypedUserMessage({
+  message,
+  sessionId = null,
+}: {
+  message: TypedMessageView & { type: 'user' };
+  sessionId?: number | null;
+}) {
   const isBaguette = message.source === 'baguette' || message.subtype === 'baguette';
   if (isBaguette) {
-    return <BaguetteBlock message={message} />;
+    return <BaguetteBlock message={message} sessionId={sessionId} />;
   }
 
   if (isLoopUserMessage(message)) {
@@ -110,7 +116,7 @@ function TypedUserMessage({ message }: { message: TypedMessageView & { type: 'us
   }
 
   if (isMcpUserMessage(message)) {
-    return <McpAgentBlock message={message} />;
+    return <McpAgentBlock message={message} sessionId={sessionId} />;
   }
 
   if (message.subtype === 'ask_user_answer') {
@@ -353,7 +359,7 @@ function TypedMessage(
     }
 
     case 'user':
-      return <TypedUserMessage message={message} />;
+      return <TypedUserMessage message={message} sessionId={sessionId} />;
 
     case 'turn_result': {
       const isError = message.status === 'error';

@@ -665,6 +665,106 @@ export async function seedE2eMcpUserMessage({ targetSessionId, content, mcpSende
   }
 }
 
+/** Insert a CreateAgentMessage tool_call row for UI tests. */
+export async function seedE2eCreateAgentMessageToolCall({
+  sessionId,
+  targetSession,
+  targetAgent,
+  text,
+  resultExtra = {},
+}) {
+  const { default: Database } = await import('better-sqlite3');
+  const db = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  try {
+    const agent = db
+      .prepare('SELECT id, agent_sdk, model FROM agents WHERE session_id = ? AND is_primary = 1')
+      .get(sessionId);
+    expect(agent?.id).toBeTruthy();
+    const now = new Date().toISOString();
+    const callId = `e2e-cam-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const message_json = JSON.stringify({
+      type: 'tool_call',
+      id: callId,
+      name: 'mcp__baguette__CreateAgentMessage',
+      kind: 'mcp',
+      status: 'completed',
+      started_at: now,
+      ended_at: now,
+      args: {
+        tool: 'CreateAgentMessage',
+        session_id: targetSession.id,
+        text,
+        ...(targetAgent?.id != null ? { agent_id: targetAgent.id } : {}),
+      },
+      result: {
+        status: 'ok',
+        error_message: null,
+        data: {
+          ok: true,
+          message_id: 1,
+          session_id: targetSession.id,
+          session_label: targetSession.label,
+          is_global: !!targetSession.is_global,
+          repo_id: targetSession.repo_id ?? null,
+          ...(targetAgent?.id != null ? { agent_id: targetAgent.id } : {}),
+          ...(targetAgent?.ref != null ? { agent_ref: targetAgent.ref } : {}),
+          ...(targetAgent?.name ? { agent_name: targetAgent.name } : {}),
+          ...resultExtra,
+        },
+      },
+    });
+    db.prepare(
+      `INSERT INTO session_messages (session_id, agent_id, type, subtype, tool_call_id, tool_started_at, message_json, agent_sdk, model, created_at)
+       VALUES (?, ?, 'tool_call', 'mcp', ?, ?, ?, ?, ?, ?)`
+    ).run(
+      sessionId,
+      agent.id,
+      callId,
+      now,
+      message_json,
+      agent.agent_sdk ?? 'mock',
+      agent.model ?? 'mock',
+      now
+    );
+  } finally {
+    db.close();
+  }
+}
+
+/** Insert a Baguette user message (optionally a cross-session observer notification). */
+export async function seedE2eBaguetteUserMessage({ sessionId, title, content, mcpSender = null }) {
+  const { normalizeUserPayloadForStorage } = await import('../shared/normalize-user-payload.js');
+  const payload = normalizeUserPayloadForStorage({
+    type: 'user',
+    source: 'baguette',
+    title,
+    ...(mcpSender ? { mcp_sender: mcpSender } : {}),
+    message: { role: 'user', content },
+  });
+  const { default: Database } = await import('better-sqlite3');
+  const db = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  try {
+    const agent = db
+      .prepare('SELECT id, agent_sdk, model FROM agents WHERE session_id = ? AND is_primary = 1')
+      .get(sessionId);
+    expect(agent?.id).toBeTruthy();
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO session_messages (session_id, agent_id, type, subtype, message_json, agent_sdk, model, created_at)
+       VALUES (?, ?, 'user', 'baguette', ?, ?, ?, ?)`
+    ).run(
+      sessionId,
+      agent.id,
+      JSON.stringify(payload),
+      agent.agent_sdk ?? 'mock',
+      agent.model ?? 'mock',
+      now
+    );
+  } finally {
+    db.close();
+  }
+}
+
 /** Session row fields for MCP sender links (label, repo, global). */
 export async function e2eSessionRow(sessionId) {
   const { default: Database } = await import('better-sqlite3');

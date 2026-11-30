@@ -207,6 +207,16 @@ export async function notifyAgentObservers(
         type: 'user',
         source: 'baguette',
         title: buildNotifyTitle(observedAgent, observedSession, { awaitingUser }),
+        mcp_sender: {
+          kind: 'session',
+          session_id: observedSession.id,
+          session_label: (observedSession.label ?? '').trim() || `Session ${observedSession.id}`,
+          is_global: !!observedSession.is_global,
+          repo_id: observedSession.repo_id ?? null,
+          agent_id: observedAgent.id,
+          ...(observedAgent.ref != null ? { agent_ref: observedAgent.ref } : {}),
+          ...(observedAgent.name ? { agent_name: observedAgent.name } : {}),
+        },
         message: { role: 'user', content },
       });
 
