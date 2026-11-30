@@ -8,10 +8,25 @@
  * The server injects a `baguette` user message per observer agent — starting (or queueing)
  * the observer's next turn — with the observed agent's terminal status and a summary of its
  * last assistant message. `notify_on: 'once'` rows are consumed by the first notification.
+ *
+ * Manual stops ping watchers too (`status: 'stopped'`). Callers pass
+ * `excludeObserverAgentIds` for ancestors that originated the stop by propagation, so
+ * that parent is not woken for a stop it already caused.
+ *
+ * A new user message on the observed agent also pings watchers, with the message source,
+ * so they know something else is driving that agent. The sender agent is excluded.
+ * These pings do not consume `notify_on: 'once'` rows (those still mark a turn-end wake).
+ * The wake-up message itself is not announced again (`_skipObserverNotify`).
  */
 import logger from '../logger.js';
 import { notifyAgentObserverRowChange } from './agents-db.js';
 import { normalizeUserPayloadForStorage } from '../../shared/normalize-user-payload.js';
+import {
+  isBaguetteUserMessage,
+  isLoopUserMessage,
+  isMcpUserMessage,
+  isTurnStartingUserMessage,
+} from '../../shared/turn-model.js';
 import { sessionMessageIdentity } from './feathers/message-create-fields.js';
 import { lastPersistedAgentError, normalizeAgentErrorMessage } from './agent-error-message.js';
 
@@ -97,27 +112,26 @@ function observedLabel(observedAgent, observedSession) {
   return `Session${label}${id}`;
 }
 
+function openingLine(label, { status, awaitingUser }) {
+  if (awaitingUser) return `${label} is waiting for user input.`;
+  if (status === 'stopped') return `${label} was stopped.`;
+  return `${label} finished with status ${status}.`;
+}
+
 function buildNotifyContent(
   observedAgent,
   observedSession,
   { status, awaitingUser, summary, queued, errorText }
 ) {
   const label = observedLabel(observedAgent, observedSession);
-  if (awaitingUser) {
-    const lines = [`${label} is waiting for user input.`];
-    if (observedAgent.agent_type !== 'subagent')
-      lines.push(`See /sessions/${observedSession?.id}.`);
-    if (summary) lines.push('', 'Last message:', '', truncate(summary));
-    return lines.join('\n');
-  }
-  const lines = [`${label} finished with status ${status}.`];
+  const lines = [openingLine(label, { status, awaitingUser })];
   if (observedAgent.agent_type !== 'subagent') {
     lines.push(`See /sessions/${observedSession?.id}.`);
   }
-  if (errorText) lines.push('', 'Error:', '', truncate(errorText));
+  if (!awaitingUser && errorText) lines.push('', 'Error:', '', truncate(errorText));
   if (summary) lines.push('', 'Last message:', '', truncate(summary));
-  else lines.push('', 'No assistant message was recorded for the turn.');
-  if (queued > 0) {
+  else if (!awaitingUser) lines.push('', 'No assistant message was recorded for the turn.');
+  if (!awaitingUser && queued > 0) {
     lines.push(
       '',
       `There ${queued === 1 ? 'is 1 queued message' : `are ${queued} queued messages`} for this agent.`
@@ -126,10 +140,92 @@ function buildNotifyContent(
   return lines.join('\n');
 }
 
-function buildNotifyTitle(observedAgent, observedSession, { awaitingUser }) {
+function buildNotifyTitle(observedAgent, observedSession, { awaitingUser, status }) {
   const label = observedTitleLabel(observedAgent, observedSession);
   if (awaitingUser) return `${label} is waiting for user input`;
+  if (status === 'stopped') return `${label} was stopped`;
   return `${label} finished`;
+}
+
+function userMessageText(parsed) {
+  if (!parsed) return null;
+  const content = parsed.content ?? parsed.message?.content;
+  if (typeof content === 'string') {
+    const text = content.trim();
+    return text || null;
+  }
+  if (!Array.isArray(content)) return null;
+  const text = content
+    .filter((block) => block?.type === 'text' && typeof block.text === 'string')
+    .map((block) => block.text)
+    .join('\n\n')
+    .trim();
+  return text || null;
+}
+
+/** Who sent a user message, for the watcher ping. */
+export function userMessageSourceLabel(parsed) {
+  if (isMcpUserMessage(parsed)) {
+    const sender = parsed.mcp_sender;
+    if (sender?.kind === 'session') {
+      const agent = sender.agent_name ? `Agent "${sender.agent_name}"` : 'an agent';
+      const session = sender.session_label ? ` in session "${sender.session_label}"` : '';
+      const id = sender.session_id != null ? ` (#${sender.session_id})` : '';
+      return `${agent}${session}${id}`;
+    }
+    if (sender?.kind === 'external') {
+      return sender.label ? `external MCP "${sender.label}"` : 'external MCP';
+    }
+    return 'MCP';
+  }
+  if (isLoopUserMessage(parsed)) return 'a loop';
+  if (isBaguetteUserMessage(parsed)) {
+    return parsed.title ? `Baguette (${parsed.title})` : 'Baguette';
+  }
+  if (parsed?.subtype === 'ask_user_answer') return 'the user (answer)';
+  if (parsed?.subtype === 'plan_proceed') return 'the user (plan confirmation)';
+  if (parsed?.subtype === 'git_push_outcome') return 'a Git push approval';
+  return 'the user';
+}
+
+function buildUserMessageNotifyContent(observedAgent, observedSession, parsed) {
+  const label = observedLabel(observedAgent, observedSession);
+  const lines = [`${label} received a new user message from ${userMessageSourceLabel(parsed)}.`];
+  if (observedAgent.agent_type !== 'subagent') {
+    lines.push(`See /sessions/${observedSession?.id}.`);
+  }
+  const excerpt = userMessageText(parsed);
+  if (excerpt) lines.push('', 'Message:', '', truncate(excerpt));
+  return lines.join('\n');
+}
+
+function buildUserMessageNotifyTitle(observedAgent, observedSession) {
+  return `${observedTitleLabel(observedAgent, observedSession)} received a user message`;
+}
+
+/** Sender stamp so the watcher chat can link back to the observed agent. */
+function observedMcpSender(observedAgent, observedSession) {
+  return {
+    kind: 'session',
+    session_id: observedSession.id,
+    session_label: (observedSession.label ?? '').trim() || `Session ${observedSession.id}`,
+    is_global: !!observedSession.is_global,
+    repo_id: observedSession.repo_id ?? null,
+    agent_id: observedAgent.id,
+    ...(observedAgent.ref != null ? { agent_ref: observedAgent.ref } : {}),
+    ...(observedAgent.name ? { agent_name: observedAgent.name } : {}),
+  };
+}
+
+/**
+ * Live observers, minus the agent itself and any caller-excluded ids
+ * (propagation origins, or the agent that sent the user message).
+ */
+async function observersToNotify(db, observedAgent, excludeObserverAgentIds) {
+  const exclude = new Set(excludeObserverAgentIds ?? []);
+  return (await listAgentObservers(db, observedAgent.id)).filter(
+    (row) => row.id !== observedAgent.id && !exclude.has(row.id)
+  );
 }
 
 /** Live (non-archived-session) observers of an agent row. */
@@ -140,6 +236,23 @@ async function listAgentObservers(db, agentId) {
     .where('ao.agent_id', agentId)
     .whereNull('os.archived_at')
     .select('ao.id as observer_row_id', 'ao.notify_on', 'oa.*');
+}
+
+/**
+ * User messages that mean someone is driving the agent. Observer wake-ups are not
+ * included — those are announced with `_skipObserverNotify` and must not cascade.
+ */
+export function isObserverVisibleUserMessage(parsed) {
+  if (!isTurnStartingUserMessage(parsed)) return false;
+  if (parsed.legacy_tool_result_carrier) return false;
+  return true;
+}
+
+/** Agent id stamped on an MCP user message, when another agent sent it. */
+export function mcpSenderAgentId(parsed) {
+  const id = Number(parsed?.mcp_sender?.agent_id);
+  if (!Number.isFinite(id)) return null;
+  return id;
 }
 
 /** Count queued turn messages for an agent (used in wake-up content). */
@@ -159,22 +272,17 @@ async function countQueuedTurnMessages(db, agentId) {
  * @param {import('feathers').Application} app
  * @param {object} observedAgent - `agents` row whose turn reached a notable state
  * @param {number} userId - owner id of the observed session (message author)
- * @param {{ status?: 'completed' | 'failed', awaitingUser?: boolean, turnId?: number | null }} opts
+ * @param {{ status?: 'completed' | 'failed' | 'stopped', awaitingUser?: boolean, excludeObserverAgentIds?: number[], turnId?: number | null }} opts
  */
 export async function notifyAgentObservers(
   app,
   observedAgent,
   userId,
-  { status, awaitingUser = false, turnId = null } = {}
+  { status, awaitingUser = false, excludeObserverAgentIds = [], turnId = null } = {}
 ) {
   if (!observedAgent?.id || (!status && !awaitingUser)) return;
   const db = app.get('db');
-  // Defense in depth: a self-observer row (agent watching its own turns) would
-  // re-trigger itself forever — insertAgentObserver rejects them, but skip any
-  // legacy row too.
-  const observers = (await listAgentObservers(db, observedAgent.id)).filter(
-    (row) => row.id !== observedAgent.id
-  );
+  const observers = await observersToNotify(db, observedAgent, excludeObserverAgentIds);
   if (!observers.length) return;
 
   const observedSession = await db('sessions').where({ id: observedAgent.session_id }).first();
@@ -206,17 +314,8 @@ export async function notifyAgentObservers(
       const payload = normalizeUserPayloadForStorage({
         type: 'user',
         source: 'baguette',
-        title: buildNotifyTitle(observedAgent, observedSession, { awaitingUser }),
-        mcp_sender: {
-          kind: 'session',
-          session_id: observedSession.id,
-          session_label: (observedSession.label ?? '').trim() || `Session ${observedSession.id}`,
-          is_global: !!observedSession.is_global,
-          repo_id: observedSession.repo_id ?? null,
-          agent_id: observedAgent.id,
-          ...(observedAgent.ref != null ? { agent_ref: observedAgent.ref } : {}),
-          ...(observedAgent.name ? { agent_name: observedAgent.name } : {}),
-        },
+        title: buildNotifyTitle(observedAgent, observedSession, { awaitingUser, status }),
+        mcp_sender: observedMcpSender(observedAgent, observedSession),
         message: { role: 'user', content },
       });
 
@@ -228,7 +327,7 @@ export async function notifyAgentObservers(
           message_json: JSON.stringify(payload),
           ...sessionMessageIdentity(observer),
         },
-        { provider: undefined, user: { id: userId } }
+        { provider: undefined, user: { id: userId }, _skipObserverNotify: true }
       );
       delivered += 1;
       if (observer.notify_on === 'once') deliveredOnceRowIds.push(observer.observer_row_id);
@@ -281,5 +380,70 @@ export async function notifyAgentObservers(
   logger.info(
     { agentId: observedAgent.id, observers: observers.length, delivered, status, awaitingUser },
     'Notified agent observers of turn state'
+  );
+}
+
+/**
+ * Tell watchers that a new user message is driving the observed agent.
+ * Does not consume `notify_on: 'once'` rows.
+ *
+ * @param {import('feathers').Application} app
+ * @param {object} observedAgent
+ * @param {number} userId
+ * @param {{ parsed: object, excludeObserverAgentIds?: number[] }} opts
+ */
+export async function notifyAgentObserversOfUserMessage(
+  app,
+  observedAgent,
+  userId,
+  { parsed, excludeObserverAgentIds = [] } = {}
+) {
+  if (!observedAgent?.id || !isObserverVisibleUserMessage(parsed)) return;
+  const db = app.get('db');
+  const observers = await observersToNotify(db, observedAgent, excludeObserverAgentIds);
+  if (!observers.length) return;
+
+  const observedSession = await db('sessions').where({ id: observedAgent.session_id }).first();
+  if (!observedSession || observedSession.archived_at) return;
+
+  const content = buildUserMessageNotifyContent(observedAgent, observedSession, parsed);
+  const title = buildUserMessageNotifyTitle(observedAgent, observedSession);
+  let delivered = 0;
+  for (const observer of observers) {
+    try {
+      const payload = normalizeUserPayloadForStorage({
+        type: 'user',
+        source: 'baguette',
+        title,
+        mcp_sender: observedMcpSender(observedAgent, observedSession),
+        message: { role: 'user', content },
+      });
+      await app.service('messages').create(
+        {
+          session_id: observer.session_id,
+          type: 'user',
+          subtype: 'baguette',
+          message_json: JSON.stringify(payload),
+          ...sessionMessageIdentity(observer),
+        },
+        { provider: undefined, user: { id: userId }, _skipObserverNotify: true }
+      );
+      delivered += 1;
+    } catch (err) {
+      logger.warn(
+        {
+          observedAgentId: observedAgent.id,
+          observerAgentId: observer.id,
+          observerSessionId: observer.session_id,
+          err: err?.message,
+        },
+        'Failed to deliver user-message observer wake-up — skipping this observer'
+      );
+    }
+  }
+
+  logger.info(
+    { agentId: observedAgent.id, observers: observers.length, delivered },
+    'Notified agent observers of a user message'
   );
 }

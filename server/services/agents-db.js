@@ -252,6 +252,26 @@ export async function insertAgentObserver(db, { agentId, observerAgentId, notify
   return id;
 }
 
+/**
+ * Parent ids from `agentId` up through `originAgentId` (inclusive).
+ * A propagated stop uses this to skip wake-ups for the ancestors that caused it.
+ */
+export async function parentIdsUntilOrigin(db, agentId, originAgentId) {
+  const ids = [];
+  let currentId = agentId;
+  const visited = new Set();
+  while (currentId != null && !visited.has(currentId)) {
+    visited.add(currentId);
+    const row = await getAgentById(db, currentId);
+    const parentId = row?.parent_agent_id ?? null;
+    if (parentId == null) break;
+    ids.push(parentId);
+    if (parentId === originAgentId) break;
+    currentId = parentId;
+  }
+  return ids;
+}
+
 /** True when `ancestorAgentId` is on the parent_agent_id chain of `descendantAgentId`. */
 export async function isParentAncestorOf(db, ancestorAgentId, descendantAgentId) {
   if (!ancestorAgentId || !descendantAgentId) return false;

@@ -30,6 +30,9 @@ export async function setAgentTurnRunning(app, agent, userId) {
  * `failed` guarantees a `turn_result` error row (explicit text, or the latest
  * already-persisted one) so observers and GetSessionStatus can surface the cause.
  *
+ * `stopped` does not ping observers. Usage-limit stops and aborts share this status;
+ * a manual stop calls `notifyAgentStopped` itself.
+ *
  * @param {import('feathers').Application} app
  * @param {object} agent
  * @param {number} userId
@@ -89,6 +92,25 @@ export async function setAgentTurnTerminal(app, agent, userId, status, { error_m
     }
   } else if (row?.session_id != null || agent?.session_id != null) {
     stopTelegramTyping(row?.session_id ?? agent?.session_id);
+  }
+}
+
+/**
+ * Ping watchers that an agent was stopped by hand.
+ * `excludeObserverAgentIds` skips ancestors that originated the stop by propagation.
+ */
+export async function notifyAgentStopped(app, agent, userId, { excludeObserverAgentIds } = {}) {
+  if (!agent?.id) return;
+  try {
+    await notifyAgentObservers(app, { ...agent, status: 'stopped', active_turn_id: null }, userId, {
+      status: 'stopped',
+      excludeObserverAgentIds,
+    });
+  } catch (err) {
+    logger.warn(
+      { agentId: agent.id, err: err?.message },
+      'Failed to notify agent observers of manual stop'
+    );
   }
 }
 

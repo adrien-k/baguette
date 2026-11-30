@@ -15,12 +15,13 @@ import {
   getAgentById,
   listActiveChildAgents,
   listAgentsForSession,
+  parentIdsUntilOrigin,
   SESSION_AGENT_TYPES,
 } from '../agents-db.js';
 import { getAgentServiceForAgent, getAgentServiceForSession } from '../agent-session-routing.js';
 import { getUtilityModelService } from '../utility-model.js';
 import { completeSessionMetadata } from '../session-metadata.js';
-import { setAgentTurnTerminal } from '../agent-turn-patch.js';
+import { notifyAgentStopped, setAgentTurnTerminal } from '../agent-turn-patch.js';
 import {
   resolveMcpReviewerModel,
   resolveMcpStartSubagentModel,
@@ -141,6 +142,16 @@ function isAgentsRefUniqueViolation(err) {
   );
 }
 
+/** Skip the calling agent (and this call's notify_parent observer) on the review prompt ping. */
+function reviewCallerExcludeIds(observerAgentId, callerAgentId) {
+  const ids = [];
+  for (const id of [observerAgentId, callerAgentId]) {
+    if (!Number.isFinite(id) || ids.includes(id)) continue;
+    ids.push(id);
+  }
+  return ids;
+}
+
 class AgentsService extends KnexService {
   setup(app) {
     this.app = app;
@@ -166,7 +177,7 @@ class AgentsService extends KnexService {
     const agentId = Number(data?.agent_id);
     if (!Number.isFinite(agentId)) throw new BadRequest('agent_id is required');
     const agent = await this.get(agentId, { user: params.user });
-    await this._stopActiveChildAgents(agent, params);
+    await this._stopActiveChildAgents(agent, params, { originAgentId: agent.id });
     await this._stopSingleAgent(agent, params);
     return { ok: true, agent_id: agent.id };
   }
@@ -234,16 +245,18 @@ class AgentsService extends KnexService {
     };
   }
 
-  async _stopActiveChildAgents(agent, params) {
+  async _stopActiveChildAgents(agent, params, { originAgentId }) {
     const db = this.app.get('db');
     const children = await listActiveChildAgents(db, agent.id);
     for (const child of children) {
-      await this._stopActiveChildAgents(child, params);
-      await this._stopSingleAgent(child, params);
+      await this._stopActiveChildAgents(child, params, { originAgentId });
+      const excludeObserverAgentIds = await parentIdsUntilOrigin(db, child.id, originAgentId);
+      await this._stopSingleAgent(child, params, { excludeObserverAgentIds });
     }
   }
 
-  async _stopSingleAgent(agent, params) {
+  async _stopSingleAgent(agent, params, { excludeObserverAgentIds } = {}) {
+    const wasActive = agent.status === 'running' || agent.status === 'approval';
     const session = await this.app.service('sessions').get(agent.session_id, { user: params.user });
     const reviewTurn = getReviewAgentTurn(this.app);
     if (agent.agent_type === 'reviewer') {
@@ -259,6 +272,9 @@ class AgentsService extends KnexService {
       await setAgentTurnTerminal(this.app, agent, session.user_id, 'stopped');
     } else {
       throw new BadRequest('Cannot stop this agent');
+    }
+    if (wasActive) {
+      await notifyAgentStopped(this.app, agent, session.user_id, { excludeObserverAgentIds });
     }
   }
 
@@ -579,6 +595,7 @@ class AgentsService extends KnexService {
     }
     const notifyParent = data.notify_parent === true;
     const observerAgentId = data.observer_agent_id != null ? Number(data.observer_agent_id) : null;
+    const callerAgentId = Number(data.caller_agent_id);
     if (notifyParent && !Number.isFinite(observerAgentId)) {
       throw new BadRequest('observer_agent_id is required when notify_parent is true');
     }
@@ -589,6 +606,7 @@ class AgentsService extends KnexService {
         userId: params.user.id,
       });
     }
+    const excludeObserverAgentIds = reviewCallerExcludeIds(observerAgentId, callerAgentId);
     const resolved = await resolveMcpReviewerModel(db, params.user.id);
     const initialPrompt =
       data?.initial_prompt != null ? String(data.initial_prompt).trim() || null : null;
@@ -608,6 +626,9 @@ class AgentsService extends KnexService {
         user: params.user,
         provider: 'rest',
         ...(notifyParent ? { _reviewObserverAgentId: observerAgentId } : {}),
+        ...(excludeObserverAgentIds.length
+          ? { _excludeObserverAgentIds: excludeObserverAgentIds }
+          : {}),
       }
     );
     const watching = await notifyParentAgentIds(db, [agent.id]);
@@ -636,6 +657,7 @@ class AgentsService extends KnexService {
     }
     const notifyParent = data.notify_parent === true;
     const observerAgentId = data.observer_agent_id != null ? Number(data.observer_agent_id) : null;
+    const callerAgentId = Number(data.caller_agent_id);
     if (notifyParent && !Number.isFinite(observerAgentId)) {
       throw new BadRequest('observer_agent_id is required when notify_parent is true');
     }
@@ -650,6 +672,7 @@ class AgentsService extends KnexService {
         observerAgentId,
       });
     }
+    const excludeObserverAgentIds = reviewCallerExcludeIds(observerAgentId, callerAgentId);
     let content = buildReviewLatestChangesContent(session.base_branch);
     const extra =
       data?.additional_instructions != null ? String(data.additional_instructions).trim() : '';
@@ -675,7 +698,13 @@ class AgentsService extends KnexService {
         ...(reviewer.model_params != null ? { model_params: reviewer.model_params } : {}),
         ...(reviewer.agent_config_id != null ? { agent_config_id: reviewer.agent_config_id } : {}),
       },
-      { user: params.user, provider: 'rest' }
+      {
+        user: params.user,
+        provider: 'rest',
+        ...(excludeObserverAgentIds.length
+          ? { _excludeObserverAgentIds: excludeObserverAgentIds }
+          : {}),
+      }
     );
     const watching = await notifyParentAgentIds(db, [reviewer.id]);
     return {
@@ -990,7 +1019,8 @@ async function afterReviewerCreate(context) {
         ...(context.data ?? {}),
         ...(context.params._reviewerCreateExtras ?? {}),
       },
-      context.params.user
+      context.params.user,
+      { excludeObserverAgentIds: context.params._excludeObserverAgentIds }
     );
   } catch (err) {
     await context.app.service('agents').remove(agent.id, {

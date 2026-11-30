@@ -13,6 +13,8 @@ import { useClaudeAgentStub } from '../../test-utils/agent-sdks.js';
 import { setAgentTurnTerminal } from '../agent-turn-patch.js';
 import { notifyAgentObservers } from '../agent-observers-notify.js';
 import { insertAgentObserver } from '../agents-db.js';
+import { registerReviewAgentTurn } from '../review-agent-turn.js';
+import { insertTestAgentConfig } from '../../test-utils/agent-configs.js';
 
 vi.mock('../baguette-config.js', async (importOriginal) => {
   const actual = await importOriginal();
@@ -314,7 +316,7 @@ describe('agent_observers wake-ups', () => {
     expect((await agentRow(primaryId)).status).toBe('completed');
   });
 
-  it('does not notify on a user-stopped turn', async () => {
+  it('does not notify when a turn ends as stopped without a manual stop', async () => {
     const childId = await insertSubagent({ ref: 2, observed: primaryId });
     await setAgentTurnTerminal(app, { id: childId }, userId, 'stopped');
     const rows = await db('session_messages').where({ session_id: sessionId, type: 'user' });
@@ -582,6 +584,365 @@ describe('agent_observers wake-ups', () => {
 
     const rows = await db('session_messages').where({ session_id: sessionId, type: 'user' });
     expect(rows).toHaveLength(0);
+  });
+
+  describe('manual stop', () => {
+    async function insertWatcher(shortId, observedAgentId) {
+      const watcherSessionId = await insertTestSession(db, {
+        user_id: userId,
+        repo_id: (await db('repos').where({ full_name: 'test/hold-repo' }).first()).id,
+        repo_full_name: 'test/hold-repo',
+        base_branch: 'main',
+        short_id: shortId,
+        label: `Watcher ${shortId}`,
+        initial_prompt: 'Watch',
+        status: 'stopped',
+      });
+      const watcherAgentId = await db('agents')
+        .where({ session_id: watcherSessionId, is_primary: 1 })
+        .first()
+        .then((r) => r.id);
+      await insertAgentObserver(db, { agentId: observedAgentId, observerAgentId: watcherAgentId });
+      return { watcherSessionId, watcherAgentId };
+    }
+
+    const userMessages = (id) => db('session_messages').where({ session_id: id, type: 'user' });
+
+    it('pings the parent and other watchers when a subagent is stopped directly', async () => {
+      const childId = await insertSubagent({ ref: 2, observed: primaryId });
+      const watcher = await insertWatcher('mstop1', childId);
+
+      await app.service('agents').stop({ agent_id: childId }, { user: { id: userId } });
+
+      const parentRows = await userMessages(sessionId);
+      expect(parentRows).toHaveLength(1);
+      const parentPayload = parseUserPayload(parentRows[0]);
+      expect(parentPayload.title).toBe('Subagent Helper was stopped');
+      expect(parentPayload.content).toContain(`Subagent #2 "Helper" was stopped.`);
+      const watcherRows = await userMessages(watcher.watcherSessionId);
+      expect(watcherRows).toHaveLength(1);
+      expect(parseUserPayload(watcherRows[0]).content).toContain('was stopped.');
+    });
+
+    it('skips ancestors that originated the stop by propagation', async () => {
+      const childId = await insertSubagent({ ref: 2, name: 'Child', observed: primaryId });
+      const grandId = await insertSubagent({
+        ref: 3,
+        name: 'Grand',
+        parent_agent_id: childId,
+        observed: childId,
+      });
+      const watcher = await insertWatcher('mstop2', childId);
+      await db('agent_observers')
+        .where({ agent_id: childId, observer_agent_id: primaryId })
+        .update({ notify_on: 'once' });
+
+      await app.service('agents').stop({ agent_id: primaryId }, { user: { id: userId } });
+
+      expect(await userMessages(sessionId)).toHaveLength(0);
+      const watcherRows = await userMessages(watcher.watcherSessionId);
+      expect(watcherRows).toHaveLength(1);
+      expect(parseUserPayload(watcherRows[0]).content).toContain(
+        'Subagent #2 "Child" was stopped.'
+      );
+      expect(await db('agents').where({ id: grandId }).first()).toMatchObject({
+        status: 'stopped',
+      });
+      // The originating parent was not delivered, so its once row stays.
+      expect(
+        await db('agent_observers').where({ agent_id: childId, observer_agent_id: primaryId })
+      ).toHaveLength(1);
+    });
+
+    it('session stop pings external watchers and not in-session parents', async () => {
+      await db('sessions').where({ id: sessionId }).update({ label: 'Fix login bug' });
+      const childId = await insertSubagent({ ref: 2, observed: primaryId });
+      const watcher = await insertWatcher('mstop3', primaryId);
+      await insertAgentObserver(db, {
+        agentId: childId,
+        observerAgentId: watcher.watcherAgentId,
+      });
+
+      await app.service('sessions').stop(sessionId, { user: { id: userId } });
+
+      expect(await userMessages(sessionId)).toHaveLength(0);
+      const watcherRows = await userMessages(watcher.watcherSessionId);
+      expect(watcherRows).toHaveLength(2);
+      const titles = watcherRows.map((row) => parseUserPayload(row).title).sort();
+      expect(titles).toEqual([
+        'Session "Fix login bug" was stopped',
+        'Subagent Helper was stopped',
+      ]);
+    });
+
+    it('does not ping when the agent is already stopped', async () => {
+      const childId = await insertSubagent({ ref: 2, observed: primaryId, status: 'stopped' });
+      await app.service('agents').stop({ agent_id: childId }, { user: { id: userId } });
+      expect(await userMessages(sessionId)).toHaveLength(0);
+    });
+  });
+
+  describe('user message pings', () => {
+    async function insertWatcher(shortId, observedAgentId, { notifyOn } = {}) {
+      const watcherSessionId = await insertTestSession(db, {
+        user_id: userId,
+        repo_id: (await db('repos').where({ full_name: 'test/hold-repo' }).first()).id,
+        repo_full_name: 'test/hold-repo',
+        base_branch: 'main',
+        short_id: shortId,
+        label: `Watcher ${shortId}`,
+        initial_prompt: 'Watch',
+        status: 'stopped',
+      });
+      const watcherAgentId = await db('agents')
+        .where({ session_id: watcherSessionId, is_primary: 1 })
+        .first()
+        .then((r) => r.id);
+      await insertAgentObserver(db, {
+        agentId: observedAgentId,
+        observerAgentId: watcherAgentId,
+        ...(notifyOn ? { notifyOn } : {}),
+      });
+      return { watcherSessionId, watcherAgentId };
+    }
+
+    async function postUserMessage(agentId, payload) {
+      const agent = await agentRow(agentId);
+      return app.service('messages').create(
+        {
+          session_id: agent.session_id,
+          type: 'user',
+          message_json: JSON.stringify(payload),
+          agent_id: agent.id,
+          agent_sdk: agent.agent_sdk,
+          model: agent.model,
+        },
+        { user: { id: userId } }
+      );
+    }
+
+    it('pings watchers with the user as the source and the message text', async () => {
+      const childId = await insertSubagent({ ref: 2, observed: primaryId });
+      await postUserMessage(childId, {
+        type: 'user',
+        message: { role: 'user', content: 'Please rename the button' },
+      });
+
+      const pings = await db('session_messages').where({
+        session_id: sessionId,
+        type: 'user',
+        agent_id: primaryId,
+      });
+      expect(pings).toHaveLength(1);
+      const payload = parseUserPayload(pings[0]);
+      expect(payload.title).toBe('Subagent Helper received a user message');
+      expect(payload.content).toContain('from the user.');
+      expect(payload.content).toContain('Please rename the button');
+    });
+
+    it('names an MCP sender and does not ping that sender', async () => {
+      await db('sessions').where({ id: sessionId }).update({ label: 'Fix login bug' });
+      const childId = await insertSubagent({ ref: 2, observed: primaryId });
+      const watcher = await insertWatcher('umsg1', childId);
+      await postUserMessage(childId, {
+        type: 'user',
+        source: 'mcp',
+        subtype: 'mcp',
+        content: 'Keep going',
+        mcp_sender: {
+          kind: 'session',
+          session_id: sessionId,
+          session_label: 'Fix login bug',
+          agent_id: primaryId,
+          agent_name: 'Builder',
+        },
+      });
+
+      const parentPings = await db('session_messages').where({
+        session_id: sessionId,
+        type: 'user',
+        agent_id: primaryId,
+      });
+      expect(parentPings).toHaveLength(0);
+      const watcherRows = await db('session_messages').where({
+        session_id: watcher.watcherSessionId,
+        type: 'user',
+      });
+      expect(watcherRows).toHaveLength(1);
+      const payload = parseUserPayload(watcherRows[0]);
+      expect(payload.content).toContain(
+        'from Agent "Builder" in session "Fix login bug" (#' + sessionId + ').'
+      );
+      expect(payload.content).toContain('Keep going');
+    });
+
+    it('does not consume a once subscription', async () => {
+      const childId = await insertSubagent({ ref: 2 });
+      await insertAgentObserver(db, {
+        agentId: childId,
+        observerAgentId: primaryId,
+        notifyOn: 'once',
+      });
+      await postUserMessage(childId, {
+        type: 'user',
+        message: { role: 'user', content: 'A steer' },
+      });
+      expect(await db('agent_observers').where({ agent_id: childId })).toHaveLength(1);
+    });
+
+    it('does not announce observer wake-ups as another user message', async () => {
+      const childId = await insertSubagent({ ref: 2, observed: primaryId });
+      const watcher = await insertWatcher('umsg2', primaryId);
+      await setAgentTurnTerminal(app, { id: childId }, userId, 'completed');
+
+      const parentRows = await db('session_messages').where({
+        session_id: sessionId,
+        type: 'user',
+        agent_id: primaryId,
+      });
+      expect(parentRows).toHaveLength(1);
+      expect(parseUserPayload(parentRows[0]).title).toBe('Subagent Helper finished');
+      const watcherRows = await db('session_messages').where({
+        session_id: watcher.watcherSessionId,
+        type: 'user',
+      });
+      expect(watcherRows).toHaveLength(0);
+    });
+
+    it('names a loop as the source', async () => {
+      const childId = await insertSubagent({ ref: 2, observed: primaryId });
+      await postUserMessage(childId, {
+        type: 'user',
+        source: 'loop',
+        subtype: 'loop',
+        content: 'Run the daily check',
+      });
+      const ping = await db('session_messages')
+        .where({ session_id: sessionId, type: 'user', agent_id: primaryId })
+        .first();
+      expect(parseUserPayload(ping).content).toContain('from a loop.');
+      expect(parseUserPayload(ping).content).toContain('Run the daily check');
+    });
+  });
+
+  describe('StartReview / ContinueReview notify_parent', () => {
+    async function insertWatcher(shortId) {
+      const watcherSessionId = await insertTestSession(db, {
+        user_id: userId,
+        repo_id: (await db('repos').where({ full_name: 'test/hold-repo' }).first()).id,
+        repo_full_name: 'test/hold-repo',
+        base_branch: 'main',
+        short_id: shortId,
+        label: `Watcher ${shortId}`,
+        initial_prompt: 'Watch',
+        status: 'stopped',
+      });
+      const watcherAgentId = await db('agents')
+        .where({ session_id: watcherSessionId, is_primary: 1 })
+        .first()
+        .then((r) => r.id);
+      return { watcherSessionId, watcherAgentId };
+    }
+
+    async function enableReview() {
+      registerReviewAgentTurn(app);
+      const configId = await insertTestAgentConfig(db, userId, { apiKey: 'sk-ant-test' });
+      await db('users')
+        .where({ id: userId })
+        .update({
+          reviewer_default_config_id: configId,
+          reviewer_default_model: JSON.stringify({ model: 'sonnet', model_params: null }),
+        });
+      await db('sessions').where({ id: sessionId }).update({ session_path: '/tmp/hold-wt' });
+    }
+
+    function parentUserPings() {
+      return db('session_messages').where({
+        session_id: sessionId,
+        type: 'user',
+        agent_id: primaryId,
+      });
+    }
+
+    it('StartReview does not ping the calling parent and does ping another watcher', async () => {
+      await enableReview();
+      const watcher = await insertWatcher('revw1');
+      const messages = app.service('messages');
+      const realCreate = messages.create.bind(messages);
+      messages.create = async (data, params) => {
+        const agent = data?.agent_id
+          ? await db('agents').where({ id: data.agent_id }).first()
+          : null;
+        if (agent?.agent_type === 'reviewer' && data.type === 'user') {
+          await insertAgentObserver(db, {
+            agentId: agent.id,
+            observerAgentId: watcher.watcherAgentId,
+          });
+        }
+        return realCreate(data, params);
+      };
+
+      await app.service('agents').startReview(
+        {
+          session_id: sessionId,
+          notify_parent: true,
+          observer_agent_id: primaryId,
+          caller_agent_id: primaryId,
+        },
+        { provider: 'rest', user: { id: userId } }
+      );
+
+      expect(await parentUserPings()).toHaveLength(0);
+      const watcherRows = await db('session_messages').where({
+        session_id: watcher.watcherSessionId,
+        type: 'user',
+      });
+      expect(watcherRows).toHaveLength(1);
+      const payload = parseUserPayload(watcherRows[0]);
+      expect(payload.title).toBe('Reviewer received a user message');
+      expect(payload.content).toContain('from Baguette (Start review).');
+    });
+
+    it('ContinueReview skips a leftover parent watch and still pings another watcher', async () => {
+      await enableReview();
+      await app.service('agents').startReview(
+        {
+          session_id: sessionId,
+          notify_parent: true,
+          observer_agent_id: primaryId,
+          caller_agent_id: primaryId,
+        },
+        { provider: 'rest', user: { id: userId } }
+      );
+      expect(await parentUserPings()).toHaveLength(0);
+
+      const reviewer = await db('agents')
+        .where({ session_id: sessionId, agent_type: 'reviewer' })
+        .first();
+      await db('agents').where({ id: reviewer.id }).update({ status: 'stopped' });
+      const watcher = await insertWatcher('revw2');
+      await insertAgentObserver(db, {
+        agentId: reviewer.id,
+        observerAgentId: watcher.watcherAgentId,
+      });
+
+      await app
+        .service('agents')
+        .continueReview(
+          { session_id: sessionId, caller_agent_id: primaryId },
+          { provider: 'rest', user: { id: userId } }
+        );
+
+      expect(await parentUserPings()).toHaveLength(0);
+      const watcherRows = await db('session_messages').where({
+        session_id: watcher.watcherSessionId,
+        type: 'user',
+      });
+      expect(watcherRows).toHaveLength(1);
+      expect(parseUserPayload(watcherRows[0]).content).toContain(
+        'from Baguette (Review latest changes).'
+      );
+    });
   });
 
   describe('partial fan-out failures', () => {

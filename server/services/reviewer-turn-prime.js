@@ -15,7 +15,14 @@ async function assertSessionCanReview(session) {
 }
 
 /** After external `agents.create` for a reviewer: first user message + turn start. */
-export async function dispatchReviewerAfterCreate(app, agent, session, createData, user) {
+export async function dispatchReviewerAfterCreate(
+  app,
+  agent,
+  session,
+  createData,
+  user,
+  { excludeObserverAgentIds } = {}
+) {
   await assertSessionCanReview(session);
   const reviewTurn = getReviewAgentTurn(app);
   reviewTurn.setTurnExtras(session.id, {
@@ -55,6 +62,10 @@ export async function dispatchReviewerAfterCreate(app, agent, session, createDat
   await app.service('messages').create(row, {
     provider: undefined,
     user: { id: user.id },
+    // The agent that started the review is not "something else" driving it.
+    ...(excludeObserverAgentIds?.length
+      ? { _excludeObserverAgentIds: excludeObserverAgentIds }
+      : {}),
   });
 }
 

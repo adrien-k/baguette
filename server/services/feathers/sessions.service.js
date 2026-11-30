@@ -109,7 +109,7 @@ import {
   ensureReviewerAgentRow,
 } from '../agents-db.js';
 import { patchAgentInternal } from './agents.service.js';
-import { setAgentTurnTerminal } from '../agent-turn-patch.js';
+import { notifyAgentStopped, setAgentTurnTerminal } from '../agent-turn-patch.js';
 import { getReviewAgentTurn } from '../review-agent-turn.js';
 import { getSdkPlugin, listSdkPlugins, storedSessionIdColumns } from '../../agent-sdks/registry.js';
 import {
@@ -843,9 +843,13 @@ export class SessionsService extends KnexService {
     }
   }
 
-  async _stopAllBuilderAgents(session) {
+  async _stopAllBuilderAgents(session, { notifyWatchers = false } = {}) {
     const db = this.app.get('db');
     const agents = await listAgentsForSession(db, session.id);
+    // Session stop halts every agent here together. In-session observers (the parent
+    // of a subagent) are part of that stop, so waking them would undo it. External
+    // watchers still get a ping. Archive passes notifyWatchers false.
+    const excludeObserverAgentIds = notifyWatchers ? agents.map((row) => row.id) : [];
     for (const agent of agents) {
       if (agent.agent_type !== 'builder' && agent.agent_type !== 'subagent') continue;
       const active = agent.status === 'running' || agent.status === 'approval';
@@ -870,6 +874,9 @@ export class SessionsService extends KnexService {
       }
       if (active) {
         await setAgentTurnTerminal(this.app, agent, session.user_id, 'stopped');
+        if (notifyWatchers) {
+          await notifyAgentStopped(this.app, agent, session.user_id, { excludeObserverAgentIds });
+        }
       }
     }
   }
@@ -911,7 +918,7 @@ export class SessionsService extends KnexService {
       this._provisioningAbortSessionIds.add(session.id);
       await unstickProvisioningSessionRow(this.app, session.id);
     }
-    await this._stopAllBuilderAgents(session);
+    await this._stopAllBuilderAgents(session, { notifyWatchers: true });
     const builder = await getPrimaryBuilderAgent(this.app.get('db'), session.id);
     if (builder) {
       await setAgentTurnTerminal(this.app, builder, session.user_id, 'stopped');

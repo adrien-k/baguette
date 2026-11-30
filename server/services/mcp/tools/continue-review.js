@@ -43,6 +43,7 @@ export function createContinueReviewTool(ctx) {
             ...(args.additional_instructions != null
               ? { additional_instructions: args.additional_instructions }
               : {}),
+            ...(callerAgent?.id != null ? { caller_agent_id: callerAgent.id } : {}),
             ...(args.notify_parent === true
               ? {
                   notify_parent: true,

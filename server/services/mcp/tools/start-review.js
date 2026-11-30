@@ -53,6 +53,7 @@ export function createStartReviewTool(ctx) {
             ...(args.initial_prompt != null ? { initial_prompt: args.initial_prompt } : {}),
             ...(args.extra_prompt != null ? { extra_prompt: args.extra_prompt } : {}),
             ...(args.clear_previous_review === true ? { clear_previous_review: true } : {}),
+            ...(callerAgent?.id != null ? { caller_agent_id: callerAgent.id } : {}),
             ...(args.notify_parent === true
               ? {
                   notify_parent: true,

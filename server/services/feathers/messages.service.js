@@ -8,6 +8,11 @@ import { isApprovalResponseMessage } from '../../../shared/turn-model.js';
 import { scopeAgentDefaultFind, requireMessageIdentity } from './message-identity.js';
 import { agentSdkTurnStillOpen } from '../active-agent-session.js';
 import { getAgentById } from '../agents-db.js';
+import {
+  isObserverVisibleUserMessage,
+  mcpSenderAgentId,
+  notifyAgentObserversOfUserMessage,
+} from '../agent-observers-notify.js';
 import { rejectNonMcpMessageToSubagentBuilder } from '../agent-subagent-messages.js';
 import { primeReviewerUserMessageCreate } from '../reviewer-turn-prime.js';
 
@@ -129,6 +134,50 @@ async function assignTurn(context) {
   return assignTurnOnUserMessageCreate(context);
 }
 
+/** MCP sender plus any caller the create params asked us to skip (review start). */
+function excludedObserverIds(params, parsed) {
+  const ids = [];
+  const senderId = mcpSenderAgentId(parsed);
+  if (senderId != null) ids.push(senderId);
+  const extra = params?._excludeObserverAgentIds;
+  if (!Array.isArray(extra)) return ids;
+  for (const raw of extra) {
+    const id = Number(raw);
+    if (Number.isFinite(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/** Ping watchers so they know a new user message is driving this agent. */
+async function afterCreateNotifyAgentObserversOfUserMessage(context) {
+  if (!context.result || context.result.queued || context.result.type !== 'user') return context;
+  if (context.params._skipObserverNotify) return context;
+  const parsed = parsedUserMessage(context.result);
+  if (!isObserverVisibleUserMessage(parsed)) return context;
+
+  const agentId = context.result.agent_id;
+  if (agentId == null) return context;
+  const db = context.app.get('db');
+  const agent = await getAgentById(db, agentId);
+  if (!agent) return context;
+  const session = await db('sessions').where({ id: agent.session_id }).first();
+  const userId = session?.user_id ?? context.params.user?.id;
+  if (userId == null) return context;
+
+  try {
+    await notifyAgentObserversOfUserMessage(context.app, agent, userId, {
+      parsed,
+      excludeObserverAgentIds: excludedObserverIds(context.params, parsed),
+    });
+  } catch (err) {
+    logger.warn(
+      { agentId: agent.id, err: err?.message },
+      'Failed to notify agent observers of a user message'
+    );
+  }
+  return context;
+}
+
 const messagesHooks = {
   before: {
     all: [requireUser, scopeAgentDefaultFind, scopeBySessionUser],
@@ -147,6 +196,11 @@ const messagesHooks = {
   after: {
     find: [attachMessageAuthors],
     get: [attachMessageAuthors],
-    create: [attachMessageAuthors, afterCreateNotifySessions, afterCreateDispatchAgent],
+    create: [
+      attachMessageAuthors,
+      afterCreateNotifySessions,
+      afterCreateDispatchAgent,
+      afterCreateNotifyAgentObserversOfUserMessage,
+    ],
   },
 };
