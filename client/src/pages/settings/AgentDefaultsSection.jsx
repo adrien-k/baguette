@@ -208,13 +208,14 @@ export default function AgentDefaultsSection({ settings, onSave }) {
     <div className="space-y-6">
       <SettingsSection
         title="Session models"
-        description="Default builder and reviewer models for the dashboard, and the utility model for naming sessions, branches, and other small jobs."
+        description="Default builder and reviewer models for the dashboard, and the utility model for naming sessions, agents, branches, and other small jobs."
       >
         <div className="space-y-4">
           <div className="space-y-3 rounded-lg border border-line bg-control/30 p-4">
             <div>
               <h4 className="text-sm font-medium text-fg">Utility model</h4>
               <p className="text-xs text-faint mt-0.5">
+                Used to generate summaries from a prompt to name sessions, agents, branches, etc.
                 Leave unset to name with the session&apos;s builder model.
               </p>
             </div>
