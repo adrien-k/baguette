@@ -18,7 +18,9 @@ import {
   answerCallbackQuery,
   editMessageReplyMarkup,
   editMessageText,
+  prepareTelegramOutboundText,
 } from '../telegram.js';
+import { GITHUB_REF_WORD_JOINER } from '../../../shared/agent-display-title.js';
 import { getTelegramApiBaseUrl, getTelegramPollTimeoutSec } from '../../config.js';
 import { createMigratedTestDb } from '../../test-utils/db.js';
 import { up as migrationUp, down as migrationDown } from '../../migrations/109_integrations.js';
@@ -335,6 +337,22 @@ describe('splitTelegramMessage & sendMessage', () => {
       sendMessage(TOKEN, { chatId: 999, text: 'hi', parseMode: 'MarkdownV2' })
     ).rejects.toThrow(/chat not found/i);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('inserts a word joiner after # before digits on outbound text', async () => {
+    const fetchMock = mockTelegram({
+      ok: true,
+      result: { message_id: 301, chat: { id: 555 } },
+    });
+
+    await sendMessage(TOKEN, { chatId: 555, text: 'Fixes issue #42 and session #7' });
+
+    expect(prepareTelegramOutboundText('Fixes issue #42')).toBe(
+      `Fixes issue #${GITHUB_REF_WORD_JOINER}42`
+    );
+    expect(callBody(fetchMock, 0).text).toBe(
+      `Fixes issue #${GITHUB_REF_WORD_JOINER}42 and session #${GITHUB_REF_WORD_JOINER}7`
+    );
   });
 });
 

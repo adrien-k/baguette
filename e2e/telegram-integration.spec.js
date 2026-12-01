@@ -10,6 +10,7 @@ import {
   MOCK_E2E_TELEGRAM_OUTBOUND_TEXT,
   MOCK_E2E_TELEGRAM_SEND_PROMPT,
 } from '../shared/mock-agent-sdk.js';
+import { escapeGithubHashRefs } from '../shared/agent-display-title.js';
 import {
   createLocalRepo,
   devLogin,
@@ -202,7 +203,7 @@ test.describe('Telegram integration e2e', () => {
       m.text.includes(MOCK_E2E_TELEGRAM_OUTBOUND_TEXT)
     );
     expect(outboundMsg.chat_id).toBe(TEST_CHAT_ID);
-    expect(outboundMsg.text).toContain(`via baguette#${repoSessionId}`);
+    expect(outboundMsg.text).toContain(escapeGithubHashRefs(`via baguette#${repoSessionId}`));
     expect(outboundMsg.text).toContain(`/sessions/${repoSessionId}`);
 
     // 5. Inbound Telegram message -> unlinked handle ignored; linked @adrien handle creates Global session + Telegram prompt + repo restrictions + turn-end reply.
@@ -494,7 +495,7 @@ test.describe('Telegram integration e2e', () => {
       (m) =>
         m.message_id > askAnswerReply.message_id &&
         m.message_thread_id === firstTopicId &&
-        m.text.includes(`Archived session #${telegramSessionId}.`)
+        m.text.includes(escapeGithubHashRefs(`Archived session #${telegramSessionId}.`))
     );
     expect(archiveConfirmMsg.chat_id).toBe(TEST_CHAT_ID);
     await expect

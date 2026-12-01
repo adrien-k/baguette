@@ -22,13 +22,13 @@ export function agentDisplayTitle(agent) {
   return name || typeLabel;
 }
 
-/** U+2060 WORD JOINER — invisible; prevents GitHub from autolinking `#N` in markdown. */
+/** U+2060 WORD JOINER — invisible; prevents GitHub/Telegram from treating `#N` as links/tags. */
 export const GITHUB_REF_WORD_JOINER = '\u2060';
 
 const GITHUB_HASH_REF_RE = /#(?!\u2060)(\d+)/g;
 const GITHUB_ESCAPED_HASH_REF_RE = new RegExp(`#${GITHUB_REF_WORD_JOINER}(\\d+)`, 'g');
 
-/** Insert a word joiner after `#` before digits so GitHub does not autolink issue refs. */
+/** Insert a word joiner after `#` before digits so `#N` refs are not autolinked (GitHub, Telegram). */
 export function escapeGithubHashRefs(text) {
   if (text == null || text === '') return text ?? '';
   return String(text).replace(GITHUB_HASH_REF_RE, `#${GITHUB_REF_WORD_JOINER}$1`);

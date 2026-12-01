@@ -4,6 +4,7 @@
  * Pure network helpers only — no DB access. Callers pass a bot token.
  */
 import { getTelegramApiBaseUrl } from '../config.js';
+import { escapeGithubHashRefs } from '../../shared/agent-display-title.js';
 
 export const TELEGRAM_MAX_MESSAGE_LENGTH = 4096;
 
@@ -192,6 +193,11 @@ function isEntityParseError(err) {
   );
 }
 
+/** Escape `#N` digit refs so Telegram does not treat them as hashtag entities. */
+export function prepareTelegramOutboundText(text) {
+  return escapeGithubHashRefs(text);
+}
+
 /**
  * Sends a text message to a Telegram chat, automatically splitting messages longer than
  * 4096 chars and falling back to plain text if Telegram rejects formatted entities.
@@ -214,7 +220,7 @@ export async function sendMessage(
     throw new Error('A Telegram chatId is required to send a message.');
   }
 
-  const chunks = splitTelegramMessage(text);
+  const chunks = splitTelegramMessage(prepareTelegramOutboundText(text));
   const threadId = normalizeThreadId(messageThreadId);
   const messageIds = [];
   let resolvedChatId = chatId;
@@ -474,7 +480,7 @@ export async function editMessageText(
   const body = {
     chat_id: chatId,
     message_id: Number(messageId),
-    text: String(text ?? '').slice(0, 4096),
+    text: prepareTelegramOutboundText(String(text ?? '')).slice(0, 4096),
   };
   if (parseMode) body.parse_mode = parseMode;
   if (replyMarkup !== undefined) body.reply_markup = replyMarkup;
