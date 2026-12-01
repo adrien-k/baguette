@@ -4,6 +4,7 @@ import { promisify } from 'util';
 import fs from 'fs/promises';
 import { NotFound, BadRequest } from 'feathers/errors';
 import { applyCreateSessionApproval } from '../create-session-approval.js';
+import { applyRequestMcpServerApproval } from '../request-mcp-server-approval.js';
 import { KnexService } from '@feathersjs/knex';
 import { syncTelegramTopicClosedState, syncTelegramTopicTitle } from '../telegram-turn-fallback.js';
 const execFileAsync = promisify(execFile);
@@ -1686,6 +1687,19 @@ export class SessionsService extends KnexService {
       throw new BadRequest('decision must be approve or reject');
     }
     return applyCreateSessionApproval(this.app, session, { requestId, decision });
+  }
+
+  async respondRequestMcpServerApproval(data, params) {
+    const session = params.resolvedSession;
+    const requestId = data?.request_id;
+    const decision = data?.decision;
+    if (!requestId || typeof requestId !== 'string') {
+      throw new BadRequest('request_id is required');
+    }
+    if (decision !== 'approve' && decision !== 'reject') {
+      throw new BadRequest('decision must be approve or reject');
+    }
+    return applyRequestMcpServerApproval(this.app, session, { requestId, decision });
   }
 
   /**
@@ -3453,6 +3467,7 @@ export function registerSessionsService(app, path = 'sessions') {
       'recordGitPushApprovalOutcome',
       'resolveMcpActionApproval',
       'respondCreateSessionApproval',
+      'respondRequestMcpServerApproval',
       'archive',
       'restore',
       'getPrDetails',
@@ -3588,6 +3603,7 @@ const sessionsHooks = {
     recordGitPushApprovalOutcome: [resolveSessionFromData, requireOwnResolvedSession],
     resolveMcpActionApproval: [resolveSessionFromData, requireOwnResolvedSession],
     respondCreateSessionApproval: [resolveSessionFromData, requireOwnResolvedSession],
+    respondRequestMcpServerApproval: [resolveSessionFromData, requireOwnResolvedSession],
     archive: [resolveSessionFromData, requireOwnResolvedSession],
     restore: [resolveSessionFromData, requireOwnResolvedSession],
     getPrDetails: [resolveSessionFromData],

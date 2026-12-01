@@ -55,6 +55,16 @@ describe('baguetteToolPausesForUserAfterSuccess', () => {
     expect(baguetteToolPausesForUserAfterSuccess('GitPush', {}, result)).toBe(false);
   });
 
+  it('pauses for RequestMcpServer when approval is requested', () => {
+    const result = ok({ approval_requested: true, request_id: 'req-mcp' });
+    expect(baguetteToolPausesForUserAfterSuccess('RequestMcpServer', {}, result)).toBe(true);
+    expect(
+      baguetteToolPausesForUserAfterSuccess('mcp__baguette__RequestMcpServer', {}, result)
+    ).toBe(true);
+    const attached = ok({ already_attached: true, session_enabled: true });
+    expect(baguetteToolPausesForUserAfterSuccess('RequestMcpServer', {}, attached)).toBe(false);
+  });
+
   it('pauses for CreateSession and CreateSessionMessage when approval is requested', () => {
     const result = ok({ approval_requested: true, request_id: 'req-2' });
     expect(baguetteToolPausesForUserAfterSuccess('CreateSession', {}, result)).toBe(true);

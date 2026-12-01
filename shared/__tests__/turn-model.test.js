@@ -4,6 +4,7 @@ import {
   findLastTurnStartIndex,
   isApprovalResponseMessage,
   isGitPushOutcomeMessage,
+  isRequestMcpServerOutcomeMessage,
   isHumanUserMessage,
   isMcpUserMessage,
   isTurnStartingUserMessage,
@@ -185,6 +186,20 @@ describe('isGitPushOutcomeMessage', () => {
       content: 'GitPush approval resolved.\nOutcome: pushed.',
     };
     expect(isGitPushOutcomeMessage(msg)).toBe(true);
+    expect(isApprovalResponseMessage(msg)).toBe(true);
+    expect(isHumanUserMessage(msg)).toBe(false);
+    expect(isTurnStartingUserMessage(msg)).toBe(true);
+  });
+});
+
+describe('isRequestMcpServerOutcomeMessage', () => {
+  it('starts a turn without being treated as a human user reply', () => {
+    const msg = {
+      type: 'user',
+      subtype: 'request_mcp_server_outcome',
+      content: 'RequestMcpServer approval resolved.\nOutcome: approved.',
+    };
+    expect(isRequestMcpServerOutcomeMessage(msg)).toBe(true);
     expect(isApprovalResponseMessage(msg)).toBe(true);
     expect(isHumanUserMessage(msg)).toBe(false);
     expect(isTurnStartingUserMessage(msg)).toBe(true);

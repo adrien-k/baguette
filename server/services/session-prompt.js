@@ -125,6 +125,8 @@ async function userMcpSection(sessionRow, { db = null, agentSdk = null } = {}) {
     `These MCP servers are attached to this session's agents (tool names like \`mcp__${described[0].name}__<tool>\`). The user wrote this guidance in Settings → Integrations about when and why to use them:`,
     '',
     ...lines,
+    '',
+    'If you need another server this user already configured, call **`RequestMcpServer`** with its name. When the result is `approval_requested`, end your turn; it attaches on the next turn after the user approves. Do not fail the turn because a configured server is missing from this list.',
   ].join('\n');
 }
 

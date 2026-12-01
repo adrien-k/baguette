@@ -8,6 +8,7 @@ import {
   collectInteractiveToolsForDock,
   createSessionAwaitingApproval,
   gitPushAwaitingApproval,
+  requestMcpServerAwaitingApproval,
   isInteractiveDockToolCall,
   sessionActionAwaitingApproval,
 } from '../interactive-tools-dock.js';
@@ -95,6 +96,35 @@ describe('collectInteractiveToolsForDock', () => {
     const dock = collectInteractiveToolsForDock(messages);
     expect(dock).toHaveLength(1);
     expect(dock[0].id).toBe('create1');
+  });
+
+  it('pins RequestMcpServer while approval is requested', () => {
+    const messages = [
+      { type: 'user', content: 'need docs' },
+      mcpCall(
+        'mcp1',
+        'RequestMcpServer',
+        { name: 'docs' },
+        { ok: true, approval_requested: true, request_id: 'req-mcp', name: 'docs' }
+      ),
+    ];
+    const dock = collectInteractiveToolsForDock(messages);
+    expect(dock).toHaveLength(1);
+    expect(dock[0].id).toBe('mcp1');
+    expect(requestMcpServerAwaitingApproval(messages[1])).toBe(true);
+  });
+
+  it('does not pin RequestMcpServer after it is approved', () => {
+    const messages = [
+      { type: 'user', content: 'need docs' },
+      mcpCall(
+        'mcp1',
+        'RequestMcpServer',
+        { name: 'docs' },
+        { ok: true, approval_requested: false, approval_outcome: 'approved', name: 'docs' }
+      ),
+    ];
+    expect(collectInteractiveToolsForDock(messages)).toEqual([]);
   });
 
   it('pins GitPush while approval is requested', () => {

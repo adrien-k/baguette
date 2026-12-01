@@ -65,6 +65,11 @@ export function createSessionAwaitingApproval(msg) {
   return approvalToolAwaiting(msg, 'CreateSession');
 }
 
+/** RequestMcpServer waiting on the chat card (persisted result). */
+export function requestMcpServerAwaitingApproval(msg) {
+  return approvalToolAwaiting(msg, 'RequestMcpServer');
+}
+
 /** CreateSessionMessage / CreateAgentMessage waiting on inline Accept/Deny confirmation. */
 export function sessionActionAwaitingApproval(msg) {
   if (!SESSION_ACTION_APPROVAL_TOOLS.has(mcpToolShortName(msg))) return false;
@@ -89,6 +94,7 @@ export function isInteractiveDockToolCall(msg) {
   }
   if (gitPushAwaitingApproval(msg)) return true;
   if (createSessionAwaitingApproval(msg)) return true;
+  if (requestMcpServerAwaitingApproval(msg)) return true;
   if (sessionActionAwaitingApproval(msg)) return true;
   return false;
 }
@@ -111,6 +117,7 @@ export function collectInteractiveToolsForDock(messages) {
   let latestGitPushIndex = -1;
   let latestCreateSession = null;
   let latestCreateSessionIndex = -1;
+  const pendingMcpServers = [];
   const pendingSessionActions = [];
 
   for (let i = 0; i < messages.length; i++) {
@@ -123,6 +130,9 @@ export function collectInteractiveToolsForDock(messages) {
     if (createSessionAwaitingApproval(msg)) {
       latestCreateSession = msg;
       latestCreateSessionIndex = i;
+    }
+    if (requestMcpServerAwaitingApproval(msg)) {
+      pendingMcpServers.push(msg);
     }
     if (sessionActionAwaitingApproval(msg)) {
       pendingSessionActions.push(msg);
@@ -156,6 +166,7 @@ export function collectInteractiveToolsForDock(messages) {
   if (latestAskIndex >= 0) push(latestAsk);
   if (latestGitPushIndex >= 0) push(latestGitPush);
   if (latestCreateSessionIndex >= 0) push(latestCreateSession);
+  for (const msg of pendingMcpServers) push(msg);
   for (const msg of pendingSessionActions) push(msg);
 
   return out;

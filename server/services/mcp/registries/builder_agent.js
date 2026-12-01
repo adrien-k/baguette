@@ -43,6 +43,7 @@ import { createEditPlanTool } from '../tools/edit-plan.js';
 import { createReadPlanTool } from '../tools/read-plan.js';
 import { createCompletePlanTool } from '../tools/complete-plan.js';
 import { createConfigureMcpServerTool } from '../tools/configure-mcp-server.js';
+import { createRequestMcpServerTool } from '../tools/request-mcp-server.js';
 import { createStartReviewTool } from '../tools/start-review.js';
 import { createContinueReviewTool } from '../tools/continue-review.js';
 
@@ -106,6 +107,7 @@ export function buildBuilderAgentTools(
     createConfigRepoPromptTool(ctx),
     createUploadImageTool(ctx),
     createConfigureMcpServerTool(ctx),
+    createRequestMcpServerTool(ctx),
     createStartReviewTool(ctx),
     createContinueReviewTool(ctx),
   ];

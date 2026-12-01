@@ -13,6 +13,7 @@ import AskUserQuestionBlock from './AskUserQuestionBlock.tsx';
 import SubagentMcpToolBlock from './SubagentMcpToolBlock.tsx';
 import TaskMcpToolBlock from './TaskMcpToolBlock.tsx';
 import ConfigureMcpServerBlock from './ConfigureMcpServerBlock.tsx';
+import RequestMcpServerToolBlock from './RequestMcpServerToolBlock.jsx';
 import GitPushToolBlock from './GitPushToolBlock.tsx';
 import McpSessionActionApprovalBlock from './McpSessionActionApprovalBlock.tsx';
 import CreateSessionToolBlock from './CreateSessionToolBlock.jsx';
@@ -440,6 +441,17 @@ export default function BaguetteMcpToolBlock({
 
   if (toolShortName === 'ConfigureMcpServer') {
     return <ConfigureMcpServerBlock args={args} result={result} isError={isError} />;
+  }
+
+  if (toolShortName === 'RequestMcpServer') {
+    return (
+      <RequestMcpServerToolBlock
+        args={args}
+        result={result}
+        isError={isError}
+        sessionId={sessionId}
+      />
+    );
   }
 
   if (toolShortName === 'GitPush') {

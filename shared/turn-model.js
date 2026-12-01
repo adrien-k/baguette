@@ -31,8 +31,13 @@ export function isCreateSessionOutcomeMessage(parsed) {
   return parsed?.type === 'user' && parsed.subtype === 'create_session_outcome';
 }
 
+/** Server-initiated message reporting the outcome of a RequestMcpServer approval card. */
+export function isRequestMcpServerOutcomeMessage(parsed) {
+  return parsed?.type === 'user' && parsed.subtype === 'request_mcp_server_outcome';
+}
+
 /**
- * Reply that continues a turn paused for user approval (questions, plan confirmation, GitPush, CreateSession).
+ * Reply that continues a turn paused for user approval (questions, plan confirmation, GitPush, CreateSession, RequestMcpServer).
  * These may arrive while that turn is still finishing, or after it has ended.
  */
 const APPROVAL_RESPONSE_SUBTYPES = new Set([
@@ -40,6 +45,7 @@ const APPROVAL_RESPONSE_SUBTYPES = new Set([
   'plan_proceed',
   'git_push_outcome',
   'create_session_outcome',
+  'request_mcp_server_outcome',
 ]);
 
 export function isApprovalResponseMessage(parsed) {
@@ -76,6 +82,7 @@ export function isHumanUserMessage(parsed) {
   if (isMcpUserMessage(parsed)) return false;
   if (isGitPushOutcomeMessage(parsed)) return false;
   if (isCreateSessionOutcomeMessage(parsed)) return false;
+  if (isRequestMcpServerOutcomeMessage(parsed)) return false;
   if (typeof parsed.content === 'string') return true;
   if (Array.isArray(parsed.content)) {
     return !parsed.content.some((b) => b.type === 'tool_result');

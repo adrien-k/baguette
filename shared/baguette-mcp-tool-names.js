@@ -70,6 +70,7 @@ export const BAGUETTE_MCP_TOOL_NAMES = new Set([
   'ListPlans',
   'CompletePlan',
   'ConfigureMcpServer',
+  'RequestMcpServer',
 ]);
 
 export const TURN_ENDING_BAGUETTE_TOOLS = new Set(['AskUserQuestions', 'CreatePlan', 'EditPlan']);
@@ -101,6 +102,7 @@ const APPROVAL_GATED_BAGUETTE_TOOLS = new Set([
   'CreateSession',
   'CreateSessionMessage',
   'CreateAgentMessage',
+  'RequestMcpServer',
 ]);
 
 function approvalRequestedInResult(result) {

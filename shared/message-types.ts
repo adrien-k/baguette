@@ -189,13 +189,13 @@ export type UserMessagePayload = {
   title?: string;
   /**
    * `null` is allowed to mirror the nullable `session_messages.subtype` column.
-   * Approval replies use `ask_user_answer`, `plan_proceed`, `git_push_outcome`, or `create_session_outcome`.
+   * Approval replies use `ask_user_answer`, `plan_proceed`, `git_push_outcome`, `create_session_outcome`, or `request_mcp_server_outcome`.
    */
   subtype?: string | null;
   /** Populated for `subtype: ask_user_answer` (AskUserQuestions replies). */
   answers?: { question?: string; value?: string }[];
-  /** Populated for `subtype: git_push_outcome` and `create_session_outcome`. */
-  outcome?: 'pushed' | 'canceled' | 'failed' | 'created';
+  /** Populated for approval outcome subtypes (`git_push_outcome`, `create_session_outcome`, `request_mcp_server_outcome`). */
+  outcome?: 'pushed' | 'canceled' | 'failed' | 'created' | 'approved' | 'rejected';
   request_id?: string | null;
   target_branch?: string | null;
   source_branch?: string | null;

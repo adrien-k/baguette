@@ -320,6 +320,7 @@ describe('builder MCP tool registry', () => {
     expect(names).not.toContain('PrUpsert');
     expect(names).toContain('UpdateSession');
     expect(names).toContain('ConfigureMcpServer');
+    expect(names).toContain('RequestMcpServer');
     expect(names).toContain('StartReview');
     expect(names).toContain('ContinueReview');
     const push = tools.find((t) => t.name === 'GitPush');
@@ -408,6 +409,7 @@ describe('builder MCP tool registry', () => {
     expect(names).toContain('PrRead');
     expect(names).toContain('RunTask');
     expect(names).toContain('ConfigureMcpServer');
+    expect(names).toContain('RequestMcpServer');
     expect(names).toContain('CreateIssue');
     expect(names).toContain('UpdateIssue');
     expect(names).not.toContain('UpdateIssueStatus');

@@ -65,6 +65,17 @@ export function buildCreateSessionOutcomeMessageJson(content, outcomeFields = {}
   });
 }
 
+/** RequestMcpServer approval resolution posted back to the agent (server-initiated). */
+export function buildRequestMcpServerOutcomeMessageJson(content, outcomeFields = {}) {
+  return JSON.stringify({
+    type: 'user',
+    subtype: 'request_mcp_server_outcome',
+    content: String(content),
+    ...outcomeFields,
+    message: { role: 'user', content: String(content) },
+  });
+}
+
 /**
  * Resolve `agent_id` for a session message create; defaults to the primary builder.
  * @param {import('knex').Knex} db
