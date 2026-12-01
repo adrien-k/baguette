@@ -12,6 +12,7 @@ import { computeNextRun, normalizeSchedule, parseDaysOfWeek } from '../loop-sche
 import logger from '../../logger.js';
 import { turnModelCreateFields } from '../../../shared/turn-model.js';
 import { buildLoopUserMessageJson } from '../../../shared/loop-user-message.js';
+import { formatLoopSessionLabel } from '../../../shared/loop-session-label.js';
 import { sessionMessageIdentity } from './message-create-fields.js';
 import { getAgentServiceForSession } from '../agent-session-routing.js';
 import { postLastMessageLimitedLoopTurn } from '../loop-last-message-context.js';
@@ -152,8 +153,15 @@ class LoopsService extends KnexService {
     }
   }
 
-  _startSession(loop, user) {
-    return this.app.service('sessions').create(sessionDataFromLoop(loop), { user });
+  async _startSession(loop, user) {
+    const db = this.app.get('db');
+    let runNumber = 1;
+    if (!loop.single_session) {
+      const row = await db('sessions').where({ loop_id: loop.id }).count('* as count').first();
+      runNumber = Number(row?.count ?? 0) + 1;
+    }
+    const label = formatLoopSessionLabel(loop, runNumber);
+    return this.app.service('sessions').create(sessionDataFromLoop(loop, { label }), { user });
   }
 
   /**
@@ -293,7 +301,7 @@ function loopSchedule(loop) {
 }
 
 /** The `sessions.create` payload for one run of `loop`. */
-function sessionDataFromLoop(loop) {
+function sessionDataFromLoop(loop, { label } = {}) {
   const initialMessage =
     loop.single_session && loop.initial_message?.trim() ? loop.initial_message.trim() : null;
   const initialPrompt = initialMessage ? `${initialMessage}\n\n${loop.prompt}` : loop.prompt;
@@ -305,6 +313,7 @@ function sessionDataFromLoop(loop) {
     usage_limit_action: loop.usage_limit_action ?? 'stop',
     usage_limit: loop.usage_limit ?? null,
   };
+  if (label) data.label = label;
   if (loop.is_global) {
     data.is_global = true;
   } else {

@@ -2747,13 +2747,18 @@ async function provisionGlobalSession(app, session, params) {
     is_global: true,
   };
   if (hasInitialPrompt(session.initial_prompt)) {
-    try {
-      const result = await generateSessionMetadataForProvisioning(app, session, params.user);
-      if (result.label) patch.label = result.label;
-    } catch (err) {
-      logger.error(err, 'Metadata generation error (non-fatal)');
+    const loopPresetLabel = session.loop_id != null && session.label?.trim();
+    if (loopPresetLabel) {
+      patch.label = session.label;
+    } else {
+      try {
+        const result = await generateSessionMetadataForProvisioning(app, session, params.user);
+        if (result.label) patch.label = result.label;
+      } catch (err) {
+        logger.error(err, 'Metadata generation error (non-fatal)');
+      }
+      if (!patch.label) patch.label = 'Global session';
     }
-    if (!patch.label) patch.label = 'Global session';
   } else {
     patch.label = defaultSessionLabelWithoutPrompt(session.id);
   }
@@ -2833,15 +2838,23 @@ async function provisionSessionEnvironment(app, session, params) {
     const fallbackBranch = taskBranchForShortId(branchPrefix, shortId);
     let remoteName =
       session.remote_branch || sanitizeBranchName(requestedBranchName, fallbackBranch);
+    const loopPresetLabel = session.loop_id != null && session.label?.trim();
     if (hasInitialPrompt(session.initial_prompt)) {
-      try {
-        const result = await generateSessionMetadataForProvisioning(app, session, user);
-        if (result.label) patch.label = result.label;
+      if (loopPresetLabel) {
+        patch.label = session.label;
         if (!requestedBranchName && !session.remote_branch) {
-          remoteName = result.branchName ? `${branchPrefix}${result.branchName}` : fallbackBranch;
+          remoteName = fallbackBranch;
         }
-      } catch (err) {
-        logger.error(err, 'Metadata generation error (non-fatal)');
+      } else {
+        try {
+          const result = await generateSessionMetadataForProvisioning(app, session, user);
+          if (result.label) patch.label = result.label;
+          if (!requestedBranchName && !session.remote_branch) {
+            remoteName = result.branchName ? `${branchPrefix}${result.branchName}` : fallbackBranch;
+          }
+        } catch (err) {
+          logger.error(err, 'Metadata generation error (non-fatal)');
+        }
       }
     } else {
       patch.label = defaultSessionLabelWithoutPrompt(session.id);

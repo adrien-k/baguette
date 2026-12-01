@@ -613,6 +613,7 @@ describe('Loops service', () => {
       expect(sessionsCreate).toHaveBeenCalledWith(
         expect.objectContaining({
           loop_id: loop.id,
+          label: 'Loop run #1',
           repo_full_name: 'test/repo',
           base_branch: 'main',
           initial_prompt: 'Check the dependencies',
@@ -629,6 +630,44 @@ describe('Loops service', () => {
       expect(row.last_session_id).toBe(77);
       expect(row.last_run_at).toBeTruthy();
       expect(new Date(row.next_run_at).getTime()).toBeGreaterThan(Date.now());
+    });
+
+    it('names spawned sessions after the loop (with a counter for multi-session loops)', async () => {
+      const loop = await makeDueLoop({ name: 'Weekly audit' });
+      await app.service('loops').runDue();
+      expect(sessionsCreate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ label: 'Weekly audit #1' }),
+        expect.anything()
+      );
+
+      sessionsCreate.mockClear();
+      await insertTestSession(db, {
+        user_id: aliceId,
+        repo_full_name: 'test/repo',
+        base_branch: 'main',
+        loop_id: loop.id,
+        short_id: 'prev01',
+        status: 'completed',
+        initial_prompt: 'x',
+        label: 'Weekly audit #1',
+      });
+      await db('loops')
+        .where({ id: loop.id })
+        .update({ next_run_at: new Date(Date.now() - 60_000).toISOString() });
+      await app.service('loops').runDue();
+      expect(sessionsCreate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ label: 'Weekly audit #2' }),
+        expect.anything()
+      );
+    });
+
+    it('uses only the loop name for single-session loops that spawn a new session', async () => {
+      await makeDueLoop({ name: 'Daily sweep', single_session: true });
+      await app.service('loops').runDue();
+      expect(sessionsCreate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ label: 'Daily sweep' }),
+        expect.anything()
+      );
     });
 
     it('passes the loop usage_limit_action to every session it starts', async () => {
