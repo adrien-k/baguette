@@ -37,7 +37,7 @@ export async function buildBaguetteToolList(
     ...buildBuilderAgentTools(session, app, { slackApps, telegramIntegrations, agent }),
   ];
 
-  let wrapped = wrapBaguetteToolList(session, app, tools);
+  let wrapped = wrapBaguetteToolList(session, app, tools, { agent });
   if (isGlobalSession(session)) {
     const excluded = new Set(GLOBAL_SESSION_EXCLUDED_MCP_TOOLS);
     if (session?.integration_id != null) {

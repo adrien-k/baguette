@@ -76,14 +76,19 @@ describe('wrapBaguetteToolList', () => {
         },
       };
       const session = { id: 42, user_id: 7 };
-      const tools = wrapBaguetteToolList(session, app, [
-        {
-          name: 'AskUserQuestions',
-          description: 'ask',
-          schema: {},
-          handler: async () => ({ ok: true }),
-        },
-      ]);
+      const tools = wrapBaguetteToolList(
+        session,
+        app,
+        [
+          {
+            name: 'AskUserQuestions',
+            description: 'ask',
+            schema: {},
+            handler: async () => ({ ok: true }),
+          },
+        ],
+        { agent: builder }
+      );
 
       await tools[0].handler({ questions: [{ question: 'Go?' }] });
 
@@ -93,6 +98,71 @@ describe('wrapBaguetteToolList', () => {
       expect(abort).not.toHaveBeenCalled();
     }
   );
+
+  it('marks the calling secondary builder, not the primary, when both turns are active', async () => {
+    patchAgentInternal.mockClear();
+    const primaryState = { channel: 'chat', endTurnAwaitingUser: false, agentId: 5 };
+    const secondaryState = { channel: 'chat', endTurnAwaitingUser: false, agentId: 99 };
+    const primary = {
+      id: 5,
+      agent_sdk: 'cursor',
+      agent_type: 'builder',
+      is_primary: 1,
+      session_id: 42,
+    };
+    const secondary = {
+      id: 99,
+      agent_sdk: 'cursor',
+      agent_type: 'builder',
+      is_primary: 0,
+      session_id: 42,
+    };
+    const getActiveSession = vi.fn((key) => {
+      if (key === 42) return primaryState;
+      if (key === 99) return secondaryState;
+      return null;
+    });
+    const app = {
+      get: (key) => {
+        if (key === 'db') {
+          return makeDb({
+            sessionRow: { id: 42 },
+            builder: primary,
+            reviewer: null,
+            extraAgents: [secondary],
+          });
+        }
+        return undefined;
+      },
+      service: (name) => {
+        if (name === 'cursor-agent') return { getActiveSession };
+        return null;
+      },
+    };
+    const session = { id: 42, user_id: 7 };
+    const tools = wrapBaguetteToolList(
+      session,
+      app,
+      [
+        {
+          name: 'AskUserQuestions',
+          description: 'ask',
+          schema: {},
+          handler: async () => ({ ok: true }),
+        },
+      ],
+      { agent: secondary }
+    );
+
+    await tools[0].handler({ questions: [{ question: 'Go?' }] });
+
+    expect(getActiveSession).toHaveBeenCalledWith(99);
+    expect(getActiveSession).not.toHaveBeenCalledWith(42);
+    expect(secondaryState.endTurnAwaitingUser).toBe(true);
+    expect(primaryState.endTurnAwaitingUser).toBe(false);
+    expect(patchAgentInternal).toHaveBeenCalledWith(app, 99, { status: 'approval' }, 7);
+    expect(patchAgentInternal).not.toHaveBeenCalledWith(app, 5, { status: 'approval' }, 7);
+  });
 
   it('finds review-turn active session state via reviewTurnKey', { timeout: 20_000 }, async () => {
     const sessionState = { turnChannel: 'review', endTurnAwaitingUser: false };

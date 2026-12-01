@@ -19,50 +19,52 @@ async function agentServiceForSdk(app, sdk) {
   }
 }
 
-async function resolveActiveSessionState(app, sessionId) {
-  const db = app.get('db');
-  const candidates = [];
-
-  const agents = await listAgentsForSession(db, sessionId);
-  for (const agent of agents) {
-    if (!agent.agent_sdk) continue;
-    if (agent.agent_type === 'reviewer') {
-      candidates.push({
-        sdk: agent.agent_sdk,
-        keys: [reviewTurnKey(agent.id)],
-        agentId: agent.id,
-      });
-    } else if (agent.agent_type === 'builder' || agent.agent_type === 'subagent') {
-      candidates.push({
-        sdk: agent.agent_sdk,
-        keys: [builderChatActiveKey(agent)],
-        agentId: agent.id,
-      });
-    }
-  }
-
-  for (const { sdk, keys, agentId } of candidates) {
-    const agentService = await agentServiceForSdk(app, sdk);
-    if (!agentService?.getActiveSession) continue;
-    for (const key of keys) {
-      const state = agentService.getActiveSession(key);
-      if (state) {
-        if (!state.agentId) state.agentId = agentId;
-        return state;
-      }
-    }
+function activeKeyForAgent(agent) {
+  if (agent.agent_type === 'reviewer') return reviewTurnKey(agent.id);
+  if (agent.agent_type === 'builder' || agent.agent_type === 'subagent') {
+    return builderChatActiveKey(agent);
   }
   return null;
 }
 
-async function markAwaitingUserAfterTurnEndingBaguetteTool(app, session) {
+async function resolveStateForAgent(app, agent) {
+  if (!agent?.agent_sdk) return null;
+  const key = activeKeyForAgent(agent);
+  if (key == null) return null;
+  const agentService = await agentServiceForSdk(app, agent.agent_sdk);
+  if (!agentService?.getActiveSession) return null;
+  const state = agentService.getActiveSession(key);
+  if (!state) return null;
+  if (!state.agentId) state.agentId = agent.id;
+  return state;
+}
+
+/** When the caller agent is unknown, pick the only in-memory turn for this session. */
+async function resolveSoleActiveSessionState(app, sessionId) {
+  const db = app.get('db');
+  const agents = await listAgentsForSession(db, sessionId);
+  const matches = [];
+  for (const agent of agents) {
+    const state = await resolveStateForAgent(app, agent);
+    if (state) matches.push(state);
+  }
+  if (matches.length === 1) return matches[0];
+  return null;
+}
+
+async function resolveActiveSessionState(app, sessionId, callerAgent = null) {
+  if (callerAgent) return resolveStateForAgent(app, callerAgent);
+  return resolveSoleActiveSessionState(app, sessionId);
+}
+
+async function markAwaitingUserAfterTurnEndingBaguetteTool(app, session, callerAgent = null) {
   const sessionId = session.id;
   const userId = session.user_id;
-  const sessionState = await resolveActiveSessionState(app, sessionId);
+  const sessionState = await resolveActiveSessionState(app, sessionId, callerAgent);
   await markAwaitingUserAfterTurnEndingTool(app, sessionId, userId, sessionState);
 }
 
-function wrapBaguetteToolHandler(session, app, name, handler) {
+function wrapBaguetteToolHandler(session, app, name, handler, callerAgent = null) {
   return async (args) => {
     const result = await handler(args);
     const sessionPath = resolveDataDirRelativePath(session.session_path) || session.session_path;
@@ -77,17 +79,17 @@ function wrapBaguetteToolHandler(session, app, name, handler) {
       baguetteToolPausesForUserAfterSuccess(name, args, guarded) &&
       baguetteMcpToolSucceeded(guarded)
     ) {
-      await markAwaitingUserAfterTurnEndingBaguetteTool(app, session);
+      await markAwaitingUserAfterTurnEndingBaguetteTool(app, session, callerAgent);
     }
     return guarded;
   };
 }
 
-export function wrapBaguetteToolList(session, app, toolList) {
+export function wrapBaguetteToolList(session, app, toolList, { agent = null } = {}) {
   return toolList.map(({ name, description, schema, handler }) => ({
     name,
     description,
     schema,
-    handler: wrapBaguetteToolHandler(session, app, name, handler),
+    handler: wrapBaguetteToolHandler(session, app, name, handler, agent),
   }));
 }
