@@ -7,6 +7,7 @@ import {
   isRequestMcpServerOutcomeMessage,
   isHumanUserMessage,
   isMcpUserMessage,
+  queuesWhileAwaitingApproval,
   isTurnStartingUserMessage,
   requireTurnModelFromRow,
   resolveTurnModel,
@@ -175,6 +176,31 @@ describe('isMcpUserMessage', () => {
     const mcp = { type: 'user', source: 'mcp', content: 'ping' };
     expect(isMcpUserMessage(mcp)).toBe(true);
     expect(isHumanUserMessage(mcp)).toBe(false);
+  });
+});
+
+describe('queuesWhileAwaitingApproval', () => {
+  it('holds MCP and Baguette wake-ups, including a same-session subagent', () => {
+    const chat = { type: 'user', content: 'hello' };
+    const mcp = { type: 'user', source: 'mcp', subtype: 'mcp', content: 'ping' };
+    const cross = {
+      type: 'user',
+      source: 'baguette',
+      subtype: 'baguette',
+      content: 'finished',
+      mcp_sender: { kind: 'session', session_id: 9, session_label: 'other' },
+    };
+    const subagent = {
+      type: 'user',
+      source: 'baguette',
+      subtype: 'baguette',
+      content: 'subagent finished',
+      mcp_sender: { kind: 'session', session_id: 4, session_label: 'this' },
+    };
+    expect(queuesWhileAwaitingApproval(chat)).toBe(false);
+    expect(queuesWhileAwaitingApproval(mcp)).toBe(true);
+    expect(queuesWhileAwaitingApproval(cross)).toBe(true);
+    expect(queuesWhileAwaitingApproval(subagent)).toBe(true);
   });
 });
 

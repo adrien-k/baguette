@@ -529,6 +529,88 @@ describe('Messages service - agent_id scoping and queue', () => {
     expect(result.queued).toBeUndefined();
     const queued = await db('queued_messages').where({ session_id: sessionId });
     expect(queued).toHaveLength(0);
+    const builder = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();
+    expect(builder.status).toBe('running');
+  });
+
+  it('queues an MCP message while the agent is awaiting approval', async () => {
+    await db('agents')
+      .where({ session_id: sessionId, is_primary: 1 })
+      .update({ status: 'approval', active_turn_id: null });
+
+    const result = await app.service('messages').create(
+      {
+        session_id: sessionId,
+        type: 'user',
+        subtype: 'mcp',
+        message_json: buildMcpUserMessageJson('from mcp'),
+        ...(await builderFields()),
+      },
+      params({ id: userId })
+    );
+
+    expect(result).toEqual({ queued: true });
+    const queued = await db('queued_messages').where({ session_id: sessionId, kind: 'turn' });
+    expect(queued).toHaveLength(1);
+    expect(JSON.parse(queued[0].message_json).source).toBe('mcp');
+    const builder = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();
+    expect(builder.status).toBe('approval');
+  });
+
+  it('queues a cross-session wake-up while the agent is awaiting approval', async () => {
+    await db('agents')
+      .where({ session_id: sessionId, is_primary: 1 })
+      .update({ status: 'approval', active_turn_id: null });
+
+    const result = await app.service('messages').create(
+      {
+        session_id: sessionId,
+        type: 'user',
+        subtype: 'baguette',
+        message_json: JSON.stringify({
+          type: 'user',
+          source: 'baguette',
+          subtype: 'baguette',
+          content: 'Session "other" finished.',
+          mcp_sender: { kind: 'session', session_id: otherSessionId, session_label: 'other' },
+        }),
+        ...(await builderFields()),
+      },
+      { user: { id: userId } }
+    );
+
+    expect(result).toEqual({ queued: true });
+    const builder = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();
+    expect(builder.status).toBe('approval');
+  });
+
+  it('queues a same-session Baguette message while the agent is awaiting approval', async () => {
+    await db('agents')
+      .where({ session_id: sessionId, is_primary: 1 })
+      .update({ status: 'approval', active_turn_id: null });
+
+    const result = await app.service('messages').create(
+      {
+        session_id: sessionId,
+        type: 'user',
+        subtype: 'baguette',
+        message_json: JSON.stringify({
+          type: 'user',
+          source: 'baguette',
+          subtype: 'baguette',
+          content: 'Subagent finished.',
+          mcp_sender: { kind: 'session', session_id: sessionId, session_label: 'this' },
+        }),
+        ...(await builderFields()),
+      },
+      { user: { id: userId } }
+    );
+
+    expect(result).toEqual({ queued: true });
+    const queued = await db('queued_messages').where({ session_id: sessionId, kind: 'turn' });
+    expect(queued).toHaveLength(1);
+    const builder = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();
+    expect(builder.status).toBe('approval');
   });
 
   it('rejects create without required identity fields', async () => {

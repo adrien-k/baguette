@@ -21,6 +21,16 @@ export function isMcpUserMessage(parsed) {
   return parsed?.type === 'user' && (parsed.source === 'mcp' || parsed.subtype === 'mcp');
 }
 
+/**
+ * MCP sends and Baguette wake-ups (including a same-session subagent finishing)
+ * wait in the turn queue while the agent is awaiting approval. A message typed
+ * in this chat is delivered immediately.
+ * @param {object|null|undefined} parsed
+ */
+export function queuesWhileAwaitingApproval(parsed) {
+  return isMcpUserMessage(parsed) || isBaguetteUserMessage(parsed);
+}
+
 /** Server-initiated message reporting the outcome of a GitPush approval modal. */
 export function isGitPushOutcomeMessage(parsed) {
   return parsed?.type === 'user' && parsed.subtype === 'git_push_outcome';

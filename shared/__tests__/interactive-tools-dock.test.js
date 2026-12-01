@@ -217,7 +217,36 @@ describe('collectInteractiveToolsForDock', () => {
     expect(dock[0].id).toBe('push-envelope');
   });
 
-  it('keeps pending GitPush pinned after a later turn starts', () => {
+  it('unpins a pending approval after a human chat message', () => {
+    const push = mcpCall(
+      'push1',
+      'GitPush',
+      {},
+      { ok: true, approval_requested: true, request_id: 'req-2' }
+    );
+    const create = mcpCall(
+      'create1',
+      'CreateSession',
+      {},
+      { ok: true, approval_requested: true, request_id: 'req-cs' }
+    );
+    const send = mcpCall(
+      'send1',
+      'CreateAgentMessage',
+      {},
+      { ok: true, approval_requested: true, request_id: 'req-send' }
+    );
+    const pending = [{ type: 'user', content: 'ship it' }, push, create, send];
+    expect(collectInteractiveToolsForDock(pending).map((d) => d.id)).toEqual([
+      'push1',
+      'create1',
+      'send1',
+    ]);
+    const afterChat = [...pending, { type: 'user', content: 'also update the PR title' }];
+    expect(collectInteractiveToolsForDock(afterChat)).toEqual([]);
+  });
+
+  it('keeps a pending approval pinned after MCP or Baguette messages', () => {
     const push = mcpCall(
       'push1',
       'GitPush',
@@ -227,7 +256,21 @@ describe('collectInteractiveToolsForDock', () => {
     const messages = [
       { type: 'user', content: 'push' },
       push,
-      { type: 'user', content: 'also update the PR title' },
+      { type: 'user', source: 'mcp', subtype: 'mcp', content: 'from another agent' },
+      {
+        type: 'user',
+        source: 'baguette',
+        subtype: 'baguette',
+        content: 'Session "other" finished.',
+        mcp_sender: { kind: 'session', session_id: 99, session_label: 'other' },
+      },
+      {
+        type: 'user',
+        source: 'baguette',
+        subtype: 'baguette',
+        content: 'Subagent finished.',
+        mcp_sender: { kind: 'session', session_id: 1, session_label: 'this' },
+      },
     ];
     const dock = collectInteractiveToolsForDock(messages);
     expect(dock).toHaveLength(1);

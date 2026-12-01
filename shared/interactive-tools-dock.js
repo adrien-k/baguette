@@ -123,6 +123,9 @@ export function collectInteractiveToolsForDock(messages) {
   for (let i = 0; i < messages.length; i++) {
     const msg = messages[i];
     if (msg.type !== 'tool_call') continue;
+    // A later message typed in this chat unpins the card. MCP and Baguette
+    // rows are not human replies, so a pending approval stays pinned.
+    if (hasHumanUserReplyAfter(messages, i)) continue;
     if (gitPushAwaitingApproval(msg)) {
       latestGitPush = msg;
       latestGitPushIndex = i;

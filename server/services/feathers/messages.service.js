@@ -4,7 +4,10 @@ import { requireUser, scopeBySessionUser } from './hooks.js';
 import { attachMessageAuthors, requireOwnSessionForWrite } from './shared-access.js';
 import { MESSAGES_PAGINATE } from '../../config.js';
 import { assignTurnOnUserMessageCreate } from '../../../shared/turn-assignment.js';
-import { isApprovalResponseMessage } from '../../../shared/turn-model.js';
+import {
+  isApprovalResponseMessage,
+  queuesWhileAwaitingApproval,
+} from '../../../shared/turn-model.js';
 import { scopeAgentDefaultFind, requireMessageIdentity } from './message-identity.js';
 import { agentSdkTurnStillOpen } from '../active-agent-session.js';
 import { getAgentById } from '../agents-db.js';
@@ -75,10 +78,14 @@ async function shouldQueueTurnMessage(context) {
 
   const parsed = parsedUserMessage(context.data);
   const approvalResponse = isApprovalResponseMessage(parsed);
-  // Internal creates (no provider) dispatch immediately, except approval replies:
-  // those share the client path so they queue while the approving turn is still open
-  // and start a turn as soon as it has ended.
-  if (!context.params?.provider && !approvalResponse) return false;
+  const holdForApproval = queuesWhileAwaitingApproval(parsed);
+  // Internal creates (no provider) dispatch immediately, except:
+  // - approval replies, which queue while the approving turn is still open
+  //   and start a turn as soon as it has ended
+  // - MCP and Baguette messages (cross-session or same-session), which queue while
+  //   the agent is awaiting approval so they do not clear that wait. A running
+  //   turn still accepts them inline.
+  if (!context.params?.provider && !approvalResponse && !holdForApproval) return false;
 
   const db = context.app.get('db');
   const session = await db('sessions').where({ id: context.data.session_id }).first();
@@ -87,6 +94,10 @@ async function shouldQueueTurnMessage(context) {
   const agentId = context.data.agent_id;
   const agent = agentId ? await getAgentById(db, agentId) : null;
   if (!agent) return false;
+
+  if (holdForApproval && agent.status === 'approval' && !approvalResponse) return true;
+
+  if (!context.params?.provider && !approvalResponse) return false;
 
   const queueable =
     agent.status === 'running' ||
