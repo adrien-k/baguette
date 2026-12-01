@@ -11,6 +11,9 @@ const REVIEWER_BAGUETTE_MCP_ALLOWED = new Set([
   'ReadIssue',
   'UpdateIssue',
   'CloseIssue',
+  'PrComments',
+  'PrComment',
+  'EditPrComment',
 ]);
 
 describe('reviewer Claude allowedTools vs MCP tool list', () => {

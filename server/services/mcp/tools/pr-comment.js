@@ -6,12 +6,15 @@ import { ok, fail } from '../lib/result.js';
 
 const execFileAsync = promisify(execFile);
 
-export function createPrCommentTool(ctx) {
+export function createPrCommentTool(ctx, { forReviewer = false } = {}) {
   const { getSession, getToken, requireGitHubApi, withSessionHeader, absoluteSessionPath } = ctx;
+  const builderDescription =
+    'Post a comment on the pull request. Omit path/line for a general PR comment; provide both to post an inline comment on a specific line.';
+  const reviewerDescription =
+    'Post a comment on the pull request when the user explicitly asked in this turn (including posting review results on GitHub). Otherwise use CreateIssue for findings. Omit path/line for a general PR comment; provide both for an inline comment on a specific line.';
   return {
     name: 'PrComment',
-    description:
-      'Post a comment on the pull request. Omit path/line for a general PR comment; provide both to post an inline comment on a specific line.',
+    description: forReviewer ? reviewerDescription : builderDescription,
     schema: {
       body: z.string().describe('Comment text (markdown supported)'),
       path: z

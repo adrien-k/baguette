@@ -53,6 +53,15 @@ beforeEach(async () => {
 });
 
 describe('reviewer issue MCP tools', () => {
+  it('exposes GitHub PR comment tools with reviewer-only write guidance', async () => {
+    const tools = buildReviewerIssueMcpTools(session, app);
+    const prComment = tools.find((t) => t.name === 'PrComment');
+    const editPr = tools.find((t) => t.name === 'EditPrComment');
+    expect(tools.some((t) => t.name === 'PrComments')).toBe(true);
+    expect(prComment?.description).toMatch(/explicitly asked/);
+    expect(editPr?.description).toMatch(/explicitly asked/);
+  });
+
   it('exposes CurrentSessionInfo with read-only worktree rules', async () => {
     const tools = buildReviewerIssueMcpTools(session, app);
     const infoTool = tools.find((t) => t.name === 'CurrentSessionInfo');

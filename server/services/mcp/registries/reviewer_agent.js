@@ -7,6 +7,9 @@ import { createCloseIssueTool } from '../tools/close-issue.js';
 import { buildSessionIssueReadTools } from './base_agent.js';
 import { createAccountContext } from '../lib/account-context.js';
 import { createListSkillsTool, createReadSkillTool } from '../tools/skills.js';
+import { createPrCommentsTool } from '../tools/pr-comments.js';
+import { createPrCommentTool } from '../tools/pr-comment.js';
+import { createEditPrCommentTool } from '../tools/edit-pr-comment.js';
 
 function loadSessionRow(session, app) {
   return async () => {
@@ -17,8 +20,9 @@ function loadSessionRow(session, app) {
 
 /** Review-tab agent MCP tools. */
 export function buildReviewerAgentTools(session, app, turnAgent = {}) {
+  const callerAgent = { agent_type: 'reviewer', ...turnAgent };
   const h = createIssueHandlers(session, app, turnAgent);
-  const ctx = createSessionAgentContext(session, app);
+  const ctx = createSessionAgentContext(session, app, { callerAgent });
   const account = createAccountContext({ id: session.user_id }, app, { callerSession: session });
   return [
     createListSkillsTool(account),
@@ -32,6 +36,9 @@ export function buildReviewerAgentTools(session, app, turnAgent = {}) {
     ...buildSessionIssueReadTools(session, app),
     createUpdateIssueTool(ctx),
     createCloseIssueTool(ctx),
+    createPrCommentsTool(ctx),
+    createPrCommentTool(ctx, { forReviewer: true }),
+    createEditPrCommentTool(ctx, { forReviewer: true }),
   ];
 }
 

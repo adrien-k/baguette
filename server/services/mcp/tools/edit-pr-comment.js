@@ -2,12 +2,15 @@ import { z } from 'zod';
 import { editPRComment } from '../../github.js';
 import { ok, fail } from '../lib/result.js';
 
-export function createEditPrCommentTool(ctx) {
+export function createEditPrCommentTool(ctx, { forReviewer = false } = {}) {
   const { getSession, getToken, withSessionHeader } = ctx;
+  const base =
+    'Edit a comment previously posted by Baguette on the pull request (replaces its body). Only comments posted under your own GitHub account can be edited, never comments by other users. Use the comment id returned by PrComment or listed by PrComments.';
+  const reviewerPrefix =
+    'Use only when the user explicitly asked you to update a PR comment in this turn. ';
   return {
     name: 'EditPrComment',
-    description:
-      'Edit a comment previously posted by Baguette on the pull request (replaces its body). Only comments posted under your own GitHub account can be edited, never comments by other users. Use the comment id returned by PrComment or listed by PrComments.',
+    description: forReviewer ? reviewerPrefix + base : base,
     schema: {
       commentId: z.number().int().describe('ID of the comment to edit'),
       commentType: z

@@ -10,7 +10,7 @@ import os from 'node:os';
 import logger from '../logger.js';
 import { attachAppErrorHandler } from '../lib/app-error-handler.js';
 import { usageLimitStatusText } from '../lib/usage-limit.js';
-import { buildBaguetteToolList, buildReviewerAgentTools } from '../services/mcp/server.js';
+import { buildBaguetteToolList, buildReviewerToolList } from '../services/mcp/server.js';
 import { loadConfiguredSlackApps } from '../services/mcp/lib/slack.js';
 import { loadConfiguredTelegramIntegrations } from '../services/mcp/lib/telegram.js';
 import { loadEnabledMcpServersForSession } from '../services/user-mcp-runtime.js';
@@ -365,7 +365,7 @@ export class GenericAgentService {
             modelParams: turnModel.modelParams,
             agentSdk: sdk,
           });
-          baguetteTools = buildReviewerAgentTools(session, this.app, ctx.turnAgent);
+          baguetteTools = await buildReviewerToolList(session, this.app, ctx.turnAgent, agent);
           systemPromptAppend = ctx.systemPrompt || null;
         } else {
           const slackApps = await loadConfiguredSlackApps(this.app);

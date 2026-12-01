@@ -363,6 +363,8 @@ describe('buildReviewSystemPromptAppend', () => {
     expect(result).toContain('no options');
     expect(result).toContain('ListSkills');
     expect(result).toContain('ReadSkill');
+    expect(result).toContain('PrComment');
+    expect(result).toContain('explicitly asks');
   });
 
   it('appends MCP server guidance for the reviewer turn', async () => {

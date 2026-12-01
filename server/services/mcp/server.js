@@ -8,7 +8,9 @@ import { buildBuilderAgentTools } from './registries/builder_agent.js';
 import { wrapBaguetteToolList } from './lib/wrap-baguette-tool-handler.js';
 import { applyRepoAccessModeToTools, resolveSessionRepoAccess } from './lib/repo-access-tools.js';
 
-export { buildReviewerAgentTools } from './registries/reviewer_agent.js';
+import { buildReviewerAgentTools } from './registries/reviewer_agent.js';
+
+export { buildReviewerAgentTools };
 
 /**
  * Creates tool definitions shared between SDK plugins (`adaptTools`).
@@ -53,5 +55,21 @@ export async function buildBaguetteToolList(
     const access = await resolveSessionRepoAccess(session, app, owner);
     wrapped = applyRepoAccessModeToTools(wrapped, access);
   }
+  return wrapped;
+}
+
+/** Review-tab agent tools: issue workflow plus conditional GitHub PR comment tools. */
+export async function buildReviewerToolList(session, app, turnAgent = {}, agent = null) {
+  let owner = null;
+  try {
+    owner = await app.service('users').get(session.user_id, {});
+  } catch {
+    owner = null;
+  }
+  const tools = buildReviewerAgentTools(session, app, turnAgent);
+  const reviewerAgent = agent ?? { agent_type: 'reviewer', ...turnAgent };
+  let wrapped = wrapBaguetteToolList(session, app, tools, { agent: reviewerAgent });
+  const access = await resolveSessionRepoAccess(session, app, owner);
+  wrapped = applyRepoAccessModeToTools(wrapped, access);
   return wrapped;
 }
