@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   aggregateUsage,
+  availableUsageDimensions,
   buildSeries,
   formatTokens,
   formatUsd,
@@ -244,6 +245,20 @@ describe('buildSeries by user', () => {
       ['1', 5],
       ['2', 3],
     ]);
+  });
+});
+
+describe('availableUsageDimensions', () => {
+  it('includes model breakdown when only one model appears in the data', () => {
+    const options = availableUsageDimensions([
+      { ...row('2026-09-20', 'acme/alpha', 1, 10), model: 'claude-opus' },
+      { ...row('2026-09-21', 'acme/alpha', 1, 5), model: 'claude-opus' },
+    ]);
+    expect(options.some((d) => d.key === 'model')).toBe(true);
+  });
+
+  it('omits model when there is no usage data', () => {
+    expect(availableUsageDimensions([]).some((d) => d.key === 'model')).toBe(false);
   });
 });
 

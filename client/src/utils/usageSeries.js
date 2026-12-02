@@ -413,7 +413,7 @@ export function availableUsageDimensions(rows) {
   return USAGE_GROUP_DIMENSIONS.filter((d) => {
     if (d.key === 'repo') return sumBy(data, (r) => r.repo_full_name).size > 1;
     if (d.key === 'user') return sumBy(data, usageUserKey).size > 1;
-    if (d.key === 'model') return sumBy(data, (r) => r.model || '').size > 1;
+    if (d.key === 'model') return sumBy(data, (r) => r.model || '').size >= 1;
     if (d.key === 'agent_type') return sumBy(data, (r) => r.agent_type || 'builder').size > 1;
     return false;
   });

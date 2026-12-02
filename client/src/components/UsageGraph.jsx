@@ -218,7 +218,7 @@ export default function UsageGraph({
         </div>
       </div>
 
-      {series.length > 1 && (
+      {series.length >= 1 && (
         <div>
           <div className="flex h-2 rounded-full overflow-hidden gap-[2px] mb-2.5">
             {series.map((s) => (

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useUsagePageState } from '../hooks/useUsagePageState.js';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import UsageGraph from '../components/UsageGraph.jsx';
 import UsageModelLabel from '../components/UsageModelLabel.jsx';
@@ -8,7 +9,6 @@ import { usageService, usersService } from '../feathers.js';
 import { toastError } from '../utils/toastError.jsx';
 import { chipOptionClassName } from '../components/LightChipDropdown.jsx';
 import { useRepoContext, GLOBAL_SCOPE } from '../context/RepoContext.jsx';
-import { parseUsageAgentTypeFilter } from '@baguette/shared/usage-agent-type.js';
 import { formatRepoLabel, duplicateRepoDisplayNames } from '../utils/repoDisplayName.js';
 import {
   AGENT_TYPE_LABELS,
@@ -17,7 +17,6 @@ import {
   formatTokens,
   formatUsd,
   metricOf,
-  parseUsageDays,
   resolveUsageDimension,
   sumUsageMetrics,
   usageDimensionHeading,
@@ -76,31 +75,25 @@ function StatCard({ label, value, hint }) {
 }
 
 export default function Usage() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const { repos } = useRepoContext();
-  const days = parseUsageDays(searchParams.get('days'));
-  const repo = searchParams.get('repo') || '';
-  const model = searchParams.get('model') || '';
-  const userId = searchParams.get('user_id') || '';
-  const agentType =
-    parseUsageAgentTypeFilter({
-      agent_type: searchParams.get('agent_type'),
-      kind: searchParams.get('kind'),
-    }) || '';
+  const {
+    days,
+    repo,
+    model,
+    userId,
+    agentType,
+    dimension,
+    setDimension,
+    setFilter: applyFilter,
+  } = useUsagePageState();
 
   const [rows, setRows] = useState(null);
   const [selectedUserLabel, setSelectedUserLabel] = useState(null);
-  const [dimension, setDimension] = useState('repo');
   const [selectedDay, setSelectedDay] = useState(null);
 
   const setFilter = (patch) => {
-    const next = new URLSearchParams(searchParams);
-    for (const [key, value] of Object.entries(patch)) {
-      if (!value) next.delete(key);
-      else next.set(key, value);
-    }
-    if (patch.agent_type !== undefined) next.delete('kind');
-    setSearchParams(next, { replace: true });
+    applyFilter(patch);
     setSelectedDay(null);
   };
 
