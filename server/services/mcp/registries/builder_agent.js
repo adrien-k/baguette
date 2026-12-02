@@ -25,6 +25,7 @@ import { createConfigRepoPromptTool } from '../tools/config-repo-prompt.js';
 import { createUploadImageTool } from '../tools/upload-image.js';
 import { createSlackPostMessageTool } from '../tools/slack-post-message.js';
 import { createTelegramSendMessageTool } from '../tools/telegram-send-message.js';
+import { createSetTelegramOutboundSendModeTool } from '../tools/set-telegram-outbound-send-mode.js';
 import { createIssueHandlers } from '../lib/issue-handlers.js';
 import { createCreateIssueTool } from '../tools/create-issue.js';
 import { createUpdateIssueTool } from '../tools/update-issue.js';
@@ -60,7 +61,12 @@ function buildBuilderIssueTools(ctx, session, app, agent) {
 export function buildBuilderAgentTools(
   session,
   app,
-  { slackApps = [], telegramIntegrations = [], agent = null } = {}
+  {
+    slackApps = [],
+    telegramIntegrations = [],
+    agent = null,
+    telegramOutboundSendMode = 'all_messages',
+  } = {}
 ) {
   const ctx = createSessionAgentContext(session, app, {
     slackApps,
@@ -116,8 +122,16 @@ export function buildBuilderAgentTools(
   }
   const isTelegramConversationSession =
     session?.integration_id != null && Boolean(session?.is_global);
-  if (telegramIntegrations.length && !isTelegramConversationSession) {
+  const includeTelegramSendForConversation =
+    isTelegramConversationSession && telegramOutboundSendMode === 'mcp';
+  if (
+    telegramIntegrations.length &&
+    (!isTelegramConversationSession || includeTelegramSendForConversation)
+  ) {
     tools.push(createTelegramSendMessageTool(ctx));
+  }
+  if (isTelegramConversationSession) {
+    tools.push(createSetTelegramOutboundSendModeTool(ctx));
   }
   return tools;
 }

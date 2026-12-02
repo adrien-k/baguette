@@ -189,6 +189,7 @@ describe('handleTelegramUpdate — inbound session routing', () => {
       telegram_user_id: 555,
       telegram_username: 'alice_tg',
       telegram_first_name: 'Alice',
+      outbound_send_mode: 'all_messages',
     });
 
     // Auto-captures default_chat_id on private DM
@@ -245,6 +246,44 @@ describe('handleTelegramUpdate — inbound session routing', () => {
       type: 'user',
     });
     expect(userRows.some((r) => r.message_json.includes('Follow up question'))).toBe(true);
+  });
+
+  it('stores mcp outbound send mode when the first message is sparse-notify intent', async () => {
+    const res = await handleTelegramUpdate(
+      app,
+      integration,
+      makeUpdate({
+        updateId: 40,
+        chatId: 10002,
+        text: 'Check all open sessions and send me a message if something needs my attention',
+      })
+    );
+    expect(res.action).toBe('created');
+    const session = await db('sessions').where({ id: res.session_id }).first();
+    expect(JSON.parse(session.integration_context_json).outbound_send_mode).toBe('mcp');
+  });
+
+  it('upgrades an existing conversation to mcp send when a follow-up message is sparse-notify intent', async () => {
+    const first = await handleTelegramUpdate(
+      app,
+      integration,
+      makeUpdate({ updateId: 41, chatId: 10003, text: 'Hello, list my repos' })
+    );
+    const created = await db('sessions').where({ id: first.session_id }).first();
+    expect(JSON.parse(created.integration_context_json).outbound_send_mode).toBe('all_messages');
+
+    await handleTelegramUpdate(
+      app,
+      integration,
+      makeUpdate({
+        updateId: 42,
+        chatId: 10003,
+        threadId: 8001,
+        text: 'Now just ping me if anything needs attention',
+      })
+    );
+    const updated = await db('sessions').where({ id: first.session_id }).first();
+    expect(JSON.parse(updated.integration_context_json).outbound_send_mode).toBe('mcp');
   });
 
   it('routes different forum topics (message_thread_id) to separate sessions', async () => {
@@ -630,7 +669,10 @@ describe('handleTelegramUpdate — bot commands and allowlist', () => {
 });
 
 describe('Telegram turn-end fallback (setAgentTurnTerminal / handleTelegramTurnTerminal)', () => {
-  async function createTelegramSession({ threadId = null } = {}) {
+  async function createTelegramSession({
+    threadId = null,
+    outboundSendMode = 'all_messages',
+  } = {}) {
     const sessionId = await insertTestSession(db, {
       user_id: owner.id,
       is_global: true,
@@ -645,6 +687,7 @@ describe('Telegram turn-end fallback (setAgentTurnTerminal / handleTelegramTurnT
         type: 'telegram',
         chat_id: '10001',
         message_thread_id: threadId,
+        outbound_send_mode: outboundSendMode,
       }),
     });
     const primary = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();
@@ -908,6 +951,79 @@ describe('Telegram turn-end fallback (setAgentTurnTerminal / handleTelegramTurnT
       stopTelegramTyping(1);
       vi.useRealTimers();
     }
+  });
+
+  it('does not auto-forward assistant messages when this conversation is in mcp send mode', async () => {
+    const { sessionId, primaryId } = await createTelegramSession({
+      threadId: 88,
+      outboundSendMode: 'mcp',
+    });
+    const session = await db('sessions').where({ id: sessionId }).first();
+    const agent = await db('agents').where({ id: primaryId }).first();
+
+    const [msgId] = await db('session_messages').insert({
+      session_id: sessionId,
+      agent_id: primaryId,
+      turn_id: 1,
+      type: 'assistant',
+      message_json: JSON.stringify({
+        type: 'assistant',
+        blocks: [{ type: 'text', text: 'Checked all sessions. Nothing needs you.' }],
+      }),
+      agent_sdk: 'claude',
+      model: 'sonnet',
+    });
+
+    await handleTelegramAssistantMessage(app, session, agent, msgId, {
+      type: 'assistant',
+      blocks: [{ type: 'text', text: 'Checked all sessions. Nothing needs you.' }],
+    });
+    expect(sendMessageMock).not.toHaveBeenCalled();
+
+    await setAgentTurnTerminal(app, { ...agent, active_turn_id: 1 }, owner.id, 'completed');
+    expect(sendMessageMock).not.toHaveBeenCalled();
+  });
+
+  it('still delivers AskUserQuestions and failed-turn notices in mcp send mode', async () => {
+    const { sessionId, primaryId } = await createTelegramSession({ outboundSendMode: 'mcp' });
+
+    await db('session_messages').insert({
+      session_id: sessionId,
+      agent_id: primaryId,
+      turn_id: 1,
+      type: 'tool_call',
+      tool_call_id: 'ask-mcp-1',
+      tool_status: 'completed',
+      message_json: JSON.stringify({
+        type: 'tool_call',
+        id: 'ask-mcp-1',
+        kind: 'ask_user',
+        name: 'mcp__baguette__AskUserQuestions',
+        status: 'completed',
+        args: {
+          questions: [
+            {
+              question: 'Should I stop the looping session?',
+              options: [{ label: 'Yes' }, { label: 'No' }],
+            },
+          ],
+        },
+        result: { status: 'ok', error_message: null },
+      }),
+      agent_sdk: 'claude',
+      model: 'sonnet',
+    });
+
+    await setAgentTurnTerminal(app, { id: primaryId, active_turn_id: 1 }, owner.id, 'approval');
+    expect(sendMessageMock).toHaveBeenCalledTimes(1);
+    expect(sendMessageMock.mock.calls[0][1].text).toContain('Should I stop the looping session?');
+
+    sendMessageMock.mockClear();
+    await setAgentTurnTerminal(app, { id: primaryId, active_turn_id: 2 }, owner.id, 'failed', {
+      error_message: 'Model overloaded',
+    });
+    expect(sendMessageMock).toHaveBeenCalledTimes(1);
+    expect(sendMessageMock.mock.calls[0][1].text).toContain('⚠️ Turn failed: Model overloaded');
   });
 
   it('handles single-select and multi-select AskUserQuestions inline button callback_query responses', async () => {

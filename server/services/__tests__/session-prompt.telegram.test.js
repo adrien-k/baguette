@@ -143,7 +143,9 @@ describe('buildSystemPromptAppend — Telegram global sessions', () => {
     expect(prompt).toContain('chat `123456789`');
     expect(prompt).toContain('topic 42');
     expect(prompt).toContain('@alice_tg');
-    expect(prompt).toContain('Assistant messages are sent to Telegram as they arrive');
+    expect(prompt).toContain('all_messages` (default)');
+    expect(prompt).toContain('SetTelegramOutboundSendMode');
+    expect(prompt).toContain('TelegramSendMessage');
     expect(prompt).toContain('AskUserQuestions');
     expect(prompt).toContain('interactive inline buttons');
     expect(prompt).toContain('Prefer calling `AskUserQuestions`');
@@ -201,6 +203,26 @@ describe('buildSystemPromptAppend — Telegram global sessions', () => {
     expect(prompt).toContain('## Repository restrictions');
     expect(prompt).toContain('No repositories are currently enabled for this integration.');
     expect(prompt).not.toContain('acme/blocked');
+    expect(prompt).not.toContain('{{');
+  });
+
+  it('describes both outbound modes regardless of the session send-mode field', async () => {
+    const user = await seedUser();
+    const integration = await seedIntegration({ name: 'Quiet Bot' });
+    const session = await seedGlobalSession(user.id, {
+      integration_id: integration.id,
+      integration_context_json: JSON.stringify({
+        chat_id: '4242',
+        outbound_send_mode: 'mcp',
+      }),
+    });
+
+    const prompt = await buildSystemPromptAppend(session, { db });
+
+    expect(prompt).toContain('all_messages` (default)');
+    expect(prompt).toContain('**`mcp`:**');
+    expect(prompt).toContain('SetTelegramOutboundSendMode');
+    expect(prompt).toContain('TelegramSendMessage');
     expect(prompt).not.toContain('{{');
   });
 });

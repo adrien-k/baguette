@@ -20,6 +20,10 @@ import { parseIntegrationConfig } from './feathers/integrations.service.js';
 import { resolveEffectiveAgentDefaults } from './agent-config-resolver.js';
 import { resolveAccountDefaultModel } from '../../shared/agent-default-model.js';
 import { getPrimaryBuilderAgent } from './agents-db.js';
+import {
+  inferTelegramOutboundSendMode,
+  applyTelegramOutboundSendModeFromUserText,
+} from './telegram-outbound-send-mode.js';
 
 const COMMAND_PATTERN = /^\/([a-zA-Z0-9_]+)(?:@[a-zA-Z0-9_]+)?(?:\s+([\s\S]*))?$/;
 
@@ -481,6 +485,9 @@ export async function handleTelegramUpdate(app, integration, update) {
       owner.id
     );
     if (activeSession) {
+      await applyTelegramOutboundSendModeFromUserText(app, activeSession, messageText, {
+        user: owner,
+      });
       await app
         .service('sessions')
         .createDefaultBuilderMessage(
@@ -501,6 +508,7 @@ export async function handleTelegramUpdate(app, integration, update) {
     telegram_user_id: message.from?.id ?? null,
     telegram_username: message.from?.username ?? null,
     telegram_first_name: message.from?.first_name ?? null,
+    outbound_send_mode: inferTelegramOutboundSendMode(messageText),
   };
 
   const createdSession = await app.service('sessions').create(

@@ -30,6 +30,10 @@ import {
   resetTelegramCreateSessionApprovalStateForTests,
   sendCreateSessionApprovalToTelegram,
 } from './telegram-create-session-approval.js';
+import {
+  isTelegramMcpSendMode,
+  resolveTelegramOutboundSendMode,
+} from './telegram-outbound-send-mode.js';
 
 const TERMINAL_FALLBACK_STATUSES = new Set(['completed', 'failed', 'approval']);
 const TYPING_INTERVAL_MS = 4000;
@@ -295,6 +299,9 @@ export async function handleTelegramAssistantMessage(
   if (!session?.integration_id || session.archived_at) return;
   if (messageRowId != null && sentMessageKeys.has(sentKey(session.id, messageRowId))) return;
 
+  const sendMode = await resolveTelegramOutboundSendMode({ app, session });
+  if (isTelegramMcpSendMode(sendMode)) return;
+
   const rawText = extractTextFromBlocks(payload?.blocks);
   const plainText = rawText ? markdownToPlainText(rawText) : '';
   if (!plainText) return;
@@ -361,6 +368,7 @@ export async function handleTelegramTurnTerminal(
     sentMessageKeys.has(sentKey(session.id, lastAssistant.row.id));
 
   const sessionUrl = integrationSessionUrl(target.integration.id, session.id);
+  const mcpSend = isTelegramMcpSendMode(await resolveTelegramOutboundSendMode({ app, session }));
   let replyText = null;
 
   if (status === 'failed') {
@@ -393,14 +401,14 @@ export async function handleTelegramTurnTerminal(
       });
       if (sentApproval) return;
     }
-    const body = !lastAlreadySent ? lastAssistant?.text : null;
+    const body = !mcpSend && !lastAlreadySent ? lastAssistant?.text : null;
     if (body) {
       replyText = `${markdownToPlainText(body)}\n\n${sessionUrl}`;
     } else {
       replyText = `⏸️ Session is waiting for your input in Baguette:\n${sessionUrl}`;
     }
   } else if (status === 'completed') {
-    if (lastAlreadySent) return;
+    if (mcpSend || lastAlreadySent) return;
     replyText = lastAssistant?.text ? markdownToPlainText(lastAssistant.text) : null;
   }
 

@@ -135,6 +135,12 @@ async function buildTools({
 } = {}) {
   const sessionCopy = { ...session };
   const integrationsRef = { current: integrations };
+  const patchSession = vi.fn(async (_id, data) => {
+    if (data?.integration_context_json != null) {
+      sessionCopy.integration_context_json = data.integration_context_json;
+    }
+    return { ...sessionCopy };
+  });
 
   const db = (table) => {
     if (table === 'sessions') return { where: () => ({ first: async () => ({ ...sessionCopy }) }) };
@@ -155,6 +161,7 @@ async function buildTools({
               : null,
         };
       }
+      if (name === 'sessions') return { patch: patchSession };
       if (name === 'admin/slack') return { find: async () => [] };
       return {
         patch: vi.fn(),
@@ -171,6 +178,8 @@ async function buildTools({
     tools: createSdkMcpServer.mock.calls.at(-1)[0].tools,
     integrationsRef,
     findIntegrations,
+    patchSession,
+    sessionCopy,
   };
 }
 
@@ -196,6 +205,7 @@ beforeEach(() => {
 describe('tool registration', () => {
   it('registers TelegramSendMessage in BAGUETTE_MCP_TOOL_NAMES', () => {
     expect(BAGUETTE_MCP_TOOL_NAMES.has('TelegramSendMessage')).toBe(true);
+    expect(BAGUETTE_MCP_TOOL_NAMES.has('SetTelegramOutboundSendMode')).toBe(true);
   });
 
   it('omits TelegramSendMessage when user has no enabled Telegram integrations', async () => {
@@ -223,7 +233,7 @@ describe('tool registration', () => {
     expect(tools.map((t) => t.name)).toContain('TelegramSendMessage');
   });
 
-  it('omits TelegramSendMessage in Telegram-originated global sessions', async () => {
+  it('omits TelegramSendMessage in Telegram-originated global sessions by default', async () => {
     const telegramGlobalSession = {
       ...GLOBAL_SESSION,
       integration_id: PERSONAL_BOT.id,
@@ -234,6 +244,45 @@ describe('tool registration', () => {
       integrations: [PERSONAL_BOT],
     });
     expect(tools.map((t) => t.name)).not.toContain('TelegramSendMessage');
+    expect(tools.map((t) => t.name)).toContain('SetTelegramOutboundSendMode');
+  });
+
+  it('exposes TelegramSendMessage in Telegram-originated sessions when this conversation is mcp send', async () => {
+    const telegramGlobalSession = {
+      ...GLOBAL_SESSION,
+      integration_id: PERSONAL_BOT.id,
+      integration_context_json: JSON.stringify({
+        chat_id: '4242',
+        outbound_send_mode: 'mcp',
+      }),
+    };
+    const { tools } = await buildTools({
+      session: telegramGlobalSession,
+      integrations: [PERSONAL_BOT],
+    });
+    expect(tools.map((t) => t.name)).toContain('TelegramSendMessage');
+    expect(tools.map((t) => t.name)).toContain('SetTelegramOutboundSendMode');
+  });
+
+  it('does not expose SetTelegramOutboundSendMode on repo sessions', async () => {
+    const { tools } = await buildTools({ session: REPO_SESSION, integrations: [PERSONAL_BOT] });
+    expect(tools.map((t) => t.name)).not.toContain('SetTelegramOutboundSendMode');
+  });
+
+  it('SetTelegramOutboundSendMode stores mcp on the Telegram session context', async () => {
+    const telegramGlobalSession = {
+      ...GLOBAL_SESSION,
+      integration_id: PERSONAL_BOT.id,
+      integration_context_json: JSON.stringify({ chat_id: '4242' }),
+    };
+    const { tools, patchSession, sessionCopy } = await buildTools({
+      session: telegramGlobalSession,
+      integrations: [PERSONAL_BOT],
+    });
+    const result = parse(await call(tools, 'SetTelegramOutboundSendMode', { mode: 'mcp' }));
+    expect(result).toMatchObject({ ok: true, outbound_send_mode: 'mcp' });
+    expect(JSON.parse(sessionCopy.integration_context_json).outbound_send_mode).toBe('mcp');
+    expect(patchSession).toHaveBeenCalled();
   });
 });
 

@@ -7,7 +7,10 @@ import { buildBaseAgentTools } from './registries/base_agent.js';
 import { buildBuilderAgentTools } from './registries/builder_agent.js';
 import { wrapBaguetteToolList } from './lib/wrap-baguette-tool-handler.js';
 import { applyRepoAccessModeToTools, resolveSessionRepoAccess } from './lib/repo-access-tools.js';
-
+import {
+  TELEGRAM_OUTBOUND_SEND_MODE,
+  resolveTelegramOutboundSendMode,
+} from '../telegram-outbound-send-mode.js';
 import { buildReviewerAgentTools } from './registries/reviewer_agent.js';
 
 export { buildReviewerAgentTools };
@@ -34,15 +37,25 @@ export async function buildBaguetteToolList(
     baseTools = [];
   }
 
+  const telegramOutboundSendMode = await resolveTelegramOutboundSendMode({ app, session });
   const tools = [
     ...baseTools,
-    ...buildBuilderAgentTools(session, app, { slackApps, telegramIntegrations, agent }),
+    ...buildBuilderAgentTools(session, app, {
+      slackApps,
+      telegramIntegrations,
+      agent,
+      telegramOutboundSendMode,
+    }),
   ];
 
   let wrapped = wrapBaguetteToolList(session, app, tools, { agent });
   if (isGlobalSession(session)) {
     const excluded = new Set(GLOBAL_SESSION_EXCLUDED_MCP_TOOLS);
-    if (session?.integration_id != null) {
+    const isTelegramConversationSession = session?.integration_id != null;
+    if (
+      isTelegramConversationSession &&
+      telegramOutboundSendMode !== TELEGRAM_OUTBOUND_SEND_MODE.MCP
+    ) {
       excluded.add('TelegramSendMessage');
     }
     wrapped = wrapped.filter((t) => !excluded.has(t.name));
