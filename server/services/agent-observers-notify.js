@@ -384,6 +384,153 @@ export async function notifyAgentObservers(
 }
 
 /**
+ * One-shot: user/queued messages stamped with `notify_parent_agent_id` get the
+ * child's last assistant message posted to that parent when this turn ends.
+ * Completed/failed only notify stamps on this turn's sent user messages.
+ * Stopped also notifies stamps still sitting on queued rows (they will not run).
+ */
+export async function notifyMessageParentAgents(
+  app,
+  observedAgent,
+  userId,
+  { status, turnId = null } = {}
+) {
+  if (!observedAgent?.id) return;
+  if (status !== 'completed' && status !== 'failed' && status !== 'stopped') return;
+  const db = app.get('db');
+  const summaryTurnId = turnId ?? observedAgent.active_turn_id ?? null;
+
+  let sentQuery = db('session_messages')
+    .where({
+      session_id: observedAgent.session_id,
+      agent_id: observedAgent.id,
+      type: 'user',
+    })
+    .whereNotNull('notify_parent_agent_id');
+  if (summaryTurnId != null) sentQuery = sentQuery.andWhere({ turn_id: summaryTurnId });
+  else if (status !== 'stopped') return;
+  const sentRows = await sentQuery;
+
+  const queuedRows =
+    status === 'stopped'
+      ? await db('queued_messages')
+          .where({ session_id: observedAgent.session_id, agent_id: observedAgent.id })
+          .whereNotNull('notify_parent_agent_id')
+      : [];
+
+  const parentIds = [
+    ...new Set(
+      [...sentRows, ...queuedRows]
+        .map((row) => Number(row.notify_parent_agent_id))
+        .filter((id) => Number.isFinite(id) && id !== Number(observedAgent.id))
+    ),
+  ];
+  if (!parentIds.length) return;
+
+  const observedSession = await db('sessions').where({ id: observedAgent.session_id }).first();
+  if (!observedSession || observedSession.archived_at) return;
+
+  const summary = await latestAssistantSummary(db, observedAgent, summaryTurnId);
+  const queued = await countQueuedTurnMessages(db, observedAgent.id);
+  let errorText = null;
+  if ((status ?? observedAgent.status) === 'failed') {
+    errorText =
+      normalizeAgentErrorMessage(observedAgent.error_message) ??
+      (await lastPersistedAgentError(db, observedAgent));
+  }
+
+  const parents = await db('agents').whereIn('id', parentIds);
+  const parentById = new Map(parents.map((row) => [Number(row.id), row]));
+  const parentSessions = await db('sessions').whereIn('id', [
+    ...new Set(parents.map((row) => row.session_id)),
+  ]);
+  const parentSessionById = new Map(parentSessions.map((row) => [Number(row.id), row]));
+
+  const content = buildNotifyContent(observedAgent, observedSession, {
+    status,
+    awaitingUser: false,
+    summary,
+    queued,
+    errorText,
+  });
+  const title = buildNotifyTitle(observedAgent, observedSession, { awaitingUser: false, status });
+
+  let delivered = 0;
+  const deliveredParentIds = new Set();
+  for (const parentId of parentIds) {
+    const parent = parentById.get(parentId);
+    const parentSession = parent ? parentSessionById.get(Number(parent.session_id)) : null;
+    if (!parent || !parentSession || parentSession.archived_at) continue;
+    try {
+      const payload = normalizeUserPayloadForStorage({
+        type: 'user',
+        source: 'baguette',
+        title,
+        mcp_sender: observedMcpSender(observedAgent, observedSession),
+        message: { role: 'user', content },
+      });
+      await app.service('messages').create(
+        {
+          session_id: parent.session_id,
+          type: 'user',
+          subtype: 'baguette',
+          message_json: JSON.stringify(payload),
+          ...sessionMessageIdentity(parent),
+        },
+        { provider: undefined, user: { id: userId }, _skipObserverNotify: true }
+      );
+      delivered += 1;
+      deliveredParentIds.add(parentId);
+    } catch (err) {
+      logger.warn(
+        {
+          observedAgentId: observedAgent.id,
+          observerAgentId: parentId,
+          err: err?.message,
+        },
+        'Failed to deliver message-parent wake-up — skipping this parent'
+      );
+    }
+  }
+
+  if (deliveredParentIds.size) {
+    const ids = [...deliveredParentIds];
+    try {
+      if (sentRows.length) {
+        await db('session_messages')
+          .whereIn(
+            'id',
+            sentRows
+              .filter((row) => deliveredParentIds.has(Number(row.notify_parent_agent_id)))
+              .map((row) => row.id)
+          )
+          .update({ notify_parent_agent_id: null });
+      }
+      if (queuedRows.length) {
+        await db('queued_messages')
+          .whereIn(
+            'id',
+            queuedRows
+              .filter((row) => deliveredParentIds.has(Number(row.notify_parent_agent_id)))
+              .map((row) => row.id)
+          )
+          .update({ notify_parent_agent_id: null });
+      }
+    } catch (err) {
+      logger.warn(
+        { agentId: observedAgent.id, parentIds: ids, err: err?.message },
+        'Failed to clear notify_parent_agent_id after delivery'
+      );
+    }
+  }
+
+  logger.info(
+    { agentId: observedAgent.id, parents: parentIds.length, delivered, status },
+    'Notified message parent agents of turn end'
+  );
+}
+
+/**
  * Tell watchers that a new user message is driving the observed agent.
  * Does not consume `notify_on: 'once'` rows.
  *

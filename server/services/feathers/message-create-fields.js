@@ -3,6 +3,7 @@ import { resolveTurnModel } from '../../../shared/turn-model.js';
 import { loadOwnedAgentConfig } from '../agent-config-resolver.js';
 import { getPrimaryBuilderAgent } from '../agents-db.js';
 import { getSdkPlugin } from '../../agent-sdks/registry.js';
+import { assertNotifyParentAgent } from '../message-notify-parent.js';
 
 /** Row column value for an agent config id: integer, or null. */
 function coerceAgentConfigId(raw) {
@@ -155,6 +156,19 @@ export async function requireMessageIdentity(context) {
     applyAgentIdentity(data, agent);
   }
 
+  if (context.params.provider && !context.params._allowNotifyParentAgent) {
+    delete data.notify_parent_agent_id;
+  } else if (data.notify_parent_agent_id != null && userId) {
+    await assertNotifyParentAgent(db, {
+      parentAgentId: data.notify_parent_agent_id,
+      observedAgentId: data.agent_id,
+      userId,
+    });
+  }
+  if (context.params.provider && !context.params._allowOriginQueuedMessage) {
+    delete data.origin_queued_message_id;
+  }
+
   assertIdentityFields(data);
 
   if (data.type === 'user' && userId) {
@@ -188,6 +202,21 @@ export async function requireQueuedMessageIdentity(context) {
   const db = context.app.get('db');
   data.agent_id = await resolveMessageAgentIdForSession(db, data.session_id, data.agent_id);
   delete data.agent_type;
+
+  const userId = context.params.user?.id;
+  if (context.params.provider && !context.params._allowNotifyParentAgent) {
+    delete data.notify_parent_agent_id;
+  } else if (data.notify_parent_agent_id != null && userId) {
+    await assertNotifyParentAgent(db, {
+      parentAgentId: data.notify_parent_agent_id,
+      observedAgentId: data.agent_id,
+      userId,
+    });
+  }
+  if (context.params.provider && !context.params._allowOriginQueuedMessage) {
+    delete data.origin_queued_message_id;
+  }
+
   assertIdentityFields(data);
   return context;
 }

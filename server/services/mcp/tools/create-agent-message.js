@@ -11,26 +11,40 @@ import { sessionMessageIdentity } from '../../feathers/message-create-fields.js'
  * Execute a validated CreateAgentMessage / CreateSessionMessage payload (shared by immediate execution and post-approval execution).
  */
 export async function executeCreateAgentMessageAction(app, userId, pendingAction) {
-  const { session_id, send_at, force, identity, message_json, agent_id, target_meta } =
-    pendingAction;
+  const {
+    session_id,
+    send_at,
+    force,
+    identity,
+    message_json,
+    agent_id,
+    target_meta,
+    notify_parent_agent_id,
+  } = pendingAction;
   const meta = target_meta ?? {
     session_id,
     ...(agent_id != null ? { agent_id } : {}),
   };
+  const parentFields = notify_parent_agent_id != null ? { notify_parent_agent_id } : {};
+  const allowParent = notify_parent_agent_id != null ? { _allowNotifyParentAgent: true } : {};
 
   if (send_at) {
     const row = await app
       .service('queued-messages')
-      .schedule({ session_id, message_json, send_at, ...identity }, { user: { id: userId } });
+      .schedule(
+        { session_id, message_json, send_at, ...identity, ...parentFields },
+        { user: { id: userId } }
+      );
     return {
       scheduled: true,
       queued_message_id: row.id,
       send_at: row.send_at,
+      ...parentFields,
       ...meta,
     };
   }
 
-  const userParams = { provider: 'rest', user: { id: userId } };
+  const userParams = { provider: 'rest', user: { id: userId }, ...allowParent };
   const result = await app.service('messages').create(
     {
       session_id,
@@ -38,14 +52,20 @@ export async function executeCreateAgentMessageAction(app, userId, pendingAction
       subtype: 'mcp',
       message_json,
       ...identity,
+      ...parentFields,
       ...(force ? { force: true } : {}),
     },
     userParams
   );
   if (result?.queued) {
-    return { queued: true, ...meta };
+    return {
+      queued: true,
+      queued_message_id: result.queued_message_id,
+      ...parentFields,
+      ...meta,
+    };
   }
-  return { message_id: result.id, ...meta };
+  return { message_id: result.id, ...parentFields, ...meta };
 }
 
 export const executeCreateSessionMessageAction = executeCreateAgentMessageAction;
@@ -83,7 +103,8 @@ export function createCreateAgentMessageTool(ctx, { toolName = 'CreateAgentMessa
       'Send a user message now, or schedule it with send_at (ISO timestamp in the future). ' +
       'You may post to any of your sessions (session_id must belong to your account). ' +
       'Omit agent_id and agent_ref to message that session’s primary builder. ' +
-      'Immediate sends while the agent is running are queued for the next turn, like the UI Send button. ' +
+      'Immediate sends while the agent is running are queued for the next turn, like the UI Send button — the result includes queued_message_id. ' +
+      'A sent message returns message_id. Set notify_parent true so you receive the child’s last assistant message when this message’s turn ends. ' +
       'Set force to deliver into the active turn now (steering), same as force-send in chat. ' +
       'Uses that agent’s stored configuration and model (no preset_model_id or other model overrides).',
     schema: {
@@ -112,9 +133,15 @@ export function createCreateAgentMessageTool(ctx, { toolName = 'CreateAgentMessa
         .describe(
           'When sending immediately while the agent is already running: steer into the active turn instead of queueing for the next turn'
         ),
+      notify_parent: z
+        .boolean()
+        .optional()
+        .describe(
+          'When true, you receive the child’s last assistant message when this message’s turn ends (sent, queued while busy, or send_at scheduled). Prefer this over WatchAgent for follow-ups you send.'
+        ),
     },
     handler: async (args) => {
-      const { session_id, text, send_at, force, agent_id, agent_ref } = args;
+      const { session_id, text, send_at, force, agent_id, agent_ref, notify_parent } = args;
       const body = String(text ?? '').trim();
       if (!body) return fail('text is required');
       const owned = await requireOwnedSessionById(app, session_id, userId, callerSession);
@@ -152,6 +179,10 @@ export function createCreateAgentMessageTool(ctx, { toolName = 'CreateAgentMessa
         !isGlobalSession(callerSession) &&
         Number(session_id) !== Number(callerSession.id);
 
+      if (notify_parent === true && ctx.callerAgent?.id == null) {
+        return fail('notify_parent requires an in-session caller agent');
+      }
+
       const pendingAction = {
         tool: toolName,
         session_id,
@@ -163,6 +194,9 @@ export function createCreateAgentMessageTool(ctx, { toolName = 'CreateAgentMessa
         identity,
         message_json,
         target_meta: targetMeta,
+        ...(notify_parent === true && ctx.callerAgent?.id != null
+          ? { notify_parent_agent_id: ctx.callerAgent.id }
+          : {}),
       };
 
       if (isCrossSessionFromNonGlobal) {

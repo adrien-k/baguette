@@ -147,7 +147,9 @@ describe('buildSystemPromptAppend — Telegram global sessions', () => {
     expect(prompt).toContain('AskUserQuestions');
     expect(prompt).toContain('interactive inline buttons');
     expect(prompt).toContain('Prefer calling `AskUserQuestions`');
+    expect(prompt).toContain('CreatePlan');
     expect(prompt).toContain('CreateSession(notify_parent: true)');
+    expect(prompt).toContain('end turns and wake-up turns');
     expect(prompt).toContain('no filesystem and no shell');
     expect(prompt).not.toContain('Repository restrictions');
     expect(prompt).not.toContain('{{');

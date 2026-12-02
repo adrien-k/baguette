@@ -608,9 +608,7 @@ describe('baguette session MCP tools', () => {
 
   it('WatchAgent sync returns immediately when the builder is not running', async () => {
     const tool = tools.find((t) => t.name === 'WatchAgent');
-    const out = parseOk(
-      await tool.handler({ session_id: sessionId, sync: true, end_of_turn: true })
-    );
+    const out = parseOk(await tool.handler({ session_id: sessionId, sync: true }));
     expect(out.status).toBe('stopped');
     expect(out.timed_out).toBe(false);
     expect(out.agent_id).toBe(await getPrimaryBuilderAgentId(db, sessionId));
@@ -622,9 +620,7 @@ describe('baguette session MCP tools', () => {
     const primaryAgentId = await getPrimaryBuilderAgentId(db, sessionId);
     await db('agents').where({ id: primaryAgentId }).update({ status: 'running' });
     const tool = tools.find((t) => t.name === 'WatchAgent');
-    const pending = tool
-      .handler({ session_id: sessionId, sync: true, end_of_turn: true })
-      .then(parseOk);
+    const pending = tool.handler({ session_id: sessionId, sync: true }).then(parseOk);
     await new Promise((resolve) => setTimeout(resolve, 50));
     await db('agents').where({ id: primaryAgentId }).update({ status: 'completed' });
     const out = await pending;
@@ -638,9 +634,7 @@ describe('baguette session MCP tools', () => {
       const primaryAgentId = await getPrimaryBuilderAgentId(db, sessionId);
       await db('agents').where({ id: primaryAgentId }).update({ status: 'running' });
       const tool = tools.find((t) => t.name === 'WatchAgent');
-      const pending = tool
-        .handler({ session_id: sessionId, sync: true, end_of_turn: true })
-        .then(parseOk);
+      const pending = tool.handler({ session_id: sessionId, sync: true }).then(parseOk);
       await vi.advanceTimersByTimeAsync(31 * 60_000);
       const out = await pending;
       expect(out.timed_out).toBe(true);
@@ -670,9 +664,7 @@ describe('baguette session MCP tools', () => {
       ...testSessionAgentDefaults,
     });
     const tool = tools.find((t) => t.name === 'WatchAgent');
-    const out = parseResult(
-      await tool.handler({ session_id: otherSessionId, sync: true, end_of_turn: true })
-    );
+    const out = parseResult(await tool.handler({ session_id: otherSessionId, sync: true }));
     expect(out.ok).toBe(false);
   });
 
@@ -740,13 +732,90 @@ describe('baguette session MCP tools', () => {
       });
     });
 
-    it('rejects sync without end_of_turn and does not register a watcher', async () => {
+    it('sync without end_of_message_turn waits and does not register a watcher', async () => {
       const tool = watchTools.find((t) => t.name === 'WatchAgent');
-      const out = parseResult(await tool.handler({ session_id: sessionId, sync: true }));
-      expect(out.ok).toBe(false);
-      expect(out.error).toMatch(/end_of_turn/);
+      const out = parseOk(await tool.handler({ session_id: sessionId, sync: true }));
+      expect(out.status).toBe('stopped');
       const rows = await db('agent_observers').where({ observer_agent_id: watcherAgentId });
       expect(rows).toHaveLength(0);
+    });
+
+    it('end_of_message_turn stamps a sent user message without an observer row', async () => {
+      await db('agents')
+        .where({ session_id: sessionId, is_primary: 1 })
+        .update({ status: 'running', active_turn_id: 3 });
+      const [messageId] = await db('session_messages').insert(
+        await testMessageRow(db, sessionId, {
+          type: 'user',
+          turn_id: 3,
+          message_json: JSON.stringify({
+            type: 'user',
+            message: { role: 'user', content: 'follow up' },
+          }),
+        })
+      );
+      const tool = watchTools.find((t) => t.name === 'WatchAgent');
+      const out = parseOk(
+        await tool.handler({ session_id: sessionId, end_of_message_turn: messageId })
+      );
+      expect(out.end_of_message_turn).toBe(messageId);
+      expect(out.notify_parent_agent_id).toBe(watcherAgentId);
+      const row = await db('session_messages').where({ id: messageId }).first();
+      expect(row.notify_parent_agent_id).toBe(watcherAgentId);
+      const observers = await db('agent_observers').where({ observer_agent_id: watcherAgentId });
+      expect(observers).toHaveLength(0);
+    });
+
+    it('end_of_message_turn stamps a queued message', async () => {
+      const [queuedId] = await db('queued_messages').insert({
+        session_id: sessionId,
+        user_id: userId,
+        agent_id: await getPrimaryBuilderAgentId(db, sessionId),
+        kind: 'turn',
+        message_json: JSON.stringify({ content: 'queued follow-up' }),
+      });
+      const tool = watchTools.find((t) => t.name === 'WatchAgent');
+      parseOk(await tool.handler({ session_id: sessionId, end_of_message_turn: queuedId }));
+      const queued = await db('queued_messages').where({ id: queuedId }).first();
+      expect(queued.notify_parent_agent_id).toBe(watcherAgentId);
+    });
+
+    it('CreateAgentMessage notify_parent stamps the sent message', async () => {
+      const create = watchTools.find((t) => t.name === 'CreateAgentMessage');
+      const out = parseOk(
+        await create.handler({ session_id: sessionId, text: 'ping', notify_parent: true })
+      );
+      expect(out.message_id).toBeTruthy();
+      const row = await db('session_messages').where({ id: out.message_id }).first();
+      expect(row.notify_parent_agent_id).toBe(watcherAgentId);
+    });
+
+    it('CreateAgentMessage notify_parent stamps a scheduled message', async () => {
+      const sendAt = new Date(Date.now() + 120_000).toISOString();
+      const create = watchTools.find((t) => t.name === 'CreateAgentMessage');
+      const out = parseOk(
+        await create.handler({
+          session_id: sessionId,
+          text: 'later',
+          send_at: sendAt,
+          notify_parent: true,
+        })
+      );
+      expect(out.scheduled).toBe(true);
+      expect(out.notify_parent_agent_id).toBe(watcherAgentId);
+      const queued = await db('queued_messages').where({ id: out.queued_message_id }).first();
+      expect(queued.kind).toBe('scheduled');
+      expect(queued.notify_parent_agent_id).toBe(watcherAgentId);
+    });
+
+    it('CreateAgentMessage returns queued_message_id while the builder is running', async () => {
+      await db('agents')
+        .where({ session_id: sessionId, is_primary: 1 })
+        .update({ status: 'running' });
+      const create = watchTools.find((t) => t.name === 'CreateAgentMessage');
+      const out = parseOk(await create.handler({ session_id: sessionId, text: 'queued ping' }));
+      expect(out.queued).toBe(true);
+      expect(out.queued_message_id).toBeTruthy();
     });
 
     it('rejects a repo-session caller — watching is global-only', async () => {
@@ -810,6 +879,76 @@ describe('baguette session MCP tools', () => {
         .count('id as c')
         .first();
       expect(Number(count.c)).toBe(1);
+    });
+
+    it('UnwatchAgent removes the primary-builder watch', async () => {
+      const targetId = await insertTestSession(db, {
+        user_id: userId,
+        repo_id: (await db('repos').where({ full_name: 'o/r' }).first()).id,
+        repo_full_name: 'o/r',
+        short_id: 'wtrg06',
+        label: 'Unwatch target',
+        initial_prompt: 'Work',
+        base_branch: 'main',
+        local_branch: 'feat/unwatch-target',
+        status: 'stopped',
+        ...testSessionAgentDefaults,
+      });
+      const watch = watchTools.find((t) => t.name === 'WatchAgent');
+      parseOk(await watch.handler({ session_id: targetId }));
+      const unwatch = watchTools.find((t) => t.name === 'UnwatchAgent');
+      const out = parseOk(await unwatch.handler({ session_id: targetId }));
+      expect(out.removed).toBe(1);
+      expect(out.agent_id).toBe(await getPrimaryBuilderAgentId(db, targetId));
+      const rows = await db('agent_observers').where({
+        agent_id: out.agent_id,
+        observer_agent_id: watcherAgentId,
+      });
+      expect(rows).toHaveLength(0);
+    });
+
+    it('UnwatchAgent with agent_id only removes that agent’s watch', async () => {
+      const targetId = await insertTestSession(db, {
+        user_id: userId,
+        repo_id: (await db('repos').where({ full_name: 'o/r' }).first()).id,
+        repo_full_name: 'o/r',
+        short_id: 'wtrg07',
+        label: 'Unwatch one agent',
+        initial_prompt: 'Work',
+        base_branch: 'main',
+        local_branch: 'feat/unwatch-one',
+        status: 'stopped',
+        ...testSessionAgentDefaults,
+      });
+      const primaryId = await getPrimaryBuilderAgentId(db, targetId);
+      const [extraId] = await db('agents').insert({
+        session_id: targetId,
+        ref: 2,
+        name: 'Extra',
+        agent_type: 'builder',
+        is_primary: 0,
+        status: 'stopped',
+        agent_sdk: 'claude',
+        model: 'sonnet',
+        current_turn_id: 0,
+      });
+      const watch = watchTools.find((t) => t.name === 'WatchAgent');
+      parseOk(await watch.handler({ session_id: targetId }));
+      parseOk(await watch.handler({ session_id: targetId, agent_id: extraId }));
+      const unwatch = watchTools.find((t) => t.name === 'UnwatchAgent');
+      parseOk(await unwatch.handler({ session_id: targetId, agent_ref: 2 }));
+      expect(
+        await db('agent_observers').where({
+          agent_id: extraId,
+          observer_agent_id: watcherAgentId,
+        })
+      ).toHaveLength(0);
+      expect(
+        await db('agent_observers').where({
+          agent_id: primaryId,
+          observer_agent_id: watcherAgentId,
+        })
+      ).toHaveLength(1);
     });
 
     it('includes error_message when the observed builder already failed', async () => {

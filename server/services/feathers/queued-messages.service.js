@@ -6,6 +6,7 @@ import { DEFAULT_PAGINATE } from '../../config.js';
 import logger from '../../logger.js';
 import { requireQueuedMessageIdentity } from './message-identity.js';
 import { getPrimaryBuilderAgent } from '../agents-db.js';
+import { copyNotifyParentAgentId, copyOriginQueuedMessageId } from '../message-notify-parent.js';
 
 const SCHEDULED_DISPATCH_BATCH = 20;
 
@@ -36,6 +37,10 @@ class QueuedMessagesService extends KnexService {
         // messages.queueIfRunning only runs when params.provider is set. Use 'rest' so a
         // firing schedule behaves like the user clicking Send: if the turn is still running,
         // the message becomes a kind=turn queued row instead of starting a parallel agent.
+        // This scheduled row is already deleted. Pass its id as
+        // origin_queued_message_id so WatchAgent end_of_message_turn still
+        // matches if messages.create re-queues as a kind=turn row (agent busy)
+        // or writes a session_messages row (agent idle).
         await this.app.service('messages').create(
           {
             session_id: row.session_id,
@@ -46,8 +51,17 @@ class QueuedMessagesService extends KnexService {
             model: row.model,
             ...(row.model_params != null ? { model_params: row.model_params } : {}),
             ...(row.agent_config_id != null ? { agent_config_id: row.agent_config_id } : {}),
+            origin_queued_message_id: row.origin_queued_message_id ?? row.id,
+            ...(row.notify_parent_agent_id != null
+              ? { notify_parent_agent_id: row.notify_parent_agent_id }
+              : {}),
           },
-          { provider: 'rest', user: { id: row.user_id } }
+          {
+            provider: 'rest',
+            user: { id: row.user_id },
+            _allowNotifyParentAgent: true,
+            _allowOriginQueuedMessage: true,
+          }
         );
       } catch (err) {
         logger.error(
@@ -81,6 +95,8 @@ class QueuedMessagesService extends KnexService {
         model: data.model,
         ...(data.model_params != null ? { model_params: data.model_params } : {}),
         ...(data.agent_config_id != null ? { agent_config_id: data.agent_config_id } : {}),
+        ...copyNotifyParentAgentId(data),
+        ...copyOriginQueuedMessageId(data),
       },
       { user: params.user }
     );
@@ -172,6 +188,8 @@ const queuedMessagesHooks = {
         'agent_id',
         'agent_sdk',
         'agent_config_id',
+        'notify_parent_agent_id',
+        'origin_queued_message_id',
       ]),
       validateSessionOwnership,
       normalizeInternalCreate,
@@ -188,6 +206,8 @@ const queuedMessagesHooks = {
         'agent_id',
         'agent_sdk',
         'agent_config_id',
+        'notify_parent_agent_id',
+        'origin_queued_message_id',
       ]),
       requireQueuedMessageIdentity,
       validateSessionOwnership,

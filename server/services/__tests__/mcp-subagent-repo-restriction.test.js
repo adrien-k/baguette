@@ -273,7 +273,6 @@ describe('MCP subagent and task-output tools — integration allowed_repo_ids re
         session_id: disallowedSessionId,
         agent_id: disallowedSubagentId,
         sync: true,
-        end_of_turn: true,
       })
     );
     expect(disallowed).toEqual({ ok: false, error: 'Session not found' });
@@ -283,7 +282,6 @@ describe('MCP subagent and task-output tools — integration allowed_repo_ids re
         session_id: otherGlobalSessionId,
         agent_id: otherGlobalSubagentId,
         sync: true,
-        end_of_turn: true,
       })
     );
     expect(globalBlocked).toEqual({ ok: false, error: 'Session not found' });
@@ -294,7 +292,6 @@ describe('MCP subagent and task-output tools — integration allowed_repo_ids re
         session_id: allowedSessionId,
         agent_id: allowedSubagentId,
         sync: true,
-        end_of_turn: true,
       })
     );
     expect(allowed.ok).toBe(true);

@@ -32,11 +32,11 @@ Other builder models may still implement directly when §6 applies.
 
 Use blocking waits only when you truly need the outcome before anything else in **this** turn:
 
-| Pattern                        | When                                                                                                                                                  |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Preferred — non-blocking**   | `attach: false` + `notify_parent: true` — end turn; you wake when the subagent finishes                                                               |
-| Block in this turn (exception) | `attach: true`, or `attach: false` then **`WatchAgent`** (`sync: true`, `end_of_turn: true`) — only when you must reconcile before the next step here |
-| Isolated git work              | `isolated_worktree: true` when changes must not collide with the parent worktree                                                                      |
+| Pattern                        | When                                                                                                                             |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| **Preferred — non-blocking**   | `attach: false` + `notify_parent: true` — end turn; you wake when the subagent finishes                                          |
+| Block in this turn (exception) | `attach: true`, or `attach: false` then **`WatchAgent`** (`sync: true`) — only when you must reconcile before the next step here |
+| Isolated git work              | `isolated_worktree: true` when changes must not collide with the parent worktree                                                 |
 
 Avoid `attach: true` as a habit; it freezes the session for up to 30 minutes and blocks user messages on the primary builder.
 
@@ -84,7 +84,7 @@ Count one **review cycle** each time you successfully run **`StartReview`** or *
 **Hard limit — 3 review cycles total.** After the third completed review:
 
 - Do **not** call **`StartReview`** or **`ContinueReview`** again in the same orchestration arc unless the user explicitly asks for another review (or you use **`StartReview`** with **`clear_previous_review: true`** because they want a full restart).
-- **`ListIssues`**, report what is still **opened** / **submitted** / **needs_decision**, and use **`AskUserQuestions`** if the user must choose whether to keep fixing or ship the PR as-is.
+- **`ListIssues`**, report what is still **opened** / **`submitted`** / **`needs_decision`**, and use **`AskUserQuestions`** if the user must choose whether to keep fixing or ship the PR as-is.
 
 Track the count yourself across turns (e.g. in the plan or a todo); Baguette does not enforce this in the tools — **you** must stop at 3.
 
@@ -144,8 +144,8 @@ Typical turn boundaries:
 
 - After **`CreatePlan`** with `interactive: true` — end turn with no extra message.
 - After **`StartSubagent`** with `notify_parent: true` — end turn so the user can chat; do not **`WatchAgent`** unless you explicitly chose to block (§2).
-- After spawning detached subagents **without** `notify_parent` — **`WatchAgent`** (`sync: true`, `end_of_turn: true`) or end turn consciously; do not leave orphan agents unaccounted for.
-- After **`StartReview`** / **`ContinueReview`**, prefer `notify_parent: true` like subagents; otherwise **`WatchAgent`** on the reviewer only when you need the outcome in this turn.
+- After spawning detached subagents **without** `notify_parent` — **`WatchAgent`** (`sync: true`) or end turn consciously; do not leave orphan agents unaccounted for.
+- After **`StartReview`** / **`ContinueReview`**, prefer `notify_parent: true` like subagents; otherwise **`WatchAgent`** (`sync: true`) on the reviewer only when you need the outcome in this turn.
 - Builder sessions still **commit + `UpdateSession`** before the final message each turn unless the user forbids it.
 
 ## 6. When _not_ to delegate

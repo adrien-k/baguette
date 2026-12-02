@@ -14,6 +14,8 @@ import {
 import { resolveAgentInSession } from '../lib/subagent-resolution.js';
 import { waitForAgentTurnEnd } from '../../wait-for-agent-turn.js';
 import { agentFailureError, hydrateAgentFailureErrors } from '../../agent-error-message.js';
+import { isEndOfMessageTurnFinished, stampNotifyParentAgent } from '../../message-notify-parent.js';
+import { notifyMessageParentAgents } from '../../agent-observers-notify.js';
 
 function turnWaitTimeoutMessage(session, agent) {
   const label = session?.label ? ` "${session.label}"` : '';
@@ -22,11 +24,11 @@ function turnWaitTimeoutMessage(session, agent) {
   return (
     `Timed out after ${minutes} minutes waiting for session${label} #${session?.id ?? ''}${ref} to finish its turn. ` +
     'The turn was not cancelled — it keeps running in the background. ' +
-    'Check GetSessionStatus or GetAgentMessages, then call WatchAgent again with sync true and end_of_turn true.'
+    'Check GetSessionStatus or GetAgentMessages, then call WatchAgent again with sync true.'
   );
 }
 
-async function resolveWatchSession(app, userId, callerSession, sessionId) {
+export async function resolveWatchSession(app, userId, callerSession, sessionId) {
   if (sessionId != null) {
     const owned = await requireOwnedSessionById(app, sessionId, userId, callerSession);
     if (owned.error) return { error: owned.error };
@@ -36,7 +38,7 @@ async function resolveWatchSession(app, userId, callerSession, sessionId) {
   return { session: callerSession };
 }
 
-async function resolveWatchAgent(db, sessionId, { agent_id, agent_ref }) {
+export async function resolveWatchAgent(db, sessionId, { agent_id, agent_ref }) {
   if (agent_id == null && agent_ref == null) {
     const agent = await getPrimaryBuilderAgent(db, sessionId);
     if (!agent) return { error: 'Session has no primary builder' };
@@ -47,20 +49,42 @@ async function resolveWatchAgent(db, sessionId, { agent_id, agent_ref }) {
   return { agent };
 }
 
+async function observedSnapshot(db, session, agent) {
+  await hydrateAgentFailureErrors(db, [agent]);
+  const lastAssistant = await db('session_messages')
+    .where({ session_id: session.id, agent_id: agent.id, type: 'assistant' })
+    .orderBy('id', 'desc')
+    .first();
+  const queuedRow = await db('queued_messages')
+    .where({ agent_id: agent.id, kind: 'turn' })
+    .count('id as count')
+    .first();
+  const watching = await notifyParentAgentIds(db, [agent.id]);
+  return {
+    status: agent.status,
+    error_message: agentFailureError(agent),
+    last_assistant_message: summarizeAssistantMessage(lastAssistant),
+    queued_message_count: Number(queuedRow?.count ?? 0),
+    notify_watched: watching.has(agent.id),
+  };
+}
+
 export function createWatchAgentTool(ctx) {
   const { app, userId, userParams, callerSession, callerAgent } = ctx;
   const waitMinutes = mcpAwaitTimeoutMinutes();
   return {
     name: 'WatchAgent',
     description:
-      `Subscribe to an agent’s turn-end notifications, or wait inline for the current turn (up to ${waitMinutes} minutes). ` +
+      `Subscribe to an agent’s turn-end notifications, or wait inline (up to ${waitMinutes} minutes). ` +
+      'CreateSession(notify_parent: true) and CreateAgentMessage(notify_parent: true) rely on this same mechanism ' +
+      '(persistent watch of the new session’s primary builder, or a one-shot stamp on that message) — do not also call WatchAgent after those. ' +
+      'Use WatchAgent directly to wait inline (sync true) for a busy agent’s current turn, or to watch a session you did not just create. ' +
       'Omit agent_id and agent_ref to target the session’s primary builder. Omit session_id in a repo session to use the current session. ' +
-      'end_of_turn true removes the watcher after the next turn ends (one notification). Omit it to keep watching every turn. ' +
-      'sync true waits inline and does not register a watcher — it requires end_of_turn true. On timeout the turn is not cancelled. ' +
-      'Only global sessions can subscribe to other sessions; a repo session waits with sync. ' +
+      'Omit sync (or sync false) to keep watching every turn until UnwatchAgent. ' +
+      'sync true waits inline for the current turn of a busy agent and does not register a persistent watcher. ' +
+      'On timeout the turn is not cancelled. Only global sessions can subscribe to other sessions; a repo session waits with sync. ' +
       'The subscribe result includes the agent’s current status, because notifications fire only on later transitions. ' +
-      'You cannot watch yourself, and wake-up cycles are rejected. Unsubscribe a persistent watch with UnwatchSession. ' +
-      'CreateSession(notify_parent: true) already watches the new session’s primary builder.',
+      'You cannot watch yourself, and wake-up cycles are rejected.',
     schema: {
       session_id: z
         .number()
@@ -80,26 +104,22 @@ export function createWatchAgentTool(ctx) {
         .describe(
           'Session-relative agent ref from ListAgents. Omit with agent_id for the primary builder'
         ),
-      end_of_turn: z
-        .boolean()
+      end_of_message_turn: z
+        .number()
+        .int()
         .optional()
         .describe(
-          'When subscribing, drop the watcher after the next turn ends. Required true when sync is true'
+          'Rare: stamp notify_parent on a user message you did not just create, or with sync true wait for that message’s turn. ' +
+            'Prefer CreateAgentMessage(notify_parent: true) for follow-ups you send. Omit to watch or wait on the current turn.'
         ),
       sync: z
         .boolean()
         .optional()
         .describe(
-          'Wait inline for the current turn and do not register a watcher. Requires end_of_turn true'
+          'Wait inline for the current turn and do not register a persistent watcher. Prefer this when the agent is already busy and you need this turn’s outcome.'
         ),
     },
-    handler: async ({ session_id, agent_id, agent_ref, end_of_turn, sync }) => {
-      if (sync === true && end_of_turn !== true) {
-        return fail(
-          'sync waits inline for the current turn and requires end_of_turn true. It does not register a watcher.'
-        );
-      }
-
+    handler: async ({ session_id, agent_id, agent_ref, end_of_message_turn, sync }) => {
       const resolvedSession = await resolveWatchSession(app, userId, callerSession, session_id);
       if (resolvedSession.error) return fail(resolvedSession.error);
       const session = resolvedSession.session;
@@ -108,6 +128,45 @@ export function createWatchAgentTool(ctx) {
       if (resolvedAgent.error) return fail(resolvedAgent.error);
       const agent = resolvedAgent.agent;
       const explicitAgent = agent_id != null || agent_ref != null;
+      const messageId = end_of_message_turn != null ? Number(end_of_message_turn) : null;
+
+      if (messageId != null) {
+        if (callerAgent?.id == null) {
+          if (sync !== true) {
+            return fail(
+              'end_of_message_turn requires an in-session agent so the child can notify you when that turn ends.'
+            );
+          }
+        } else {
+          try {
+            const stamped = await stampNotifyParentAgent(db, {
+              sessionId: session.id,
+              agentId: agent.id,
+              messageId,
+              parentAgentId: callerAgent.id,
+              userId,
+            });
+            if (stamped.error) return fail(stamped.error);
+            const finished = await isEndOfMessageTurnFinished(db, {
+              sessionId: session.id,
+              agentId: agent.id,
+              messageId,
+            });
+            if (finished && sync !== true) {
+              const status =
+                agent.status === 'failed' || agent.status === 'stopped'
+                  ? agent.status
+                  : 'completed';
+              await notifyMessageParentAgents(app, agent, userId, {
+                status,
+                turnId: stamped.sent?.turn_id ?? agent.active_turn_id ?? null,
+              });
+            }
+          } catch (err) {
+            return fail(err.message);
+          }
+        }
+      }
 
       if (sync === true) {
         if (explicitAgent && callerAgent?.id != null && callerAgent.id === agent.id) {
@@ -126,11 +185,29 @@ export function createWatchAgentTool(ctx) {
         }
 
         let timedOut = false;
-        if (agent.status === 'running') {
+        const shouldWait =
+          messageId != null
+            ? !(await isEndOfMessageTurnFinished(db, {
+                sessionId: session.id,
+                agentId: agent.id,
+                messageId,
+              }))
+            : agent.status === 'running';
+        if (shouldWait) {
           try {
             await waitForAgentTurnEnd(db, agent.id, {
               timeoutMs: MCP_AWAIT_TIMEOUT_MS,
               timeoutMessage: (fresh) => turnWaitTimeoutMessage(session, fresh),
+              ...(messageId != null
+                ? {
+                    isDone: () =>
+                      isEndOfMessageTurnFinished(db, {
+                        sessionId: session.id,
+                        agentId: agent.id,
+                        messageId,
+                      }),
+                  }
+                : {}),
             });
           } catch (err) {
             if (!err.isTurnWaitTimeout) return fail(err.message);
@@ -139,25 +216,25 @@ export function createWatchAgentTool(ctx) {
         }
 
         const fresh = await db('agents').where({ id: agent.id }).first();
-        await hydrateAgentFailureErrors(db, [fresh ?? agent]);
-        const lastAssistant = await db('session_messages')
-          .where({ session_id: session.id, agent_id: agent.id, type: 'assistant' })
-          .orderBy('id', 'desc')
-          .first();
-        const queuedRow = await db('queued_messages')
-          .where({ agent_id: agent.id, kind: 'turn' })
-          .count('id as count')
-          .first();
-        const watching = await notifyParentAgentIds(db, [agent.id]);
+        const snapshot = await observedSnapshot(db, session, fresh ?? agent);
         return ok({
           session_id: session.id,
           agent_id: agent.id,
-          status: fresh?.status ?? agent.status,
-          error_message: agentFailureError(fresh ?? agent),
           timed_out: timedOut,
-          last_assistant_message: summarizeAssistantMessage(lastAssistant),
-          queued_message_count: Number(queuedRow?.count ?? 0),
-          notify_watched: watching.has(agent.id),
+          ...(messageId != null ? { end_of_message_turn: messageId } : {}),
+          ...snapshot,
+        });
+      }
+
+      if (messageId != null) {
+        const fresh = await db('agents').where({ id: agent.id }).first();
+        const snapshot = await observedSnapshot(db, session, fresh ?? agent);
+        return ok({
+          session_id: session.id,
+          agent_id: agent.id,
+          end_of_message_turn: messageId,
+          notify_parent_agent_id: callerAgent.id,
+          observed: snapshot,
         });
       }
 
@@ -168,46 +245,31 @@ export function createWatchAgentTool(ctx) {
       }
       if (callerAgent?.agent_type === 'subagent') {
         return fail(
-          'Subscribing to turn-end notifications stays with the parent builder. Pass sync true and end_of_turn true to wait inline.'
+          'Subscribing to turn-end notifications stays with the parent builder. Pass sync true to wait inline.'
         );
       }
       if (!isGlobalSession(callerSession)) {
         return fail(
           'Only global sessions can observe other sessions — session watching is the global orchestrator workflow. ' +
             'A repo session cannot watch the sessions it creates; create them without notify_parent, or run the orchestration from a global session. ' +
-            'Pass sync true and end_of_turn true to wait inline instead.'
+            'Pass sync true to wait inline instead.'
         );
       }
 
-      const notifyOn = end_of_turn === true ? 'once' : 'turn_end';
       try {
         const result = await app.service('agent-observers').watch(
           {
             session_id: session.id,
             observer_session_id: callerSession.id,
             observer_agent_id: callerAgent.id,
-            notify_on: notifyOn,
+            notify_on: 'turn_end',
             ...(explicitAgent ? { agent_id: agent.id } : {}),
           },
           userParams
         );
 
-        await hydrateAgentFailureErrors(db, [agent]);
-        const lastAssistant = await db('session_messages')
-          .where({ session_id: session.id, agent_id: agent.id, type: 'assistant' })
-          .orderBy('id', 'desc')
-          .first();
-        const queuedRow = await db('queued_messages')
-          .where({ agent_id: agent.id, kind: 'turn' })
-          .count('id as count')
-          .first();
-        const current = {
-          status: agent.status,
-          error_message: agentFailureError(agent),
-          last_assistant_message: summarizeAssistantMessage(lastAssistant),
-          queued_message_count: Number(queuedRow?.count ?? 0),
-        };
-        return ok({ ...result, observed: current });
+        const snapshot = await observedSnapshot(db, session, agent);
+        return ok({ ...result, observed: snapshot });
       } catch (err) {
         return fail(err.message);
       }

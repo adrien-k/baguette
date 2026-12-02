@@ -1038,5 +1038,64 @@ describe('agent_observers wake-ups', () => {
         await db('session_messages').where({ session_id: healthy.watcherSessionId, type: 'user' })
       ).toHaveLength(1);
     });
+
+    it('posts the last assistant message to notify_parent_agent on the turn user message', async () => {
+      const watcherSessionId = await insertTestSession(db, {
+        user_id: userId,
+        is_global: true,
+        repo_full_name: '',
+        base_branch: '',
+        short_id: 'npar01',
+        label: 'Orchestrator',
+        initial_prompt: 'Watch',
+        status: 'stopped',
+      });
+      const watcherAgentId = await db('agents')
+        .where({ session_id: watcherSessionId, is_primary: 1 })
+        .first()
+        .then((r) => r.id);
+
+      await db('session_messages').insert([
+        {
+          session_id: sessionId,
+          agent_id: primaryId,
+          turn_id: 1,
+          type: 'user',
+          notify_parent_agent_id: watcherAgentId,
+          message_json: JSON.stringify({
+            type: 'user',
+            message: { role: 'user', content: 'do the thing' },
+          }),
+          agent_sdk: 'claude',
+          model: 'sonnet',
+        },
+        {
+          session_id: sessionId,
+          agent_id: primaryId,
+          turn_id: 1,
+          type: 'assistant',
+          message_json: JSON.stringify({
+            type: 'assistant',
+            message: { role: 'assistant', content: 'Did the thing.' },
+          }),
+          agent_sdk: 'claude',
+          model: 'sonnet',
+        },
+      ]);
+      await db('agents').where({ id: primaryId }).update({ active_turn_id: 1, status: 'running' });
+
+      await setAgentTurnTerminal(app, { id: primaryId, active_turn_id: 1 }, userId, 'completed');
+
+      const rows = await db('session_messages').where({
+        session_id: watcherSessionId,
+        type: 'user',
+      });
+      expect(rows).toHaveLength(1);
+      expect(parseUserPayload(rows[0]).content).toContain('Did the thing.');
+      const stamped = await db('session_messages')
+        .where({ session_id: sessionId, type: 'user', turn_id: 1 })
+        .first();
+      expect(stamped.notify_parent_agent_id).toBeNull();
+    });
   });
 });

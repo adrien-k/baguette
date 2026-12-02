@@ -18,6 +18,7 @@ import {
 } from '../agent-observers-notify.js';
 import { rejectNonMcpMessageToSubagentBuilder } from '../agent-subagent-messages.js';
 import { primeReviewerUserMessageCreate } from '../reviewer-turn-prime.js';
+import { copyNotifyParentAgentId, copyOriginQueuedMessageId } from '../message-notify-parent.js';
 
 /**
  * Messages service (table: session_messages). Scoped by session; access restricted to sessions owned by params.user.
@@ -44,7 +45,7 @@ function extractForceParam(context) {
 }
 
 async function queueTurnMessage(context) {
-  await context.app.service('queued-messages').create(
+  const queued = await context.app.service('queued-messages').create(
     {
       session_id: context.data.session_id,
       message_json: context.data.message_json,
@@ -56,10 +57,12 @@ async function queueTurnMessage(context) {
       ...(context.data.agent_config_id != null
         ? { agent_config_id: context.data.agent_config_id }
         : {}),
+      ...copyNotifyParentAgentId(context.data),
+      ...copyOriginQueuedMessageId(context.data),
     },
     { user: context.params.user }
   );
-  context.result = { queued: true };
+  context.result = { queued: true, queued_message_id: queued.id };
   return context;
 }
 

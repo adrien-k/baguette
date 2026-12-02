@@ -563,7 +563,8 @@ describe('session-review service', () => {
     );
 
     const result = await sendReviewMessage('follow up', { agent_sdk: 'claude', model: 'sonnet' });
-    expect(result).toEqual({ queued: true });
+    expect(result.queued).toBe(true);
+    expect(result.queued_message_id).toEqual(expect.any(Number));
     const queued = await db('queued_messages').where({ session_id: sessionId });
     expect(queued).toHaveLength(1);
     expect(queued[0].agent_id).toBe((await reviewerRow()).id);

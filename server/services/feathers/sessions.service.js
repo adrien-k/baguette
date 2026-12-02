@@ -2418,6 +2418,8 @@ export class SessionsService extends KnexService {
     if (skipAgentDispatch) params._skipAgentDispatch = true;
     if (skipTurnQueue) params._skipTurnQueue = true;
     if (batchTurnId != null) params._approvalBatchTurnId = batchTurnId;
+    const originQueuedId =
+      queued.origin_queued_message_id != null ? queued.origin_queued_message_id : queued.id;
     return this.app.service('messages').create(
       {
         session_id: queued.session_id,
@@ -2429,6 +2431,10 @@ export class SessionsService extends KnexService {
         model: queued.model,
         ...(queued.model_params != null ? { model_params: queued.model_params } : {}),
         ...(queued.agent_config_id != null ? { agent_config_id: queued.agent_config_id } : {}),
+        origin_queued_message_id: originQueuedId,
+        ...(queued.notify_parent_agent_id != null
+          ? { notify_parent_agent_id: queued.notify_parent_agent_id }
+          : {}),
       },
       params
     );

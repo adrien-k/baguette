@@ -1,7 +1,7 @@
 import { patchAgentInternal } from './feathers/agents.service.js';
 import { getAgentById } from './agents-db.js';
 import logger from '../logger.js';
-import { notifyAgentObservers } from './agent-observers-notify.js';
+import { notifyAgentObservers, notifyMessageParentAgents } from './agent-observers-notify.js';
 import { ensureFailedTurnResult } from './agent-error-message.js';
 import {
   handleTelegramTurnTerminal,
@@ -62,16 +62,30 @@ export async function setAgentTurnTerminal(app, agent, userId, status, { error_m
 
   await patchAgentInternal(app, agent.id, patch, userId);
 
+  const endedTurnId = row?.active_turn_id ?? agent.active_turn_id ?? null;
   if (row && isTurnEnd) {
     try {
       await notifyAgentObservers(app, { ...row, ...patch, error_message: resolvedError }, userId, {
         status,
-        turnId: row.active_turn_id ?? agent.active_turn_id ?? null,
+        turnId: endedTurnId,
       });
     } catch (err) {
       logger.warn(
         { agentId: agent.id, err: err?.message },
         'Failed to notify agent observers of turn end'
+      );
+    }
+    try {
+      await notifyMessageParentAgents(
+        app,
+        { ...row, ...patch, error_message: resolvedError },
+        userId,
+        { status, turnId: endedTurnId }
+      );
+    } catch (err) {
+      logger.warn(
+        { agentId: agent.id, err: err?.message },
+        'Failed to notify message parent agents of turn end'
       );
     }
   }
@@ -102,9 +116,14 @@ export async function setAgentTurnTerminal(app, agent, userId, status, { error_m
 export async function notifyAgentStopped(app, agent, userId, { excludeObserverAgentIds } = {}) {
   if (!agent?.id) return;
   try {
-    await notifyAgentObservers(app, { ...agent, status: 'stopped', active_turn_id: null }, userId, {
+    const stopped = { ...agent, status: 'stopped', active_turn_id: null };
+    await notifyAgentObservers(app, stopped, userId, {
       status: 'stopped',
       excludeObserverAgentIds,
+    });
+    await notifyMessageParentAgents(app, stopped, userId, {
+      status: 'stopped',
+      turnId: agent.active_turn_id ?? null,
     });
   } catch (err) {
     logger.warn(

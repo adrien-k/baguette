@@ -18,7 +18,7 @@ import { createPrReadTool } from '../tools/pr-read.js';
 import { createListRunningTasksTool } from '../tools/list-running-tasks.js';
 import { createCreateAgentMessageTool } from '../tools/create-agent-message.js';
 import { createGetAgentMessagesTool } from '../tools/get-agent-messages.js';
-import { createUnwatchSessionTool } from '../tools/unwatch-session.js';
+import { createUnwatchAgentTool } from '../tools/unwatch-agent.js';
 import { createListLoopsTool } from '../tools/list-loops.js';
 import { createGetLoopTool } from '../tools/get-loop.js';
 import { createUpsertLoopTool } from '../tools/upsert-loop.js';
@@ -46,7 +46,7 @@ function sessionToolsFromContext(ctx) {
     createCreateAgentMessageTool(ctx),
     createGetAgentMessagesTool(ctx),
     createWatchAgentTool(ctx),
-    createUnwatchSessionTool(ctx),
+    createUnwatchAgentTool(ctx),
     createStopAgentTool(ctx),
   ];
 }

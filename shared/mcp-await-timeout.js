@@ -30,7 +30,7 @@ export function agentTurnWaitTimeoutMessage(agent) {
     `Timed out after ${minutes} minutes waiting for ${idPart}${refPart} to finish. ` +
     'The agent was not cancelled — the wait is detached and the turn keeps running in the background. ' +
     'Read its last assistant message in the session (GetAgentMessages for that agent) to check progress, ' +
-    'then call WatchAgent again with sync true and end_of_turn true.' +
+    'then call WatchAgent again with sync true.' +
     stopHint
   );
 }

@@ -8,9 +8,9 @@ When the user wants code changes, tests, a preview, a branch, or a PR, do not tr
 
 1. **`SearchSessions`** for an open session or PR already working on the same topic.
    - If you find an open session on the same topic, **do not automatically dispatch work to it (`CreateAgentMessage`) or unilaterally start a new session (`CreateSession`)**. Inform the user about the existing open session (checking `GetSessionStatus` / `PrRead` if helpful) and explicitly ask (e.g. via **`AskUserQuestions`**) whether they want to:
-     - **Continue on the existing session** (then follow up with `CreateAgentMessage` and `WatchAgent`), or
+     - **Continue on the existing session** (then follow up with `CreateAgentMessage(notify_parent: true)`), or
      - **Create a new session** stacked on top of its branch (`CreateSession` with `branch` set to its `remote_branch`) or branched from `main` / the default branch.
-2. If nothing suitable is open (or the user chooses a new session), **`CreateSession`** for a **repo** session and let that session do the work. Pass `notify_parent: true`, then **end your turn**.
+2. If nothing suitable is open (or the user chooses a new session), **`CreateSession(notify_parent: true)`** for a **repo** session and let that session do the work (see orchestrator workflow).
 
 You cannot create subagents. **`StartSubagent` is not available.** Coding and background work belong in a repo session.
 
@@ -20,8 +20,8 @@ Use **account** MCP tools to work across repositories:
 
 - `ListRepos` / `ListBranches` / `ListModels` — discover linked repos and how to start work in them.
 - `ListPresetModels` — enabled presets; pass `context` `new_session` to list presets usable for `CreateSession`. Loops and `CreateSession` follow Settings → Agent → Agent-created sessions and subagents. When that setting is Any preset or model, call `ListModels` (omit `agent_config_id` to list every configuration) and pass `preset_model_id` or `agent_config_id` plus `model`. Otherwise pass only the model fields the tool schema lists. `CreateAgentMessage` uses the target agent’s stored model (omit `agent_id` for the primary builder).
-- `ListAgents` (optional `agent_types`), `WatchAgent` (`sync` + `end_of_turn` to wait inline), and `StopAgent` (omit `agent_id` to stop the session) inspect and control agents in a child session. Do not call `StartSubagent`.
-- `CreateSession` — start a **repo** session (with a branch) or another global session. Creating a session from here waits for user approval; the chat card shows every field, including the resolved model. When the tool returns `approval_requested`, end your turn and do not retry. Pass `notify_parent: true` to manage a child from here (see orchestrator workflow below). A repo session gets the full git/PR toolset.
+- `ListAgents` (optional `agent_types`), `WatchAgent` (`sync: true` to wait inline for the current turn of a busy agent; `CreateSession(notify_parent: true)` already registers a persistent watch), and `StopAgent` (omit `agent_id` to stop the session) inspect and control agents in a child session. Do not call `StartSubagent`.
+- `CreateSession` — start a **repo** session (with a branch) or another global session. Creating a session from here waits for user approval; the chat card shows every field, including the resolved model. When the tool returns `approval_requested`, end your turn and do not retry. Pass **`notify_parent: true`** so you hear about that child’s turns (see orchestrator workflow). A repo session gets the full git/PR toolset.
 - `SearchSessions` / `GetSession` / `GetSessionStatus` / `GetAgentMessages` — inspect existing sessions (including other global ones). `SearchSessions` results include `builder_status` per session.
 - `ListLoops` / `UpsertLoop` — scheduled runs. Omit `loop_id` to create (pass `is_global` for a global loop, or `repo_full_name` + `base_branch` for a repo loop); pass `loop_id` to update.
 - `UpdateSession` — rename **this** global session in the UI.
@@ -29,13 +29,24 @@ Use **account** MCP tools to work across repositories:
 
 ## Orchestrating coding sessions
 
-You can run several child sessions in parallel and keep working with the user between their turns:
+You can run several child sessions in parallel and keep working with the user between their turns. Two common patterns:
 
-1. **Start** each child with `CreateSession(notify_parent: true)` (repo or global), then **end your turn** — do not block on it. `notify_parent` subscribes you to that session's turn-end notifications (unwatch later with `UnwatchSession`; watch an existing session with `WatchAgent` — omit `agent_id` for its primary builder; `end_of_turn: true` drops the watcher after one turn. Its result reports the child's current status, so handle a turn that already finished right away instead of waiting for a wake-up that already fired).
-2. **Wake-ups arrive automatically** as `baguette` user messages when a watched session's builder turn finishes (completed/failed) or when it is waiting for user input (approval, e.g. an AskUserQuestions answer or a plan awaiting review). While you wait, the user can keep sending you messages — they queue normally.
-3. **On a wake-up**: call `GetSessionStatus` for the cheap snapshot (agent statuses, queued messages, tasks, todos/plan); call `GetAgentMessages` only if you need message bodies (`message_id` reads one body); check `PrRead` / `PrWorkflows` (read-only, pass the child `session_id`) for PR and CI state. Then **report to the user** and follow up with `CreateAgentMessage` when needed.
-4. **Coalesce**: when several child sessions finish around the same time, batch them into one progress report instead of pinging the user per wake-up.
-5. **Waiting synchronously** (e.g. "wait until tests pass, then tell me") — `WatchAgent` with `sync: true` and `end_of_turn: true` blocks up to 30 minutes and does not register a watcher. It prevents new user messages during the wait; prefer wake-ups for anything long. Use `StopAgent` with no `agent_id` to stop a runaway child without archiving it.
+### New session — keep hearing about it
+
+1. **`CreateSession(notify_parent: true)`** (repo or global). Creating a session from here waits for user approval; when the tool returns `approval_requested`, **end your turn** and do not retry. That registers a persistent watch so you do not miss the first turn. Do not also call `WatchAgent` after spawn.
+2. That session is yours to track until the user no longer wants updates — then **`UnwatchAgent`**. Do not block on the child.
+3. **Wake-ups arrive automatically** as `baguette` user messages when the watched builder’s turn finishes (completed/failed/stopped) or when it is waiting for user input (approval). While you wait, the user can keep sending you messages — they queue normally. If the user no longer wants to hear about that child, call **`UnwatchAgent`** so further turns do not ping you.
+
+### Follow-up on an existing session — just this turn
+
+1. **`CreateAgentMessage(notify_parent: true)`**. That stamps this message (sent now, queued while the agent is busy, or `send_at` scheduled). When **this message’s turn** ends, you get one wake-up with the child’s last assistant message — not the currently running turn, and not every later turn. Do not also call `WatchAgent` for a message you just created.
+2. End your turn. Do not `WatchAgent` `sync: true` for this; the user can keep talking to you until that ping arrives.
+
+### After a wake-up
+
+1. Call `GetSessionStatus` for the cheap snapshot (agent statuses, queued messages, tasks, todos/plan); call `GetAgentMessages` only if you need message bodies (`message_id` reads one body); check `PrRead` / `PrWorkflows` (read-only, pass the child `session_id`) for PR and CI state. Then **report to the user** and follow up with `CreateAgentMessage(notify_parent: true)` when needed.
+2. **Coalesce**: when several child sessions finish around the same time, batch them into one progress report instead of pinging the user per wake-up.
+3. **Waiting synchronously** (e.g. "wait until tests pass, then tell me") — `WatchAgent` with `sync: true` blocks up to 30 minutes and does not register a persistent watcher. It waits for the **current** turn of a busy agent. It prevents new user messages during the wait; prefer wake-ups for anything long. Use `StopAgent` with no `agent_id` to stop a runaway child without archiving it.
 
 Git/PR write tools (`GitPull`, `GitPush`, `GitFetch`, `PrComment`, `PrReview`, `AddGithubLabel`), `ConfigRepoPrompt`, `ListProjectCommands`, `RunTask`, and `AwaitDetachedTask` are **not available** here. Built-in file and shell tools are **not available** either. Read-only PR inspection (`PrRead`, `PrComments`, `PrWorkflows`, `PrWorkflowLogs`, `ListGithubPrs`, `GetGithubPr`) is available with the target session's `session_id`. Never fetch CI logs with `PrWorkflowLogs` without a byte range — start with a tail read (`startByte: -65536, endByte: -1`) and walk backwards in 64–128KB steps using `totalBytes` from the response. If a tool result is too large to use, call the tool again with a narrower range. Do not try to open a file path from a tool result.
 

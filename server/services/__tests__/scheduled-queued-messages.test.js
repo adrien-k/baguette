@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { feathers } from 'feathers';
-import { createTestDb, insertTestSession } from '../../test-utils/db.js';
+import { createTestDb, insertTestSession, getPrimaryBuilderAgentId } from '../../test-utils/db.js';
 import { registerMessagesService } from '../feathers/messages.service.js';
 import { registerSessionsService } from '../feathers/sessions.service.js';
 import { registerAgentsService } from '../feathers/agents.service.js';
@@ -135,6 +135,58 @@ describe('queued-messages schedule', () => {
     expect(row.model_params).toBe('[{"id":"fast"}]');
   });
 
+  it('schedule() stamps notify_parent_agent_id', async () => {
+    const parentSessionId = await insertTestSession(db, {
+      user_id: userId,
+      is_global: 1,
+      repo_id: null,
+      repo_full_name: '',
+      base_branch: '',
+      initial_prompt: 'Watch',
+      short_id: 'glb1',
+      status: 'stopped',
+    });
+    const parentAgentId = await getPrimaryBuilderAgentId(db, parentSessionId);
+    const sendAt = new Date(Date.now() + 60_000).toISOString();
+    const row = await app.service('queued-messages').schedule(
+      {
+        session_id: sessionId,
+        message_json: messageJson,
+        send_at: sendAt,
+        notify_parent_agent_id: parentAgentId,
+        ...(await builderIdentity()),
+      },
+      { user: { id: userId } }
+    );
+    expect(row.notify_parent_agent_id).toBe(parentAgentId);
+  });
+
+  it('schedule() strips notify_parent_agent_id from REST callers', async () => {
+    const parentSessionId = await insertTestSession(db, {
+      user_id: userId,
+      is_global: 1,
+      repo_id: null,
+      repo_full_name: '',
+      base_branch: '',
+      initial_prompt: 'Watch',
+      short_id: 'glb2',
+      status: 'stopped',
+    });
+    const parentAgentId = await getPrimaryBuilderAgentId(db, parentSessionId);
+    const sendAt = new Date(Date.now() + 60_000).toISOString();
+    const row = await app.service('queued-messages').schedule(
+      {
+        session_id: sessionId,
+        message_json: messageJson,
+        send_at: sendAt,
+        notify_parent_agent_id: parentAgentId,
+        ...(await builderIdentity()),
+      },
+      params({ id: userId })
+    );
+    expect(row.notify_parent_agent_id).toBeNull();
+  });
+
   it('forbids external create', async () => {
     await expect(
       app
@@ -247,5 +299,68 @@ describe('scheduled dispatcher', () => {
 
     const messages = await db('session_messages').where({ session_id: sessionId, type: 'user' });
     expect(messages).toHaveLength(0);
+  });
+
+  it('runDue copies notify_parent_agent_id onto the sent message', async () => {
+    const parentSessionId = await insertTestSession(db, {
+      user_id: userId,
+      is_global: 1,
+      repo_id: null,
+      repo_full_name: '',
+      base_branch: '',
+      initial_prompt: 'Watch',
+      short_id: 'glb3',
+      status: 'stopped',
+    });
+    const parentAgentId = await getPrimaryBuilderAgentId(db, parentSessionId);
+    const sendAt = new Date(Date.now() - 1_000).toISOString();
+    await db('queued_messages').insert({
+      session_id: sessionId,
+      user_id: userId,
+      message_json: messageJson,
+      kind: 'scheduled',
+      send_at: sendAt,
+      notify_parent_agent_id: parentAgentId,
+      ...(await builderIdentity()),
+    });
+
+    await app.service('queued-messages').runDue();
+
+    const messages = await db('session_messages').where({ session_id: sessionId, type: 'user' });
+    expect(messages).toHaveLength(1);
+    expect(messages[0].notify_parent_agent_id).toBe(parentAgentId);
+  });
+
+  it('runDue copies notify_parent_agent_id onto a turn-queue row when busy', async () => {
+    await db('agents')
+      .where({ session_id: sessionId, is_primary: 1 })
+      .update({ status: 'running' });
+    const parentSessionId = await insertTestSession(db, {
+      user_id: userId,
+      is_global: 1,
+      repo_id: null,
+      repo_full_name: '',
+      base_branch: '',
+      initial_prompt: 'Watch',
+      short_id: 'glb4',
+      status: 'stopped',
+    });
+    const parentAgentId = await getPrimaryBuilderAgentId(db, parentSessionId);
+    const [scheduledId] = await db('queued_messages').insert({
+      session_id: sessionId,
+      user_id: userId,
+      message_json: messageJson,
+      kind: 'scheduled',
+      send_at: new Date(Date.now() - 1_000).toISOString(),
+      notify_parent_agent_id: parentAgentId,
+      ...(await builderIdentity()),
+    });
+
+    await app.service('queued-messages').runDue();
+
+    const turnQueue = await db('queued_messages').where({ session_id: sessionId, kind: 'turn' });
+    expect(turnQueue).toHaveLength(1);
+    expect(turnQueue[0].notify_parent_agent_id).toBe(parentAgentId);
+    expect(turnQueue[0].origin_queued_message_id).toBe(scheduledId);
   });
 });

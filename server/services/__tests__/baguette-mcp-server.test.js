@@ -395,7 +395,7 @@ describe('builder MCP tool registry', () => {
     expect(names).not.toContain('GitPush');
     // Fleet orchestration stays with the parent: subagents must not stop sessions
     // (including their own parent's turn), arm wake-ups, or inspect/await other sessions.
-    expect(names).not.toContain('UnwatchSession');
+    expect(names).not.toContain('UnwatchAgent');
     expect(names).not.toContain('GetSessionStatus');
     expect(names).toContain('CreatePlan');
     expect(names).toContain('StartPlan');

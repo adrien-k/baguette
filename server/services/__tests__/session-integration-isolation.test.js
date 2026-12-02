@@ -33,7 +33,7 @@ import { createGetSessionStatusTool } from '../mcp/tools/get-session-status.js';
 import { createCreateAgentMessageTool } from '../mcp/tools/create-agent-message.js';
 import { createGetAgentMessagesTool } from '../mcp/tools/get-agent-messages.js';
 import { createWatchAgentTool } from '../mcp/tools/watch-agent.js';
-import { createUnwatchSessionTool } from '../mcp/tools/unwatch-session.js';
+import { createUnwatchAgentTool } from '../mcp/tools/unwatch-agent.js';
 import { createStopAgentTool } from '../mcp/tools/stop-agent.js';
 import { createPrReadTool } from '../mcp/tools/pr-read.js';
 import { createListRunningTasksTool } from '../mcp/tools/list-running-tasks.js';
@@ -794,7 +794,7 @@ describe('MCP integration-level repository restriction enforcement', () => {
       ).ok
     ).toBe(false);
 
-    // WatchAgent & UnwatchSession
+    // WatchAgent & UnwatchAgent
     const watchTool = createWatchAgentTool(ctx);
     expect(parseToolResult(await watchTool.handler({ session_id: allowedRepoSessionId })).ok).toBe(
       true
@@ -806,7 +806,7 @@ describe('MCP integration-level repository restriction enforcement', () => {
       false
     );
 
-    const unwatchTool = createUnwatchSessionTool(ctx);
+    const unwatchTool = createUnwatchAgentTool(ctx);
     expect(
       parseToolResult(await unwatchTool.handler({ session_id: allowedRepoSessionId })).ok
     ).toBe(true);

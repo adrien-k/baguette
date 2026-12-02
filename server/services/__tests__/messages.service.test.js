@@ -378,7 +378,8 @@ describe('Messages service - agent_id scoping and queue', () => {
       params({ id: userId })
     );
 
-    expect(result).toEqual({ queued: true });
+    expect(result.queued).toBe(true);
+    expect(result.queued_message_id).toEqual(expect.any(Number));
     const queued = await db('queued_messages').where({
       session_id: sessionId,
       agent_id: extraBuilderId,
@@ -405,7 +406,8 @@ describe('Messages service - agent_id scoping and queue', () => {
       params({ id: userId })
     );
 
-    expect(result).toEqual({ queued: true });
+    expect(result.queued).toBe(true);
+    expect(result.queued_message_id).toEqual(expect.any(Number));
     const queued = await db('queued_messages').where({ session_id: sessionId });
     expect(queued).toHaveLength(1);
     const builder = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();
@@ -437,7 +439,8 @@ describe('Messages service - agent_id scoping and queue', () => {
       params({ id: userId })
     );
 
-    expect(result).toEqual({ queued: true });
+    expect(result.queued).toBe(true);
+    expect(result.queued_message_id).toEqual(expect.any(Number));
     const queued = await db('queued_messages').where({ session_id: sessionId, kind: 'turn' });
     expect(queued).toHaveLength(1);
     expect(JSON.parse(queued[0].message_json).subtype).toBe('ask_user_answer');
@@ -477,7 +480,8 @@ describe('Messages service - agent_id scoping and queue', () => {
       { user: { id: userId } }
     );
 
-    expect(result).toEqual({ queued: true });
+    expect(result.queued).toBe(true);
+    expect(result.queued_message_id).toEqual(expect.any(Number));
   });
 
   it('sends an approval reply immediately once the approving turn has ended', async () => {
@@ -549,7 +553,8 @@ describe('Messages service - agent_id scoping and queue', () => {
       params({ id: userId })
     );
 
-    expect(result).toEqual({ queued: true });
+    expect(result.queued).toBe(true);
+    expect(result.queued_message_id).toEqual(expect.any(Number));
     const queued = await db('queued_messages').where({ session_id: sessionId, kind: 'turn' });
     expect(queued).toHaveLength(1);
     expect(JSON.parse(queued[0].message_json).source).toBe('mcp');
@@ -579,7 +584,8 @@ describe('Messages service - agent_id scoping and queue', () => {
       { user: { id: userId } }
     );
 
-    expect(result).toEqual({ queued: true });
+    expect(result.queued).toBe(true);
+    expect(result.queued_message_id).toEqual(expect.any(Number));
     const builder = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();
     expect(builder.status).toBe('approval');
   });
@@ -606,7 +612,8 @@ describe('Messages service - agent_id scoping and queue', () => {
       { user: { id: userId } }
     );
 
-    expect(result).toEqual({ queued: true });
+    expect(result.queued).toBe(true);
+    expect(result.queued_message_id).toEqual(expect.any(Number));
     const queued = await db('queued_messages').where({ session_id: sessionId, kind: 'turn' });
     expect(queued).toHaveLength(1);
     const builder = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();

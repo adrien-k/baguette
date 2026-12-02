@@ -160,7 +160,7 @@ function createSessionDescription(mode) {
   return (
     'Only create a session when the user asks. For stacked PRs, pass branch as the parent remote_branch (create_new_branch defaults to true). ' +
     'Pass is_global for a global session and omit repo_id and base_branch. ' +
-    'notify_parent true wakes you when that builder turn finishes or waits for approval — global sessions only — then end your turn. ' +
+    'notify_parent true registers the same persistent WatchAgent subscription on the new session’s primary builder (global sessions only) so you wake when that turn finishes or waits for approval — then end your turn. ' +
     'From inside any session (repo or global), the user must approve before the session is created. ' +
     'The result lists every field, including the resolved model. When it returns approval_requested, end your turn and do not retry. ' +
     `${agentCreatedModelClause(mode, 'session')} ` +
@@ -223,7 +223,7 @@ export function createCreateSessionTool(ctx) {
         .boolean()
         .optional()
         .describe(
-          'Wake this agent when the new session turn ends or waits for approval. Global sessions only.'
+          'Registers a persistent WatchAgent on the new session’s primary builder. Wake when that turn ends or waits for approval. Global sessions only.'
         ),
     },
     handler: async ({

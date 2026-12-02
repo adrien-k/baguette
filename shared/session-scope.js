@@ -203,7 +203,7 @@ export const SUBAGENT_EXCLUDED_MCP_TOOLS = [
   // Fleet orchestration is the parent's job: a subagent must not unsubscribe
   // wake-ups or inspect other sessions. StopAgent and WatchAgent stay available;
   // those tools reject a session-wide stop and a persistent subscription.
-  'UnwatchSession',
+  'UnwatchAgent',
   'GetSessionStatus',
   'PrComment',
   'EditPrComment',
@@ -226,7 +226,7 @@ export const EXTERNAL_MCP_EXCLUDED_TOOLS = [
   'StartSubagent',
   'StopAgent',
   'WatchAgent',
-  'UnwatchSession',
+  'UnwatchAgent',
 ];
 
 export const GLOBAL_SESSION_EXCLUDED_MCP_TOOLS = [
