@@ -16,13 +16,33 @@ When the plan is done, **`CompletePlan`**.
 
 ## 2. Delegate implementation with subagents
 
-Use **`StartSubagent`** for parallel or isolated work:
+### Top-tier orchestrator models (Claude Opus, Gemini Neon)
 
-| Pattern                      | How                                                                                                                                                 |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wait for result in this turn | `attach: true` (default) — same idea as `RunTask` without detach                                                                                    |
-| Fire-and-forget this turn    | `attach: false`, then **`WatchAgent`** (`sync: true`, `end_of_turn: true`) if you stay, or `notify_parent: true` if you end your turn while it runs |
-| Isolated git work            | `isolated_worktree: true` when changes must not collide with the parent worktree                                                                    |
+When **this primary builder** is running a **top-tier** model — **Claude Opus** or **Gemini Neon** (any effort tier or variant; infer from the session model id, e.g. `claude-opus-*`, `gemini-*-neon`) — treat yourself as **orchestrator only**:
+
+- **Always** hand off **implementation** (editing code, tests, migrations, running fix tasks) to a subagent via **`StartSubagent`** or follow-ups on an existing implementation subagent.
+- Keep on the primary builder: planning, todos, triage, review loops, **`UpdateSession`**, user questions, git/PR coordination, and small integration commits when subagent work lands.
+- Do **not** implement features or review-issue fixes directly in the orchestrator turn when delegation is available — use §4B (or a dedicated subagent) instead of §4A.
+
+Other builder models may still implement directly when §6 applies.
+
+### Prefer notify over blocking
+
+**Default dispatch:** `attach: false` and **`notify_parent: true`**, then **end your turn** so the user can send follow-up messages while the subagent runs. Baguette posts the subagent result as a new user message when its turn finishes.
+
+Use blocking waits only when you truly need the outcome before anything else in **this** turn:
+
+| Pattern                        | When                                                                                                                                                  |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Preferred — non-blocking**   | `attach: false` + `notify_parent: true` — end turn; you wake when the subagent finishes                                                               |
+| Block in this turn (exception) | `attach: true`, or `attach: false` then **`WatchAgent`** (`sync: true`, `end_of_turn: true`) — only when you must reconcile before the next step here |
+| Isolated git work              | `isolated_worktree: true` when changes must not collide with the parent worktree                                                                      |
+
+Avoid `attach: true` as a habit; it freezes the session for up to 30 minutes and blocks user messages on the primary builder.
+
+### One workstream, one subagent
+
+When the next step continues the **same** todo, files, or issue — not a new parallel workstream — do **not** start another subagent. **`ListAgents`** (`agent_types: ["subagent"]`), pick the agent that already owns the work, and send a follow-up with **`CreateAgentMessage`** (`agent_id` or `agent_ref`). Use **`StartSubagent`** only for a **new** isolated task or parallel stream, or when you need a **different tier model**.
 
 Follow **`ListPresetModels`** with `context: "subagent"` when Settings → Agent limits subagent models.
 
@@ -81,7 +101,9 @@ Pick a strategy:
 
 ### A. You fix in this builder agent
 
-Call **`ListIssues`** with `status: "submitted"` (or fix a single issue the user named). For each issue: **`ReadIssue`**, implement, **`UpdateIssueStatus`** with `status: "resolved"`, then commit. Prefer one commit per issue when practical.
+For **non–top-tier** orchestrator models only (see §2). Call **`ListIssues`** with `status: "submitted"` (or fix a single issue the user named). For each issue: **`ReadIssue`**, implement, **`UpdateIssueStatus`** with `status: "resolved"`, then commit. Prefer one commit per issue when practical.
+
+**Claude Opus / Gemini Neon** primary builders: use §4B instead — never implement issue fixes in the orchestrator agent.
 
 ### B. Delegate fixes to subagents (parallel)
 
@@ -98,7 +120,7 @@ For each **`opened`** issue you want off your plate:
    - Commit with a message that references the issue ref.
    - Do **not** call **`UpdateIssueStatus`** to mark the issue **`resolved`** — the next **`ContinueReview`** pass verifies fixes and closes issues.
 
-3. Use `attach: false` and parallel starts only when issues are independent; otherwise serialize or use one subagent with an ordered list.
+3. Prefer `attach: false` + `notify_parent: true` (§2). Use parallel **`StartSubagent`** only when issues are independent; otherwise one subagent and **`CreateAgentMessage`** follow-ups for the next issue in order.
 
 4. After subagents complete, run full tests, add a single builder integration commit if needed, then call **`ContinueReview`**. The reviewer reconciles **`submitted`** issues against the diff, moves acceptable fixes to **`resolved`**, and **`CloseIssue`** (or opens a new finding if something is still wrong). Do not pre-mark issues **`resolved`** from the orchestrator turn.
 
@@ -121,12 +143,14 @@ flowchart TD
 Typical turn boundaries:
 
 - After **`CreatePlan`** with `interactive: true` — end turn with no extra message.
-- After spawning detached subagents without `notify_parent` — **`WatchAgent`** (`sync: true`, `end_of_turn: true`) or end turn consciously; do not leave orphan agents.
-- After **`StartReview`** / **`ContinueReview`** without `notify_parent`, use **`WatchAgent`** (`sync: true`, `end_of_turn: true`) on the reviewer if you need the outcome in this turn.
+- After **`StartSubagent`** with `notify_parent: true` — end turn so the user can chat; do not **`WatchAgent`** unless you explicitly chose to block (§2).
+- After spawning detached subagents **without** `notify_parent` — **`WatchAgent`** (`sync: true`, `end_of_turn: true`) or end turn consciously; do not leave orphan agents unaccounted for.
+- After **`StartReview`** / **`ContinueReview`**, prefer `notify_parent: true` like subagents; otherwise **`WatchAgent`** on the reviewer only when you need the outcome in this turn.
 - Builder sessions still **commit + `UpdateSession`** before the final message each turn unless the user forbids it.
 
 ## 6. When _not_ to delegate
 
-- Small, single-file changes where coordination cost exceeds benefit.
+- **Top-tier orchestrator (§2):** still delegate implementation — only orchestration stays on the primary builder.
+- **Other models:** small, single-file changes where coordination cost exceeds benefit.
 - Tasks requiring sequential PR / session metadata updates — keep those on the primary builder.
-- Review issue fixes that touch the same files — use one agent or explicit merge order.
+- Review issue fixes that touch the same files — use one subagent (and **`CreateAgentMessage`**) or explicit merge order, not multiple parallel starters.
