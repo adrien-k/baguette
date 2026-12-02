@@ -10,6 +10,8 @@ export const WEEKDAYS = [
   { value: 6, label: 'Sat' },
 ];
 
+export const ALL_WEEK_DAYS = [0, 1, 2, 3, 4, 5, 6];
+
 export const INTERVAL_PRESETS = [
   { value: 15, label: 'Every 15 minutes' },
   { value: 30, label: 'Every 30 minutes' },
@@ -24,6 +26,13 @@ const LEGACY_INTERVAL_LABELS = {
   1440: 'Every day',
   10080: 'Every week',
 };
+
+function defaultDaysOfWeek(scheduleType, stored) {
+  if (Array.isArray(stored) && stored.length) return stored;
+  if (scheduleType === 'daily') return [...ALL_WEEK_DAYS];
+  if (scheduleType === 'weekly') return [1, 2, 3, 4, 5];
+  return [1, 2, 3, 4, 5];
+}
 
 function browserTimezone() {
   try {
@@ -46,12 +55,21 @@ export function scheduleFromLoop(loop) {
     schedule_type: scheduleType,
     interval_minutes: Number(loop?.interval_minutes) || 240,
     time_of_day: timeOfDay,
-    days_of_week:
-      Array.isArray(loop?.days_of_week) && loop.days_of_week.length
-        ? loop.days_of_week
-        : [1, 2, 3, 4, 5],
+    days_of_week: defaultDaysOfWeek(scheduleType, loop?.days_of_week),
     timezone: loop?.timezone || browserTimezone(),
   };
+}
+
+function daysOfWeekPayload(schedule) {
+  if (schedule.schedule_type !== 'daily' && schedule.schedule_type !== 'weekly') return null;
+  const days = [...schedule.days_of_week].sort((a, b) => a - b);
+  if (schedule.schedule_type === 'daily') {
+    if (days.length === ALL_WEEK_DAYS.length && ALL_WEEK_DAYS.every((d, i) => days[i] === d)) {
+      return null;
+    }
+    return days.length ? days : null;
+  }
+  return days;
 }
 
 /** The fields the server actually stores for this recurrence, with the unused ones nulled. */
@@ -71,8 +89,7 @@ export function schedulePayload(schedule) {
     schedule_type: schedule.schedule_type,
     interval_minutes: isInterval ? schedule.interval_minutes : null,
     time_of_day: timeOfDay,
-    days_of_week:
-      schedule.schedule_type === 'weekly' ? [...schedule.days_of_week].sort((a, b) => a - b) : null,
+    days_of_week: daysOfWeekPayload(schedule),
     timezone: schedule.timezone,
   };
 }
@@ -96,7 +113,8 @@ export function isScheduleComplete(schedule) {
   if (schedule.schedule_type === 'manual') return true;
   if (schedule.schedule_type === 'interval') return !!schedule.interval_minutes;
   if (!schedule.time_of_day) return false;
-  return schedule.schedule_type !== 'weekly' || schedule.days_of_week.length > 0;
+  const needsDays = schedule.schedule_type === 'weekly' || schedule.schedule_type === 'daily';
+  return !needsDays || schedule.days_of_week.length > 0;
 }
 
 export function formatInterval(minutes) {
@@ -123,10 +141,15 @@ export function describeSchedule(loop) {
     }
     return base;
   }
-  if (loop.schedule_type === 'daily') return `Daily at ${loop.time_of_day}${tz}`;
-  const days = Array.isArray(loop.days_of_week) ? loop.days_of_week : [];
-  const labels = WEEKDAYS.filter((d) => days.includes(d.value)).map((d) => d.label);
-  return `${labels.join(', ') || 'No day'} at ${loop.time_of_day}${tz}`;
+  const days = Array.isArray(loop.days_of_week) ? loop.days_of_week : null;
+  const dayLabels = days?.length
+    ? WEEKDAYS.filter((d) => days.includes(d.value)).map((d) => d.label)
+    : null;
+  if (loop.schedule_type === 'daily') {
+    const when = dayLabels?.length ? dayLabels.join(', ') : 'Daily';
+    return `${when} at ${loop.time_of_day}${tz}`;
+  }
+  return `${dayLabels?.join(', ') || 'No day'} at ${loop.time_of_day}${tz}`;
 }
 
 /** Short "in 3h" style countdown for the next scheduled run. */

@@ -104,7 +104,7 @@ export default function LoopScheduleFields({ schedule, onChange, disabled = fals
         </div>
       ) : (
         <div className="space-y-3">
-          {schedule.schedule_type === 'weekly' && (
+          {(schedule.schedule_type === 'weekly' || schedule.schedule_type === 'daily') && (
             <div className="flex flex-wrap gap-1.5">
               {WEEKDAYS.map((d) => (
                 <button

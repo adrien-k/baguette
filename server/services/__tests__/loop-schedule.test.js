@@ -37,6 +37,26 @@ describe('normalizeSchedule', () => {
     expect(s.timezone).toBe('Europe/Paris');
   });
 
+  it('accepts optional weekdays for daily schedules', () => {
+    const s = normalizeSchedule({
+      type: 'daily',
+      time_of_day: '09:00',
+      days_of_week: [1, 3, 5],
+    });
+    expect(s.days_of_week).toEqual([1, 3, 5]);
+    expect(normalizeSchedule({ type: 'daily', time_of_day: '09:00' }).days_of_week).toBeNull();
+    expect(
+      normalizeSchedule({
+        type: 'daily',
+        time_of_day: '09:00',
+        days_of_week: [0, 1, 2, 3, 4, 5, 6],
+      }).days_of_week
+    ).toBeNull();
+    expect(() =>
+      normalizeSchedule({ type: 'daily', time_of_day: '09:00', days_of_week: [9] })
+    ).toThrow(/days_of_week/);
+  });
+
   it('falls back to UTC for an unusable timezone', () => {
     const s = normalizeSchedule({ type: 'daily', time_of_day: '09:00', timezone: 'Mars/Olympus' });
     expect(s.timezone).toBe('UTC');
@@ -125,6 +145,15 @@ describe('computeNextRun', () => {
     const next = computeNextRun(
       { type: 'daily', time_of_day: '09:00', timezone: 'UTC' },
       at('2026-03-01T09:00:00Z')
+    );
+    expect(next).toBe('2026-03-02T09:00:00.000Z');
+  });
+
+  it('skips non-selected days for daily schedules with days_of_week', () => {
+    // 2026-03-01 is Sunday; next Monday is 2026-03-02.
+    const next = computeNextRun(
+      { type: 'daily', time_of_day: '09:00', days_of_week: [1, 3], timezone: 'UTC' },
+      at('2026-03-01T12:00:00Z')
     );
     expect(next).toBe('2026-03-02T09:00:00.000Z');
   });

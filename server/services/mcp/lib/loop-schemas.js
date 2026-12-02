@@ -16,7 +16,7 @@ const loopScheduleSchema = {
   days_of_week: z
     .array(z.number().int().min(0).max(6))
     .optional()
-    .describe('0=Sunday … 6=Saturday, for weekly'),
+    .describe('0=Sunday … 6=Saturday; required for weekly; optional for daily (omit = every day)'),
   timezone: z.string().optional().describe('IANA timezone, e.g. America/New_York'),
 };
 

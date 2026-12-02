@@ -120,11 +120,12 @@ export function normalizeSchedule(input) {
   }
 
   if (type === 'daily') {
+    const days = parseOptionalDaysOfWeek(input?.days_of_week);
     return {
       type,
       interval_minutes: null,
       time_of_day: timeOfDay,
-      days_of_week: null,
+      days_of_week: days,
       timezone,
     };
   }
@@ -143,6 +144,26 @@ export function normalizeSchedule(input) {
     days_of_week: days,
     timezone,
   };
+}
+
+const ALL_WEEK_DAYS = [0, 1, 2, 3, 4, 5, 6];
+
+/**
+ * Optional weekdays for daily schedules: omit or empty means every day; otherwise at least one
+ * valid index. All seven selected is stored as null (same as “every day”).
+ */
+function parseOptionalDaysOfWeek(value) {
+  if (value == null || value === '') return null;
+  const raw = Array.isArray(value) ? value : parseDaysOfWeek(value);
+  if (!raw?.length) return null;
+  const days = [...new Set(raw.map(Number))].sort((a, b) => a - b);
+  if (days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) {
+    throw new Error('days_of_week must contain day indices between 0 (Sun) and 6 (Sat)');
+  }
+  if (days.length === ALL_WEEK_DAYS.length && ALL_WEEK_DAYS.every((d, i) => days[i] === d)) {
+    return null;
+  }
+  return days;
 }
 
 /** Read a `days_of_week` DB column (JSON text) back into an array. */
@@ -198,7 +219,7 @@ export function computeNextRun(schedule, fromMs = Date.now()) {
     if (ts <= fromMs) continue;
     // Check the weekday of the resolved instant, not of the candidate date: a time that does
     // not exist locally (spring-forward) is shifted and could land on another day.
-    if (s.type === 'weekly' && !s.days_of_week.includes(partsInZone(ts, s.timezone).weekday)) {
+    if (s.days_of_week && !s.days_of_week.includes(partsInZone(ts, s.timezone).weekday)) {
       continue;
     }
     return new Date(ts).toISOString();
