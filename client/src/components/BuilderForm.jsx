@@ -265,8 +265,13 @@ export default function BuilderForm({
     !!editingLoop?.single_session,
     { persistWhen: hasPromptText }
   );
-  const [limitContextToLastMessage, setLimitContextToLastMessage] = persistentState.useState(
-    'limitContextToLastMessage',
+  const [clearContext, setClearContext] = persistentState.useState(
+    'clearContext',
+    !!(editingLoop?.clear_context ?? editingLoop?.limit_context_to_last_message),
+    { persistWhen: hasPromptText }
+  );
+  const [includeLastLoopMessage, setIncludeLastLoopMessage] = persistentState.useState(
+    'includeLastLoopMessage',
     !!editingLoop?.limit_context_to_last_message,
     { persistWhen: hasPromptText }
   );
@@ -725,7 +730,8 @@ export default function BuilderForm({
         prompt: payload.initialPrompt,
         initial_message: initialMsg,
         single_session: singleSession,
-        limit_context_to_last_message: singleSession && limitContextToLastMessage,
+        clear_context: singleSession && clearContext,
+        limit_context_to_last_message: singleSession && clearContext && includeLastLoopMessage,
         create_new_branch: false,
         auto_push: false,
         usage_limit_action: payload.usageLimitAction,
@@ -748,7 +754,8 @@ export default function BuilderForm({
       prompt: payload.initialPrompt,
       initial_message: initialMsg,
       single_session: singleSession,
-      limit_context_to_last_message: singleSession && limitContextToLastMessage,
+      clear_context: singleSession && clearContext,
+      limit_context_to_last_message: singleSession && clearContext && includeLastLoopMessage,
       create_new_branch: newBranch,
       auto_push: autoPushEnabledForRepo(payload.repoFullName, payload.autoPush, linkedRepo),
       usage_limit_action: payload.usageLimitAction,
@@ -1039,25 +1046,6 @@ export default function BuilderForm({
         </div>
       )}
 
-      {isLoop && singleSession && (
-        <div>
-          <label className="block text-sm font-medium text-secondary mb-1">
-            Initial message{' '}
-            <span className="text-faint font-normal">
-              (optional — sent before the prompt only on new sessions)
-            </span>
-          </label>
-          <textarea
-            rows={3}
-            value={initialMessage}
-            onChange={(e) => setInitialMessage(e.target.value)}
-            disabled={loopReadOnly}
-            placeholder="Instructions sent before the prompt when starting a new session…"
-            className={`${INPUT_CLASS} resize-y`}
-          />
-        </div>
-      )}
-
       <div>
         {isLoop && singleSession && (
           <label className="block text-sm font-medium text-secondary mb-1">Recurring prompt</label>
@@ -1157,8 +1145,7 @@ export default function BuilderForm({
                 <Tooltip
                   content={
                     <span className="block max-w-xs whitespace-normal leading-relaxed">
-                      On: every run continues in the same session, on one worktree and branch. By
-                      default the conversation is compacted first, then the prompt is sent again.
+                      On: every run continues in the same session, on one worktree and branch.
                       <br />
                       Off: each run starts a fresh session on its own branch.
                     </span>
@@ -1167,32 +1154,6 @@ export default function BuilderForm({
                   <HelpCircle className="w-3.5 h-3.5 text-faint hover:text-fg-muted transition-colors" />
                 </Tooltip>
               </div>
-
-              {singleSession && (
-                <div className="flex items-center gap-2">
-                  <Toggle
-                    checked={limitContextToLastMessage}
-                    onChange={setLimitContextToLastMessage}
-                    disabled={loopReadOnly}
-                    label="Last message only"
-                    className="gap-2"
-                  />
-                  <Tooltip
-                    content={
-                      <span className="block max-w-xs whitespace-normal leading-relaxed">
-                        On: each run clears the agent context, then sends the previous assistant
-                        message and this prompt. Chat shows a placeholder instead of repeating that
-                        message.
-                        <br />
-                        Off: the run keeps the existing conversation, compacted first when the SDK
-                        supports it.
-                      </span>
-                    }
-                  >
-                    <HelpCircle className="w-3.5 h-3.5 text-faint hover:text-fg-muted transition-colors" />
-                  </Tooltip>
-                </div>
-              )}
 
               <div className="flex items-center gap-2">
                 <Toggle
@@ -1218,6 +1179,97 @@ export default function BuilderForm({
             </>
           )}
         </div>
+
+        {isLoop && singleSession && (
+          <div className="rounded-lg border border-strong bg-inset/40 p-3 sm:p-4 space-y-4">
+            <div className="text-sm font-medium text-heading">Single session options</div>
+            <div>
+              <label className="block text-sm font-medium text-secondary mb-1">
+                Initial message{' '}
+                <span className="text-faint font-normal">
+                  (optional — sent before the recurring prompt only on new sessions)
+                </span>
+              </label>
+              <textarea
+                rows={3}
+                value={initialMessage}
+                onChange={(e) => setInitialMessage(e.target.value)}
+                disabled={loopReadOnly}
+                placeholder="Instructions sent before the recurring prompt when starting a new session…"
+                className={`${INPUT_CLASS} resize-y`}
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="flex items-center gap-2">
+                <Toggle
+                  checked={clearContext}
+                  onChange={(next) => {
+                    setClearContext(next);
+                    if (!next) setIncludeLastLoopMessage(false);
+                  }}
+                  disabled={loopReadOnly}
+                  label="Clear context"
+                  className="gap-2"
+                />
+                <Tooltip
+                  content={
+                    <span className="block max-w-xs whitespace-normal leading-relaxed">
+                      On: each run clears the agent SDK context, then sends the recurring prompt.
+                      <br />
+                      Off: the run keeps the existing conversation, compacted first when the SDK
+                      supports it.
+                    </span>
+                  }
+                >
+                  <HelpCircle className="w-3.5 h-3.5 text-faint hover:text-fg-muted transition-colors" />
+                </Tooltip>
+              </div>
+              <div className="flex items-center gap-2">
+                {!clearContext ? (
+                  <Tooltip
+                    wrap
+                    content={
+                      <span className="block max-w-xs whitespace-normal leading-relaxed">
+                        Turn on Clear context first. Carrying the last assistant message only
+                        applies when each run clears SDK context.
+                      </span>
+                    }
+                    className="inline-flex items-center"
+                  >
+                    <Toggle
+                      checked={includeLastLoopMessage}
+                      onChange={setIncludeLastLoopMessage}
+                      disabled
+                      label="Include last loop message"
+                      className="gap-2"
+                    />
+                  </Tooltip>
+                ) : (
+                  <Toggle
+                    checked={includeLastLoopMessage}
+                    onChange={setIncludeLastLoopMessage}
+                    disabled={loopReadOnly}
+                    label="Include last loop message"
+                    className="gap-2"
+                  />
+                )}
+                <Tooltip
+                  content={
+                    <span className="block max-w-xs whitespace-normal leading-relaxed">
+                      On: after clearing context, the previous assistant message is carried into the
+                      next turn (shown as a placeholder in chat).
+                      <br />
+                      Off: only the recurring prompt is sent.
+                    </span>
+                  }
+                >
+                  <HelpCircle className="w-3.5 h-3.5 text-faint hover:text-fg-muted transition-colors" />
+                </Tooltip>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div>
           <label className="block text-sm font-medium text-secondary mb-1">
             When a usage limit is reached

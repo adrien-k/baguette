@@ -23,17 +23,29 @@ export async function findLastAssistantMessage(db, { sessionId, agentId }) {
  */
 export async function postLastMessageLimitedLoopTurn(
   app,
-  { agentService, builder, sessionId, prompt, title, identity, userParams, userId }
+  {
+    agentService,
+    builder,
+    sessionId,
+    prompt,
+    title,
+    identity,
+    userParams,
+    userId,
+    includeLastMessage = true,
+  }
 ) {
   if (typeof agentService.clearContext !== 'function') {
     throw new BadRequest('This agent SDK cannot clear context');
   }
   await agentService.clearContext({ agentId: builder.id, userId });
 
-  const last = await findLastAssistantMessage(app.get('db'), {
-    sessionId,
-    agentId: builder.id,
-  });
+  const last = includeLastMessage
+    ? await findLastAssistantMessage(app.get('db'), {
+        sessionId,
+        agentId: builder.id,
+      })
+    : null;
   if (last?.id != null) {
     await app.service('messages').create(
       {

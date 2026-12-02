@@ -21,9 +21,10 @@ config:
     PUBLIC_HOST: '${{ baguette.services.app.public_uri }}'
     SOCKET_PATH: '/_baguette/ws/${{ baguette.session.short_id }}'
   init: |
-    mkdir -p .data ../../../dev-data-dir
+    mkdir -p .data
     pnpm install
-    .baguette/scripts/dev-data-load.sh
+    pnpm run migrate
+    pnpm run seed:dev
   tasks:
     run-tests:
       run: pnpm test

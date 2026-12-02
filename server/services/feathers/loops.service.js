@@ -44,6 +44,7 @@ const WRITABLE_FIELDS = [
   'usage_limit_action',
   'usage_limit',
   'single_session',
+  'clear_context',
   'limit_context_to_last_message',
   'is_global',
   'agent_sdk',
@@ -167,8 +168,9 @@ class LoopsService extends KnexService {
   /**
    * Run a single-session loop: the whole loop lives in one session and worktree, so instead of
    * starting something new we compact what the agent has accumulated and re-send the prompt.
-   * When `limit_context_to_last_message` is set, the run clears SDK context and continues from
-   * the last assistant message instead of compacting.
+   * When `clear_context` is set, the run clears SDK context instead of compacting. When
+   * `limit_context_to_last_message` is also set, the previous assistant message is carried
+   * into the next turn.
    *
    * Returns `{ sessionId }`, or `{ skipped }` when the session is mid-turn — piling a new run
    * onto a turn that has not finished would interleave two conversations.
@@ -215,7 +217,7 @@ class LoopsService extends KnexService {
     const identity = sessionMessageIdentity(builder, { ...loop, ...turnModel });
 
     const agent = await getAgentServiceForSession(this.app, tied);
-    if (loop.limit_context_to_last_message) {
+    if (loop.clear_context) {
       await postLastMessageLimitedLoopTurn(this.app, {
         agentService: agent,
         builder,
@@ -225,6 +227,7 @@ class LoopsService extends KnexService {
         identity,
         userParams,
         userId: loop.user_id,
+        includeLastMessage: !!loop.limit_context_to_last_message,
       });
       return { sessionId: tied.id };
     }
@@ -262,6 +265,7 @@ const BOOLEAN_QUERY_FIELDS = [
   'create_new_branch',
   'auto_push',
   'single_session',
+  'clear_context',
   'limit_context_to_last_message',
   'is_global',
   'created_from_session',
@@ -510,8 +514,14 @@ function normalizeCreate(context) {
     data.auto_push = false;
   }
   data.single_session = !!data.single_session;
-  data.limit_context_to_last_message =
-    !!data.single_session && !!data.limit_context_to_last_message;
+  if (data.single_session) {
+    const includeLast = !!data.limit_context_to_last_message;
+    data.clear_context = !!data.clear_context || includeLast;
+    data.limit_context_to_last_message = data.clear_context && includeLast;
+  } else {
+    data.clear_context = false;
+    data.limit_context_to_last_message = false;
+  }
   if (data.session_id != null) {
     data.session_id = Number(data.session_id);
     data.single_session = true;
@@ -580,6 +590,7 @@ function normalizePatch(context) {
     'create_new_branch',
     'auto_push',
     'single_session',
+    'clear_context',
     'limit_context_to_last_message',
     'is_shared',
   ]) {
@@ -601,9 +612,21 @@ function normalizePatch(context) {
   }
   const singleSession = 'single_session' in data ? data.single_session : !!existing.single_session;
   if (!singleSession) {
+    data.clear_context = false;
     data.limit_context_to_last_message = false;
-  } else if ('limit_context_to_last_message' in data) {
-    data.limit_context_to_last_message = !!data.limit_context_to_last_message;
+  } else {
+    let clearContext = 'clear_context' in data ? data.clear_context : !!existing.clear_context;
+    if ('limit_context_to_last_message' in data && data.limit_context_to_last_message) {
+      clearContext = true;
+    }
+    if ('clear_context' in data || 'limit_context_to_last_message' in data) {
+      data.clear_context = clearContext;
+    }
+    if (!clearContext) {
+      data.limit_context_to_last_message = false;
+    } else if ('limit_context_to_last_message' in data) {
+      data.limit_context_to_last_message = !!data.limit_context_to_last_message;
+    }
   }
 
   const scheduleTouched = SCHEDULE_FIELDS.some((f) => f in data);
@@ -649,6 +672,7 @@ function formatLoop(loop) {
     create_new_branch: !!loop.create_new_branch,
     auto_push: !!loop.auto_push,
     single_session: !!loop.single_session,
+    clear_context: !!loop.clear_context,
     limit_context_to_last_message: !!loop.limit_context_to_last_message,
     is_global: !!loop.is_global,
     is_shared: !!loop.is_shared,

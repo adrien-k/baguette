@@ -853,24 +853,38 @@ describe('Loops service', () => {
       expect(sentContent(queuedCreate)).toBe('Check the dependencies');
     });
 
-    it('stores last-message context only for single-session loops', async () => {
+    it('stores context options only for single-session loops', async () => {
       const ignored = await app
         .service('loops')
-        .create(loopData({ limit_context_to_last_message: true }), params(aliceId));
-      expect(ignored.limit_context_to_last_message).toBe(false);
-
-      const loop = await app
-        .service('loops')
         .create(
-          loopData({ single_session: true, limit_context_to_last_message: true }),
+          loopData({ clear_context: true, limit_context_to_last_message: true }),
           params(aliceId)
         );
+      expect(ignored.clear_context).toBe(false);
+      expect(ignored.limit_context_to_last_message).toBe(false);
+
+      const loop = await app.service('loops').create(
+        loopData({
+          single_session: true,
+          clear_context: true,
+          limit_context_to_last_message: true,
+        }),
+        params(aliceId)
+      );
+      expect(loop.clear_context).toBe(true);
       expect(loop.limit_context_to_last_message).toBe(true);
+
+      const clearedOnly = await app
+        .service('loops')
+        .create(loopData({ single_session: true, clear_context: true }), params(aliceId));
+      expect(clearedOnly.clear_context).toBe(true);
+      expect(clearedOnly.limit_context_to_last_message).toBe(false);
 
       const off = await app
         .service('loops')
         .patch(loop.id, { single_session: false }, params(aliceId));
       expect(off.single_session).toBe(false);
+      expect(off.clear_context).toBe(false);
       expect(off.limit_context_to_last_message).toBe(false);
     });
 
@@ -888,7 +902,10 @@ describe('Loops service', () => {
           blocks: [{ type: 'text', text: 'I updated the lockfile.' }],
         }),
       });
-      const loop = await makeDueSingleSessionLoop({ limit_context_to_last_message: true });
+      const loop = await makeDueSingleSessionLoop({
+        clear_context: true,
+        limit_context_to_last_message: true,
+      });
       await db('loops').where({ id: loop.id }).update({ session_id: sessionId });
 
       const results = await app.service('loops').runDue();
@@ -918,7 +935,10 @@ describe('Loops service', () => {
     it('clears context and sends only the prompt when the tied session has no assistant message', async () => {
       const sessionId = await seedSession();
       const builder = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();
-      const loop = await makeDueSingleSessionLoop({ limit_context_to_last_message: true });
+      const loop = await makeDueSingleSessionLoop({
+        clear_context: true,
+        limit_context_to_last_message: true,
+      });
       await db('loops').where({ id: loop.id }).update({ session_id: sessionId });
 
       await app.service('loops').runDue();
@@ -933,6 +953,35 @@ describe('Loops service', () => {
       expect(
         JSON.parse(messagesCreate.mock.calls[0][0].message_json).carried_message_id
       ).toBeUndefined();
+    });
+
+    it('clears context without carrying the last assistant message', async () => {
+      const sessionId = await seedSession();
+      const builder = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: builder.id,
+        type: 'assistant',
+        agent_sdk: 'claude',
+        model: 'sonnet',
+        message_json: JSON.stringify({
+          type: 'assistant',
+          blocks: [{ type: 'text', text: 'Leftover reply' }],
+        }),
+      });
+      const loop = await makeDueSingleSessionLoop({ clear_context: true });
+      await db('loops').where({ id: loop.id }).update({ session_id: sessionId });
+
+      await app.service('loops').runDue();
+
+      expect(clearContext).toHaveBeenCalledWith({ agentId: builder.id, userId: aliceId }, {});
+      expect(messagesCreate).toHaveBeenCalledOnce();
+      expect(JSON.parse(messagesCreate.mock.calls[0][0].message_json)).toMatchObject({
+        type: 'user',
+        subtype: 'loop',
+        content: 'Check the dependencies',
+      });
+      expect(messagesCreate.mock.calls[0][0].type).not.toBe('system');
     });
 
     it('compacts then re-sends the prompt into the tied session on later runs', async () => {

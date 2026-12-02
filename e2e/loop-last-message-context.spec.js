@@ -29,6 +29,7 @@ async function createLastMessageLoop(page, repoId, configId) {
       initial_message: SEED,
       schedule_type: 'manual',
       single_session: true,
+      clear_context: true,
       limit_context_to_last_message: true,
       create_new_branch: false,
       agent_config_id: configId,
@@ -101,7 +102,7 @@ test('single-session last-message loop keeps the previous reply outside Worked',
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/repos/${repoId}/loops/${loop.id}`);
-  await expect(page.getByText('Last message only')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Include last loop message')).toBeVisible({ timeout: 30_000 });
   await settleForScreenshot(page);
   await saveE2eScreenshot(page, 'loop-last-message-overview.png');
 

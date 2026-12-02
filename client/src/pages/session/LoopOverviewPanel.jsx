@@ -185,12 +185,18 @@ export default function LoopOverviewPanel({
             <dd className={TEXT_SECONDARY}>{loop.single_session ? 'On' : 'Off'}</dd>
           </div>
           {loop.single_session ? (
-            <div>
-              <dt className={`font-medium ${TEXT_FAINT}`}>Last message only</dt>
-              <dd className={TEXT_SECONDARY}>
-                {loop.limit_context_to_last_message ? 'On' : 'Off'}
-              </dd>
-            </div>
+            <>
+              <div>
+                <dt className={`font-medium ${TEXT_FAINT}`}>Clear context</dt>
+                <dd className={TEXT_SECONDARY}>{loop.clear_context ? 'On' : 'Off'}</dd>
+              </div>
+              <div>
+                <dt className={`font-medium ${TEXT_FAINT}`}>Include last loop message</dt>
+                <dd className={TEXT_SECONDARY}>
+                  {loop.limit_context_to_last_message ? 'On' : 'Off'}
+                </dd>
+              </div>
+            </>
           ) : null}
           {!loop.is_global ? (
             <div>

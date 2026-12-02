@@ -35,11 +35,17 @@ function loopBodySchema(modelFields) {
     create_new_branch: z.boolean().optional(),
     auto_push: z.boolean().optional(),
     single_session: z.boolean().optional(),
+    clear_context: z
+      .boolean()
+      .optional()
+      .describe(
+        'Single-session loops only. When true, each run clears the agent SDK context before sending the recurring prompt (instead of compacting).'
+      ),
     limit_context_to_last_message: z
       .boolean()
       .optional()
       .describe(
-        'Single-session loops only. When true, each run clears the agent context, then sends the previous assistant message (shown as a placeholder in chat) and the recurring prompt.'
+        'Single-session loops with clear_context only. When true, each run also carries the previous assistant message (placeholder in chat) into the next turn.'
       ),
     ...modelFields,
     plugins: z.array(z.string()).optional(),
