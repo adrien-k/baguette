@@ -215,8 +215,13 @@ export function usageLimitStatusText({ label, reason, action, resetAtMs }) {
   return `${label} ${why}. Session stopped.${reset} ${CONTINUE_HINT}`;
 }
 
-/** A window at (or past) 100% rejects requests; just under it still has room. */
-const WINDOW_FULL_PERCENT = 99.5;
+/**
+ * Treat a plan window as full for stop/wait gating. The card shows `Math.round(percent)`
+ * and the bar uses the raw value, so 99–99.4% looks effectively exhausted to users even
+ * though the provider may still accept a few more requests. Gate at 99%, not 99.5%,
+ * so "Wait" matches what people see at ~100% on the usage card (e.g. session 299).
+ */
+const WINDOW_FULL_PERCENT = 99;
 
 /** True when any plan window is at 80%+, so a cached reading is worth re-checking. */
 export function nearlyFull(result) {

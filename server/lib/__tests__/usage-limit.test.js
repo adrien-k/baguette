@@ -191,6 +191,20 @@ describe('blockingLimitWindow', () => {
     expect(blockingLimitWindow(result, NOW)).toBeNull();
   });
 
+  it('blocks at 99% on a plan window (matches usage card at ~100%)', () => {
+    const result = { status: 'ok', limits: [limit('session', 99, 3_600_000)] };
+    expect(blockingLimitWindow(result, NOW)).toMatchObject({
+      label: 'session',
+      resetAtMs: NOW + 3_600_000,
+    });
+  });
+
+  it('does not block just below the gate threshold', () => {
+    expect(
+      blockingLimitWindow({ status: 'ok', limits: [limit('session', 98.9, 1000)] }, NOW)
+    ).toBeNull();
+  });
+
   it('blocks on a full window and reports when the last full window reopens', () => {
     const result = {
       status: 'ok',
