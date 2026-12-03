@@ -20,6 +20,7 @@ import { DEFAULT_PAGINATE } from '../../config.js';
 import { cacheScopeForUser, clearUserReposPickerCache } from '../github.js';
 import { parseAgentDefaultModelJson } from '../../../shared/agent-default-model.js';
 import { normalizeUserAgentDefaultsPatch } from '../../services/user-agent-defaults.js';
+import { normalizeUserDefaultRepoPatch } from '../../services/user-default-repo.js';
 import { userDefaultUsageLimitsPatchError } from '../../lib/usage-limit.js';
 import { parseAutoLoadSkillLabels, serializeAutoLoadSkillLabels } from '../skill-resolution.js';
 import {
@@ -527,6 +528,7 @@ const usersHooks = {
       normalizeColorSchemePatch,
       normalizeCursorModelPrefsPatch,
       normalizeUserAgentDefaultsPatch,
+      normalizeUserDefaultRepoPatch,
       normalizeDefaultUsageLimitsPatch,
       normalizeDefaultAutoLoadSkillsPatch,
       clearGithubPickerCacheOnTokenPatch,

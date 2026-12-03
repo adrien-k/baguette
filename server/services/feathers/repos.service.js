@@ -387,6 +387,10 @@ class ReposService extends KnexService {
 
     await db('user_repos').where({ user_id: params.user.id, repo_id: id }).delete();
 
+    await db('users')
+      .where({ id: params.user.id, default_repo_id: id })
+      .update({ default_repo_id: null });
+
     await this.app.service('sessions').removeByRepoId(id, { user: params.user });
 
     const remaining = await db('user_repos').where({ repo_id: id }).count('* as cnt').first();

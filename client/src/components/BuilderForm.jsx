@@ -55,6 +55,7 @@ import {
   usageLimitInputText,
 } from '../utils/usageLimitActions.jsx';
 import { isSessionOwner } from '@baguette/shared/session-sharing.js';
+import { resolveBuilderDefaultTargetScope } from '@baguette/shared/default-repository.js';
 import { INPUT_CLASS, INLINE_SECONDARY_LINK_CLASS } from '../utils/ui.js';
 import { DROPDOWN_PANEL_CLASS } from '../utils/dropdownPanel.js';
 
@@ -162,8 +163,21 @@ export default function BuilderForm({
     userChoseTargetScopeRef.current = true;
     setTargetScopeMemory(next);
   };
+  const accountDefaultRepoId = userSettings?.default_repo_id;
   useEffect(() => {
     if (!allowRepoChoice || editingLoop || loadingRepos || userChoseTargetScopeRef.current) return;
+    if (!userSettings) return;
+
+    if (accountDefaultRepoId != null) {
+      const scope = resolveBuilderDefaultTargetScope({
+        defaultRepoId: accountDefaultRepoId,
+        linkedRepos: repos,
+        latestSession: null,
+      });
+      setTargetScopeMemory(scope);
+      return;
+    }
+
     let cancelled = false;
     feathersFindPage(sessionsService, {
       include_archived: true,
@@ -173,18 +187,26 @@ export default function BuilderForm({
       .then(({ rows }) => {
         if (cancelled || userChoseTargetScopeRef.current) return;
         const latest = rows[0];
-        if (!latest?.repo_id || latest.is_global) {
-          setTargetScopeMemory(GLOBAL_SCOPE);
-          return;
-        }
-        const linkedRepo = repos.find((r) => String(r.id) === String(latest.repo_id));
-        setTargetScopeMemory(linkedRepo?.full_name ?? GLOBAL_SCOPE);
+        const scope = resolveBuilderDefaultTargetScope({
+          defaultRepoId: null,
+          linkedRepos: repos,
+          latestSession: latest,
+        });
+        setTargetScopeMemory(scope);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [allowRepoChoice, editingLoop, loadingRepos, repos, setTargetScopeMemory]);
+  }, [
+    accountDefaultRepoId,
+    allowRepoChoice,
+    editingLoop,
+    loadingRepos,
+    repos,
+    setTargetScopeMemory,
+    userSettings,
+  ]);
   const isGlobal = allowRepoChoice ? targetScope === GLOBAL_SCOPE : isGlobalProp;
   const repoFullName = allowRepoChoice ? (isGlobal ? null : targetScope) : repoFullNameProp;
   const linkedRepo = repos.find((r) => r.full_name === repoFullName);

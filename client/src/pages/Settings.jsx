@@ -35,6 +35,7 @@ import {
   SettingsTabHeader,
   SettingsSaveRow,
 } from '../components/SettingsSection.jsx';
+import DefaultRepositoryPicker from '../components/settings/DefaultRepositoryPicker.jsx';
 import MaskedSecretInput from '../components/MaskedSecretInput.jsx';
 import TextInput from '../components/TextInput.jsx';
 import Modal, { ModalActions, ModalHeader } from '../components/Modal.jsx';
@@ -49,16 +50,36 @@ import { BANNER_WARN, TEXT_MUTED, TEXT_PRIMARY, TEXT_SUCCESS } from '../utils/ui
 
 function RepositoriesTab({ settings, onSave }) {
   const { user } = useAuth();
-  const { repos, refetch: refetchRepos } = useRepoContext();
+  const { repos, loading: reposLoading, refetch: refetchRepos } = useRepoContext();
   const { refetch: refetchSessions } = useSessionsContext();
   const [branchPrefix, setBranchPrefix] = useState('baguette/');
   const [branchSaving, setBranchSaving] = useState(false);
   const [branchSaved, setBranchSaved] = useState(false);
+  const [defaultRepoId, setDefaultRepoId] = useState(null);
+  const [defaultRepoSaving, setDefaultRepoSaving] = useState(false);
+  const [defaultRepoSaved, setDefaultRepoSaved] = useState(false);
 
   useEffect(() => {
     if (!settings) return;
     setBranchPrefix(settings.branch_prefix ?? 'baguette/');
+    setDefaultRepoId(settings.default_repo_id ?? null);
   }, [settings]);
+
+  const handleDefaultRepoSave = async () => {
+    if (!user?.id) return;
+    setDefaultRepoSaving(true);
+    setDefaultRepoSaved(false);
+    try {
+      const updated = await usersService.patch(user.id, { default_repo_id: defaultRepoId });
+      onSave(updated);
+      setDefaultRepoSaved(true);
+      setTimeout(() => setDefaultRepoSaved(false), 2000);
+    } catch (err) {
+      toastError('Failed to save default repository', err);
+    } finally {
+      setDefaultRepoSaving(false);
+    }
+  };
 
   const handleBranchSave = async (e) => {
     e.preventDefault();
@@ -221,6 +242,24 @@ function RepositoriesTab({ settings, onSave }) {
       </SettingsTabHeader>
 
       <div className="space-y-6">
+        <SettingsSection
+          title="Default repository"
+          description="Pre-selects the repository on the All sessions builder until you pick a different one for that visit."
+        >
+          <DefaultRepositoryPicker
+            defaultRepoId={defaultRepoId}
+            onDefaultRepoIdChange={setDefaultRepoId}
+            repos={repos}
+            reposLoading={reposLoading}
+          />
+          <SettingsSaveRow
+            saving={defaultRepoSaving}
+            saved={defaultRepoSaved}
+            onSave={handleDefaultRepoSave}
+            disabled={defaultRepoSaving}
+          />
+        </SettingsSection>
+
         <SettingsSection
           title="Branch"
           description="Default prefix for new session branches created from the dashboard or MCP."

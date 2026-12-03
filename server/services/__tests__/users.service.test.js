@@ -570,6 +570,36 @@ describe('Users service - agent defaults patch', () => {
     expect(cleared.default_usage_limit).toBeNull();
   });
 
+  it('stores default_repo_id when the repository is linked', async () => {
+    const [repoId] = await db('repos').insert({
+      full_name: 'acme/widgets',
+      default_branch: 'main',
+      stripped_name: 'acme-widgets',
+      repo_path: '/nonexistent',
+    });
+    await db('user_repos').insert({ user_id: user1.id, repo_id: repoId });
+    const updated = await app
+      .service('users')
+      .patch(user1.id, { default_repo_id: repoId }, params(user1));
+    expect(updated.default_repo_id).toBe(repoId);
+    const cleared = await app
+      .service('users')
+      .patch(user1.id, { default_repo_id: null }, params(user1));
+    expect(cleared.default_repo_id).toBeNull();
+  });
+
+  it('rejects default_repo_id for an unlinked repository', async () => {
+    const [repoId] = await db('repos').insert({
+      full_name: 'acme/other',
+      default_branch: 'main',
+      stripped_name: 'acme-other',
+      repo_path: '/nonexistent',
+    });
+    await expect(
+      app.service('users').patch(user1.id, { default_repo_id: repoId }, params(user1))
+    ).rejects.toThrow(/not linked/i);
+  });
+
   it('stores default_auto_load_skills as skill labels', async () => {
     const updated = await app
       .service('users')
