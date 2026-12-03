@@ -49,15 +49,16 @@ import { recordClaudeTurnUsage } from './record-turn-usage.js';
 import { claudeSdkSubagentDenyResult } from './reject-sdk-subagent.js';
 import { ClaudeUsageLimitGuard, type ClaudeUsageLimitHit } from './usage-limit.js';
 import { getLastResultTotals } from './usage-totals.js';
+import {
+  isTerminalTaskNotificationStatus,
+  POST_RESULT_CONTINUATION_MS,
+  shouldBreakClaudePromptStream,
+  shouldTrackClaudeBackgroundTaskStart,
+  shouldTrackClaudeBackgroundTaskUpdate,
+  type ClaudeTaskStartedMessage,
+} from './background-task-turn.ts';
 
 const REVIEWER_ALLOWED_TOOLS = ['Read', 'Glob', 'Grep'];
-const POST_RESULT_CONTINUATION_MS = 60_000;
-
-type TaskStartedMessage = SDKMessage & {
-  ambient?: boolean;
-  task_id?: string;
-  is_backgrounded?: boolean;
-};
 
 function commandsToAllowedTools(commands: string[]): string[] {
   return commands.map((cmd) => `Bash(${cmd}*)`);
@@ -117,13 +118,6 @@ function isModelLessResultMessage(message: SDKMessage): boolean {
     result.num_turns === 0 &&
     (result.result ?? '') === ''
   );
-}
-
-function shouldTrackTaskStarted(message: TaskStartedMessage): boolean {
-  if (message.ambient) return false;
-  if (!message.task_id) return false;
-  if (message.is_backgrounded === false) return false;
-  return true;
 }
 
 function buildPartialLimitResult(
@@ -443,6 +437,7 @@ export class ClaudeDriver implements AgentDriver {
     const pendingBackgroundTaskIds = new Set<string>();
     let awaitingStreamContinuation = false;
     let continuationDeadline: number | null = null;
+    let successfulResultCount = 0;
 
     const guard = !isReview
       ? new ClaudeUsageLimitGuard({
@@ -484,21 +479,21 @@ export class ClaudeDriver implements AgentDriver {
             ambient?: boolean;
             task_id?: string;
             status?: string;
+            subtype?: string;
+            patch?: { is_backgrounded?: boolean };
           };
-          if (msg.type === 'system' && (m as { subtype?: string }).subtype === 'task_started') {
-            if (shouldTrackTaskStarted(m as TaskStartedMessage) && m.task_id) {
+          if (msg.type === 'system' && m.subtype === 'task_started') {
+            if (shouldTrackClaudeBackgroundTaskStart(m as ClaudeTaskStartedMessage) && m.task_id) {
               pendingBackgroundTaskIds.add(m.task_id);
             }
           }
-          if (
-            msg.type === 'system' &&
-            (m as { subtype?: string }).subtype === 'task_notification' &&
-            !m.ambient
-          ) {
-            const taskStatus = m.status;
-            const isTerminal =
-              taskStatus === 'completed' || taskStatus === 'failed' || taskStatus === 'error';
-            if (isTerminal && m.task_id) {
+          if (msg.type === 'system' && m.subtype === 'task_updated') {
+            if (shouldTrackClaudeBackgroundTaskUpdate(m.subtype, m.task_id, m.patch) && m.task_id) {
+              pendingBackgroundTaskIds.add(m.task_id);
+            }
+          }
+          if (msg.type === 'system' && m.subtype === 'task_notification' && !m.ambient) {
+            if (isTerminalTaskNotificationStatus(m.status) && m.task_id) {
               pendingBackgroundTaskIds.delete(m.task_id);
               if (turnComplete && pendingBackgroundTaskIds.size === 0) {
                 awaitingStreamContinuation = true;
@@ -538,22 +533,28 @@ export class ClaudeDriver implements AgentDriver {
             modelLessResult = msg as SDKResultMessage;
             continue;
           }
+          successfulResultCount += 1;
           turnComplete = true;
-          awaitingStreamContinuation = false;
-          continuationDeadline = null;
+          if (successfulResultCount === 1) {
+            awaitingStreamContinuation = false;
+            continuationDeadline = null;
+          }
           lastResult = msg as SDKResultMessage;
         }
 
-        if (turnComplete && pendingBackgroundTaskIds.size === 0) {
-          if (awaitingStreamContinuation) {
-            if (continuationDeadline != null && Date.now() >= continuationDeadline) {
-              awaitingStreamContinuation = false;
-              continuationDeadline = null;
-              break;
-            }
-          } else {
-            break;
-          }
+        if (
+          shouldBreakClaudePromptStream({
+            turnComplete,
+            awaitingStreamContinuation,
+            continuationDeadline,
+            successfulResultCount,
+            now: Date.now(),
+          })
+        ) {
+          pendingBackgroundTaskIds.clear();
+          awaitingStreamContinuation = false;
+          continuationDeadline = null;
+          break;
         }
 
         if (awaitingStreamContinuation && msg.type !== 'result') {

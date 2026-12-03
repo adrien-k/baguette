@@ -223,6 +223,72 @@ describe('ClaudeDriver + GenericAgentService', () => {
     ).resolves.toBe(false);
   });
 
+  it('ends turn on success result without waiting for background shell notifications', async () => {
+    const { app } = makeApp();
+    const driver = new ClaudeDriver(app, { api_key: 'sk-ant-test' });
+
+    query.mockImplementationOnce(() => ({
+      setModel: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn(),
+      [Symbol.asyncIterator]: async function* () {
+        yield {
+          type: 'system',
+          subtype: 'task_started',
+          task_id: 'bg-wait',
+          is_backgrounded: true,
+        };
+        yield {
+          type: 'assistant',
+          message: { content: [{ type: 'text', text: 'Done with work' }] },
+        };
+        yield {
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          num_turns: 1,
+          result: 'Done with work',
+          total_cost_usd: 0.01,
+        };
+        yield {
+          type: 'system',
+          subtype: 'task_notification',
+          task_id: 'bg-wait',
+          status: 'stopped',
+        };
+        yield {
+          type: 'assistant',
+          message: { content: [{ type: 'text', text: 'Never read' }] },
+        };
+        yield {
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          num_turns: 2,
+          result: 'Never read',
+        };
+      },
+    }));
+
+    await driver.start({
+      app,
+      sdk: 'claude',
+      session: { id: 1, user_id: 2 },
+      agent: { id: 10, name: 'Sub', agent_type: 'subagent' },
+      channel: 'chat',
+      userId: 2,
+      turnId: 1,
+      turnModel: { model: 'claude-sonnet-4-6', modelParams: null },
+      turnAgentConfigId: 5,
+      cwd: '/tmp/wt',
+      baguetteTools: [],
+    });
+
+    const opened = await driver.newSession({ cwd: '/tmp/wt', model: 'claude-sonnet-4-6' });
+    const res = await driver.prompt(opened.sessionId, 'Go');
+    expect(res.stopReason).toBe('end_turn');
+    expect(res.usage?.total_cost_usd).toBe(0.01);
+  });
+
   it('ignores model-less resume result and continues until real result', async () => {
     const { app } = makeApp();
     const driver = new ClaudeDriver(app, { api_key: 'sk-ant-test' });
