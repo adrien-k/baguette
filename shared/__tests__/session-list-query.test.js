@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { sessionMatchesListQuery, sessionsListQueryFromPath } from '../session-list-query.js';
+import {
+  mergeSessionsListQuery,
+  sessionMatchesListQuery,
+  sessionMatchesSearchQuery,
+  sessionsListQueryFromPath,
+} from '../session-list-query.js';
 
 describe('sessionsListQueryFromPath', () => {
   it('uses all_sessions on / and /sessions/…', () => {
@@ -56,11 +61,54 @@ describe('sessionsListQueryFromPath', () => {
   });
 });
 
+describe('mergeSessionsListQuery', () => {
+  it('overlays hide toggles and search on the path query', () => {
+    const pathQuery = sessionsListQueryFromPath('/');
+    expect(
+      mergeSessionsListQuery(pathQuery, {
+        q: '  foo  ',
+        hideLoops: true,
+        hideArchived: true,
+      })
+    ).toEqual({
+      all_sessions: true,
+      include_archived: false,
+      include_loop_runs: false,
+      q: 'foo',
+    });
+  });
+});
+
+describe('sessionMatchesSearchQuery', () => {
+  it('matches label and initial_prompt case-insensitively', () => {
+    expect(sessionMatchesSearchQuery({ label: 'Fix Bug' }, 'bug')).toBe(true);
+    expect(sessionMatchesSearchQuery({ initial_prompt: 'Add tests' }, 'add')).toBe(true);
+    expect(sessionMatchesSearchQuery({ label: 'Other' }, 'missing')).toBe(false);
+  });
+});
+
 describe('sessionMatchesListQuery', () => {
   const repos = [
     { id: 1, full_name: 'acme/a', show_in_all_sessions: true },
     { id: 2, full_name: 'acme/hidden', show_in_all_sessions: false },
   ];
+
+  it('filters by q on label and initial_prompt', () => {
+    const query = { all_sessions: true, include_archived: true, include_loop_runs: true, q: 'foo' };
+    expect(
+      sessionMatchesListQuery({ id: 1, label: 'Foo bar', is_global: true }, query, repos)
+    ).toBe(true);
+    expect(
+      sessionMatchesListQuery(
+        { id: 2, initial_prompt: 'Do foo thing', is_global: true },
+        query,
+        repos
+      )
+    ).toBe(true);
+    expect(sessionMatchesListQuery({ id: 3, label: 'Other', is_global: true }, query, repos)).toBe(
+      false
+    );
+  });
 
   it('hides archived and loop runs when those flags are off', () => {
     const query = { include_archived: false, include_loop_runs: false, all_sessions: true };

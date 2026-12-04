@@ -1857,6 +1857,35 @@ describe('Sessions service - find, get, create', () => {
       expect((shown.data ?? shown).map((s) => s.id).sort()).toEqual([sessId1, openId].sort());
     });
 
+    it('filters sessions by q on label and initial_prompt', async () => {
+      await db('sessions').where({ id: sessId1 }).update({
+        label: 'Alpha session',
+        initial_prompt: 'ignored',
+      });
+      const betaId = await insertTestSession(db, {
+        user_id: userId1,
+        repo_id: repoId,
+        repo_full_name: 'test/repo',
+        base_branch: 'main',
+        label: null,
+        initial_prompt: 'Beta prompt',
+        short_id: 'bet111',
+        status: 'completed',
+      });
+
+      const byLabel = await app.service('sessions').find({
+        query: { q: 'alpha' },
+        ...params({ id: userId1 }),
+      });
+      expect((byLabel.data ?? byLabel).map((s) => s.id)).toEqual([sessId1]);
+
+      const byPrompt = await app.service('sessions').find({
+        query: { q: 'beta' },
+        ...params({ id: userId1 }),
+      });
+      expect((byPrompt.data ?? byPrompt).map((s) => s.id)).toEqual([betaId]);
+    });
+
     it('excludes loop runs when include_loop_runs is false', async () => {
       await db('sessions').where({ id: sessId1 }).update({ loop_id: 7 });
       const plainId = await insertTestSession(db, {

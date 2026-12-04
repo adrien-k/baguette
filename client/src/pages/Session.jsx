@@ -117,6 +117,9 @@ export default function Session() {
     loadMore: loadMoreSessions,
     refetch: refetchSessions,
     listScope,
+    sessionListFilters,
+    sessionListSearchQ,
+    loading: sessionsLoading,
   } = useSessionsContext();
   const { selectedRepo, setSelectedRepo, repos } = useRepoContext();
 
@@ -1442,6 +1445,9 @@ export default function Session() {
             listScope={listScope}
             onAddBuilder={handleAddBuilderFromSidebar}
             showAddBuilder={!isNewSessionRoute}
+            sessionListFilters={sessionListFilters}
+            sessionListSearchQ={sessionListSearchQ}
+            sessionsLoading={sessionsLoading}
           />
 
           <div

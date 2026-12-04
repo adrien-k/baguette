@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
-import { MessageSquare, Plus, Repeat } from 'lucide-react';
+import { MessageSquare, Plus, Repeat, Search } from 'lucide-react';
 import MiniLoopEntry from '../../components/MiniLoopEntry.jsx';
 import MiniSessionEntry from '../../components/MiniSessionEntry.jsx';
+import SessionListFiltersMenu from '../../components/SessionListFiltersMenu.jsx';
 import { LIST_SCOPE_MINE, LIST_SCOPE_SHARED } from '@baguette/shared/session-sharing.js';
 
 export default function SessionListRail({
@@ -41,6 +42,9 @@ export default function SessionListRail({
   listScope = LIST_SCOPE_MINE,
   onAddBuilder = null,
   showAddBuilder = false,
+  sessionListFilters = null,
+  sessionListSearchQ = '',
+  sessionsLoading = false,
 }) {
   return (
     <div
@@ -97,7 +101,7 @@ export default function SessionListRail({
           ))}
         </div>
         {!isIntegrationRoute && (
-          <div className="shrink-0 border-b border-line p-2">
+          <div className="shrink-0 space-y-2 border-b border-line p-2">
             <button
               type="button"
               onClick={isLoopsView ? onNewLoop : onNewSession}
@@ -110,6 +114,25 @@ export default function SessionListRail({
               <Plus className="w-3.5 h-3.5 shrink-0" />
               <span>{isLoopsView ? 'New loop' : 'New session'}</span>
             </button>
+            {!isLoopsView && sessionListFilters && (
+              <div className="flex items-center gap-1">
+                <label className="relative block min-w-0 flex-1">
+                  <Search
+                    className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint"
+                    aria-hidden
+                  />
+                  <input
+                    type="search"
+                    value={sessionListFilters.searchText}
+                    onChange={(e) => sessionListFilters.setSearchText(e.target.value)}
+                    placeholder="Search sessions…"
+                    className="w-full min-h-9 rounded-md border border-line bg-control/30 py-2 pl-8 pr-2 text-xs text-fg placeholder:text-faint focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                    aria-label="Search sessions by name"
+                  />
+                </label>
+                <SessionListFiltersMenu filters={sessionListFilters} />
+              </div>
+            )}
           </div>
         )}
         <div className="flex-1 overflow-auto min-h-0">
@@ -150,6 +173,15 @@ export default function SessionListRail({
                   No sessions from this integration yet.
                 </p>
               )}
+              {!sessionsLoading &&
+                sidebarSessions.length === 0 &&
+                sessionListSearchQ?.trim() &&
+                listScope !== LIST_SCOPE_SHARED &&
+                !isIntegrationRoute && (
+                  <p className="px-3 py-4 text-xs text-faint text-center">
+                    No sessions match your search.
+                  </p>
+                )}
               {sidebarSessions.map((s) => (
                 <MiniSessionEntry
                   key={s.id}

@@ -14,6 +14,7 @@ export const SESSION_LIST_QUERY_FLAGS = [
   'include_loop_runs',
   'all_sessions',
   'list_scope',
+  'q',
 ];
 
 export function queryFlagEnabled(value) {
@@ -28,6 +29,27 @@ export function queryFlagDisabled(value) {
  * Feathers query for the dashboard / session sidebar list.
  * Scope comes from the URL; archived sessions and loop runs are always included.
  */
+/**
+ * Overlay sidebar UI filters (search text, hide toggles) on the path-scoped list query.
+ * Toggle names describe what to hide; when on, the corresponding include_* flag is false.
+ */
+export function mergeSessionsListQuery(pathQuery, { q, hideLoops, hideArchived } = {}) {
+  const merged = { ...pathQuery };
+  if (hideArchived) merged.include_archived = false;
+  if (hideLoops) merged.include_loop_runs = false;
+  const trimmed = typeof q === 'string' ? q.trim() : '';
+  if (trimmed) merged.q = trimmed;
+  return merged;
+}
+
+export function sessionMatchesSearchQuery(session, q) {
+  const term = typeof q === 'string' ? q.trim().toLowerCase() : '';
+  if (!term) return true;
+  const label = (session.label ?? '').toLowerCase();
+  const prompt = (session.initial_prompt ?? '').toLowerCase();
+  return label.includes(term) || prompt.includes(term);
+}
+
 export function sessionsListQueryFromPath(pathname) {
   const query = {
     include_archived: true,
@@ -64,6 +86,7 @@ export function sessionsListQueryFromPath(pathname) {
 /** Client-side match for socket create/patch against the active list query. */
 export function sessionMatchesListQuery(session, query = {}, repos, { currentUserId } = {}) {
   if (!session) return false;
+  if (!sessionMatchesSearchQuery(session, query.q)) return false;
   if (queryFlagDisabled(query.include_archived) && session.archived_at) return false;
   if (queryFlagDisabled(query.include_loop_runs) && session.loop_id) return false;
   const isSharedScope = normalizeListScope(query.list_scope) === LIST_SCOPE_SHARED;

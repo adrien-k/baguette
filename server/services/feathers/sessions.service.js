@@ -3539,6 +3539,12 @@ function applySessionListFilters(context) {
   if (queryFlagDisabled(filters.include_loop_runs)) {
     knex.whereNull('loop_id');
   }
+  if (filters.q?.trim()) {
+    const term = `%${filters.q.trim()}%`;
+    knex.where(function sessionLabelOrPromptSearch() {
+      this.where('sessions.label', 'like', term).orWhere('sessions.initial_prompt', 'like', term);
+    });
+  }
   if (queryFlagEnabled(filters.all_sessions)) {
     const userId = context.params.user?.id;
     const listScope = context.params.listScope ?? filters.list_scope ?? query.list_scope;
