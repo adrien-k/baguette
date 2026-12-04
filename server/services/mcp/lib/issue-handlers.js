@@ -32,6 +32,14 @@ export function createIssueHandlers(session, app, turnAgent = {}) {
   const userParams = { user: { id: userId } };
   const issueTurnAgent = issueAgentMetadataFromTurn(turnAgent);
 
+  const readIssueByRef = async (ref) => {
+    const issueRef = parseRef(ref);
+    if (issueRef == null) return fail('Invalid issue ref');
+    const issue = await findIssueByRef(app, sessionId, issueRef, userId);
+    if (!issue) return fail('Issue not found');
+    return ok({ issue: serializeIssue(issue) });
+  };
+
   const fetchIssues = async ({ status } = {}) => {
     const query = { session_id: sessionId, $sort: { ref: 1 }, $limit: 100 };
     if (status != null) query.status = status;
@@ -71,17 +79,10 @@ export function createIssueHandlers(session, app, turnAgent = {}) {
     },
 
     async listIssues(args = {}) {
+      if (args.ref != null) return readIssueByRef(args.ref);
       const result = await fetchIssues(args);
       if (result.error) return fail(result.error);
       return ok({ issues: result.issues, count: result.issues.length });
-    },
-
-    async readIssue({ ref }) {
-      const issueRef = parseRef(ref);
-      if (issueRef == null) return fail('Invalid issue ref');
-      const issue = await findIssueByRef(app, sessionId, issueRef, userId);
-      if (!issue) return fail('Issue not found');
-      return ok({ issue: serializeIssue(issue) });
     },
 
     async updateIssue({ ref, severity, title, description, status, options, selected_option_id }) {

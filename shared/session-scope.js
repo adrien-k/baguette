@@ -204,7 +204,6 @@ export const SUBAGENT_EXCLUDED_MCP_TOOLS = [
   // wake-ups or inspect other sessions. StopAgent and WatchAgent stay available;
   // those tools reject a session-wide stop and a persistent subscription.
   'UnwatchAgent',
-  'GetSessionStatus',
   'PrComment',
   'EditPrComment',
   'PrReview',
@@ -214,7 +213,6 @@ export const SUBAGENT_EXCLUDED_MCP_TOOLS = [
   'PrWorkflowLogs',
   'AddGithubLabel',
   'ListGithubPrs',
-  'GetGithubPr',
   'ListGithubTags',
 ];
 
@@ -234,8 +232,8 @@ export const GLOBAL_SESSION_EXCLUDED_MCP_TOOLS = [
   'GitPull',
   'GitPush',
   'GitFetch',
-  // PR write tools stay global-excluded; read-only inspection (PrRead, PrComments,
-  // PrWorkflows, ListGithubPrs, GetGithubPr) is session_id-parameterized and allowed.
+  // PR write tools stay global-excluded; read-only inspection (GetGithubPr, PrComments,
+  // PrWorkflows, ListGithubPrs) is session_id-parameterized and allowed.
   'PrMarkCommentViewed',
   'PrComment',
   'EditPrComment',

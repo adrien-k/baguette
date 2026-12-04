@@ -23,13 +23,13 @@ export function createUpdateIssueTool(ctx, { allowStatus = true } = {}) {
       .string()
       .optional()
       .describe(
-        'After the user picks an approach on a needs_decision issue (e.g. via AskUserQuestions), pass the option id from ReadIssue. Records the choice via selectOption; do not combine with other fields in the same call.'
+        'After the user picks an approach on a needs_decision issue (e.g. via AskUserQuestions), pass the option id from ListIssues with ref. Records the choice via selectOption; do not combine with other fields in the same call.'
       ),
   };
   if (allowStatus) schema.status = z.enum(REVIEWER_UPDATE_STATUSES).optional();
   const description = allowStatus
     ? 'Update an existing review issue (severity, title, description, status, and/or options). Non-empty options set status needs_decision. An empty options array clears options and reopens a needs_decision issue unless status is set to something else. Use selected_option_id alone to record the user’s choice on a needs_decision issue. session_id is required.'
-    : 'Update an existing review issue (severity, title, description, options, and/or selected_option_id). Does not change status — use UpdateIssueStatus for ignored or resolved. Non-empty options set status needs_decision. Use selected_option_id alone after AskUserQuestions to record which option the user chose (id from ReadIssue). session_id is required.';
+    : 'Update an existing review issue (severity, title, description, options, and/or selected_option_id). Does not change status — use UpdateIssueStatus for ignored or resolved. Non-empty options set status needs_decision. Use selected_option_id alone after AskUserQuestions to record which option the user chose (id from ListIssues with ref). session_id is required.';
   return {
     name: 'UpdateIssue',
     description,

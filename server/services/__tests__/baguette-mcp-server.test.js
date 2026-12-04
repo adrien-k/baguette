@@ -333,7 +333,7 @@ describe('builder MCP tool registry', () => {
   it('keeps GitHub PR tools for github remotes with a token', async () => {
     const { tools } = await buildServer();
     const names = tools.map((t) => t.name);
-    expect(names).toContain('PrRead');
+    expect(names).toContain('GetGithubPr');
     expect(names).toContain('PrComments');
     expect(names).toContain('GitPull');
     const update = tools.find((t) => t.name === 'UpdateSession');
@@ -353,7 +353,7 @@ describe('builder MCP tool registry', () => {
       }
     );
     const names = tools.map((t) => t.name);
-    expect(names).not.toContain('PrRead');
+    expect(names).not.toContain('GetGithubPr');
     expect(names).not.toContain('PrComments');
     expect(names).not.toContain('PrReview');
     expect(names).not.toContain('ListGithubPrs');
@@ -379,7 +379,7 @@ describe('builder MCP tool registry', () => {
     const names = tools.map((t) => t.name);
     expect(names).not.toContain('GitPull');
     expect(names).not.toContain('GitFetch');
-    expect(names).not.toContain('PrRead');
+    expect(names).not.toContain('GetGithubPr');
     expect(names).not.toContain('PrComments');
     expect(names).toContain('UpdateSession');
     expect(names).toContain('CurrentSessionInfo');
@@ -397,6 +397,7 @@ describe('builder MCP tool registry', () => {
     // (including their own parent's turn), arm wake-ups, or inspect/await other sessions.
     expect(names).not.toContain('UnwatchAgent');
     expect(names).not.toContain('GetSessionStatus');
+    expect(names).toContain('GetSession');
     expect(names).toContain('CreatePlan');
     expect(names).toContain('StartPlan');
     expect(names).toContain('ListPlans');
@@ -406,7 +407,7 @@ describe('builder MCP tool registry', () => {
     expect(names).toContain('WatchAgent');
     expect(names).toContain('StopAgent');
     expect(names).toContain('CurrentSessionInfo');
-    expect(names).toContain('PrRead');
+    expect(names).toContain('GetGithubPr');
     expect(names).toContain('RunTask');
     expect(names).toContain('ConfigureMcpServer');
     expect(names).toContain('RequestMcpServer');
@@ -439,12 +440,11 @@ describe('global sessions', () => {
     expect(names).not.toContain('GitPush');
     expect(names).not.toContain('PrUpsert');
     // Read-only PR tools stay available for orchestrating child repo sessions.
-    expect(names).toContain('PrRead');
+    expect(names).toContain('GetGithubPr');
     expect(names).toContain('PrComments');
     expect(names).toContain('PrWorkflows');
     expect(names).toContain('PrWorkflowLogs');
     expect(names).toContain('ListGithubPrs');
-    expect(names).toContain('GetGithubPr');
     expect(names).toContain('ListGithubTags');
     // Write tools stay excluded.
     expect(names).not.toContain('PrComment');
@@ -462,7 +462,7 @@ describe('global sessions', () => {
     expect(names).toContain('UpdateModelPricing');
     expect(names).toContain('RecomputeUsageCosts');
     expect(names).toContain('ListIssues');
-    expect(names).toContain('ReadIssue');
+    expect(names).not.toContain('ReadIssue');
     expect(names).toContain('UpdateIssueStatus');
     expect(names).toContain('CreateIssue');
     expect(names).toContain('UpdateIssue');
@@ -606,7 +606,7 @@ describe('CurrentSessionInfo', () => {
     expect(result.git_remote).toBe('https://github.com/acme/app.git');
     expect(result.github_api_available).toBe(false);
     const info = tools.find((t) => t.name === 'CurrentSessionInfo');
-    expect(info.description).not.toContain('PrRead');
+    expect(info.description).not.toContain('GetGithubPr');
     expect(info.description).toMatch(/source of title and description/i);
     getGithubToken.mockReturnValue('ghtoken');
   });
@@ -658,12 +658,12 @@ describe('CurrentSessionInfo', () => {
   });
 });
 
-describe('PrRead', () => {
+describe('GetGithubPr', () => {
   it('includes builder issue tools but not CloseIssue', async () => {
     const { tools } = await buildServer();
     const names = tools.map((t) => t.name);
     expect(names).toContain('ListIssues');
-    expect(names).toContain('ReadIssue');
+    expect(names).not.toContain('ReadIssue');
     expect(names).toContain('CreateIssue');
     expect(names).toContain('UpdateIssue');
     expect(names).toContain('UpdateIssueStatus');
@@ -671,7 +671,7 @@ describe('PrRead', () => {
   });
   it('returns pr_url: null and a message when no PR exists', async () => {
     const { tools } = await buildServer({ pr_url: null, pr_number: null, remote_branch: 'feat' });
-    const result = parseResult(await callTool(tools, 'PrRead'));
+    const result = parseResult(await callTool(tools, 'GetGithubPr'));
     expect(result.ok).toBe(true);
     expect(result.pr_url).toBeNull();
     expect(result.pr_number).toBeNull();
@@ -684,7 +684,7 @@ describe('PrRead', () => {
       pr_url: 'https://github.com/owner/repo/pull/42',
       pr_number: 42,
     });
-    const result = parseResult(await callTool(tools, 'PrRead'));
+    const result = parseResult(await callTool(tools, 'GetGithubPr'));
     expect(result.ok).toBe(true);
     expect(result.pr_url).toBe('https://github.com/owner/repo/pull/42');
     expect(result.message).toBeUndefined();
@@ -692,13 +692,13 @@ describe('PrRead', () => {
 
   it('returns branch from remote_branch', async () => {
     const { tools } = await buildServer({ remote_branch: 'feat/my-branch' });
-    const result = parseResult(await callTool(tools, 'PrRead'));
+    const result = parseResult(await callTool(tools, 'GetGithubPr'));
     expect(result.branch).toBe('feat/my-branch');
   });
 
   it('falls back to local_branch when remote_branch is null', async () => {
     const { tools } = await buildServer({ remote_branch: null, local_branch: 'created-branch' });
-    const result = parseResult(await callTool(tools, 'PrRead'));
+    const result = parseResult(await callTool(tools, 'GetGithubPr'));
     expect(result.branch).toBe('created-branch');
   });
 
@@ -709,7 +709,7 @@ describe('PrRead', () => {
       pr_url: 'https://github.com/owner/repo/pull/42',
       pr_number: 42,
     });
-    const result = parseResult(await callTool(tools, 'PrRead'));
+    const result = parseResult(await callTool(tools, 'GetGithubPr'));
     expect(result.title).toBe('GitHub PR title');
     expect(result.description).toBe('GitHub PR body');
     expect(getOpenPRByNumber).toHaveBeenCalledWith('ghtoken', 'owner/repo', 42);
@@ -722,13 +722,13 @@ describe('PrRead', () => {
       pr_url: 'https://github.com/owner/repo/pull/1',
       pr_number: 1,
     });
-    const result = parseResult(await callTool(tools, 'PrRead'));
+    const result = parseResult(await callTool(tools, 'GetGithubPr'));
     expect(result.description).toBe('Baguette summary');
   });
 
   it('returns null title and description when no PR exists', async () => {
     const { tools } = await buildServer({ pr_url: null, pr_number: null });
-    const result = parseResult(await callTool(tools, 'PrRead'));
+    const result = parseResult(await callTool(tools, 'GetGithubPr'));
     expect(result.title).toBeNull();
     expect(result.description).toBeNull();
   });
@@ -742,7 +742,7 @@ describe('PrRead', () => {
       head: { ref: 'other-branch' },
     });
     const { tools } = await buildServer({ pr_url: null, pr_number: null, remote_branch: 'main' });
-    const result = parseResult(await callTool(tools, 'PrRead', { pr_number: '9' }));
+    const result = parseResult(await callTool(tools, 'GetGithubPr', { pr_number: '9' }));
     expect(result.title).toBe('Other PR');
     expect(result.pr_number).toBe(9);
     expect(result.branch).toBe('other-branch');

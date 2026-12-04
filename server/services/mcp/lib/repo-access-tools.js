@@ -6,7 +6,6 @@ import { updateSessionDescription } from '../tools/update-session.js';
 
 /** GitHub REST / PR MCP tools omitted when `github_api_available` is false. */
 const GITHUB_API_MCP_TOOLS = [
-  'PrRead',
   'PrComments',
   'PrMarkCommentViewed',
   'PrComment',

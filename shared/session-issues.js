@@ -38,14 +38,14 @@ export function sortIssuesBySeverity(issues) {
 
 function selectedApproachSentence(issue) {
   if (!issue?.selected_option_id) return '';
-  return ' The user already selected an approach — implement it (see ReadIssue).';
+  return ' The user already selected an approach — implement it (see ListIssues with ref).';
 }
 
-/** User message text when asking the builder to fix a single review issue (body comes from ReadIssue). */
+/** User message text when asking the builder to fix a single review issue (body comes from ListIssues with ref). */
 export function issueFixAgentPrompt(issue, sessionId) {
   return (
     `Fix session review issue #${issue.ref}.\n\n` +
-    `Call ReadIssue with ref ${issue.ref} and session_id ${sessionId} for details.${selectedApproachSentence(issue)} ` +
+    `Call ListIssues with ref ${issue.ref} and session_id ${sessionId} for details.${selectedApproachSentence(issue)} ` +
     `This issue is now submitted. When the fix is complete, call UpdateIssueStatus with ref ${issue.ref}, session_id ${sessionId}, and status "resolved".`
   );
 }
@@ -56,7 +56,7 @@ export function issuesFixAllAgentPrompt(sessionId) {
     `Fix all submitted session review issues on this session.\n\n` +
     `Start by calling ListIssues with status "submitted" (session_id ${sessionId}). ` +
     `Issues with status "needs_decision" are excluded — they are waiting for the user to choose an approach. ` +
-    `For each issue: call ReadIssue for details, implement the fix, then call UpdateIssueStatus with status "resolved" before moving on to the next issue. ` +
+    `For each issue: call ListIssues with ref for details, implement the fix, then call UpdateIssueStatus with status "resolved" before moving on to the next issue. ` +
     `Prefer one separate git commit per issue; combine multiple issues into a single commit only when they can be fixed together easily in one change.`
   );
 }

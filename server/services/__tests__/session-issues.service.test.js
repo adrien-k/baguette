@@ -190,7 +190,7 @@ describe('session-issues service', () => {
     expect(rows).toHaveLength(1);
     const parsed = JSON.parse(rows[0].message_json);
     const content = parsed.content ?? parsed.message?.content ?? '';
-    expect(content).toContain('ReadIssue');
+    expect(content).toContain('ListIssues');
     expect(content).not.toContain('Sensitive title');
     expect(content).not.toContain('Sensitive description');
   });
@@ -600,7 +600,7 @@ describe('session-issues service', () => {
     const parsed = JSON.parse(rows[0].message_json);
     const content = parsed.content ?? parsed.message?.content ?? '';
     expect(content).toContain('already selected an approach');
-    expect(content).toContain('ReadIssue');
+    expect(content).toContain('ListIssues');
     expect(content).not.toContain('Sensitive title');
     expect(content).not.toContain('Drop it');
     expect(content).not.toContain('drop');

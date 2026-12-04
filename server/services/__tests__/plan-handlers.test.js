@@ -158,8 +158,8 @@ describe('createPlanHandlers.startPlan', () => {
   });
 });
 
-describe('createPlanHandlers.readPlan', () => {
-  it('defaults to the calling agent current plan', async () => {
+describe('createPlanHandlers.listPlans single plan', () => {
+  it('current: true reads the calling agent current plan', async () => {
     const callerAgent = { id: 20, current_plan_id: 4 };
     const { app } = makeApp({
       plans: [
@@ -168,29 +168,32 @@ describe('createPlanHandlers.readPlan', () => {
       ],
     });
     const h = createPlanHandlers(session, app, { callerAgent });
-    const out = parseHandlerResult(await h.readPlan());
+    const out = parseHandlerResult(await h.listPlans({ current: true }));
     expect(out).toEqual({
       ok: true,
-      id: 4,
-      ref: 2,
-      status: 'open',
-      markdown: '# Current',
+      plan: {
+        id: 4,
+        ref: 2,
+        status: 'open',
+        markdown: '# Current',
+      },
+      current_plan_id: 4,
     });
   });
 
-  it('accepts plan_id or ref and fails clearly when none is current', async () => {
+  it('accepts plan_id or ref and fails clearly when current is set with no current plan', async () => {
     const { app } = makeApp({
       plans: [{ id: 3, session_id: 1, ref: 1, status: 'open', markdown: '# Plan' }],
     });
     const h = createPlanHandlers(session, app);
-    expect(parseHandlerResult(await h.readPlan())).toEqual({
+    expect(parseHandlerResult(await h.listPlans({ current: true }))).toEqual({
       ok: false,
       error:
         'No current plan for this agent; pass plan_id or ref from ListPlans, or call StartPlan after CreatePlan',
     });
-    expect(parseHandlerResult(await h.readPlan({ ref: 1 }))).toMatchObject({
+    expect(parseHandlerResult(await h.listPlans({ ref: 1 }))).toMatchObject({
       ok: true,
-      markdown: '# Plan',
+      plan: { markdown: '# Plan' },
     });
   });
 });

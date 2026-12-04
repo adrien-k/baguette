@@ -12,13 +12,13 @@ import {
 import { parseIntegrationContext } from './mcp/lib/telegram.js';
 
 const PR_METADATA_HINT_GITHUB =
-  'Use **`UpdateSession`** to change label and description; for pull request title, URL, and description on GitHub, call **`PrRead`**.';
+  'Use **`UpdateSession`** to change label and description; for pull request title, URL, and description on GitHub, call **`GetGithubPr`**.';
 
 const PR_METADATA_HINT_NO_API =
   'Use **`UpdateSession`** to change label and description. **`CurrentSessionInfo`** and **`UpdateSession`** are the source of title and description for this session.';
 
 const SUBAGENT_SESSION_TOOLS_GITHUB =
-  '**`CurrentSessionInfo`**, **`PrRead`**, **`GitPull`**, **`GitFetch`**';
+  '**`CurrentSessionInfo`**, **`GetGithubPr`**, **`GitPull`**, **`GitFetch`**';
 
 const SUBAGENT_SESSION_TOOLS_LOCAL = '**`CurrentSessionInfo`**';
 

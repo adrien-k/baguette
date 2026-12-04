@@ -12,6 +12,7 @@ export function createGetAgentMessagesTool(ctx) {
     description:
       'List messages for one agent in a session (paginated, 50 per page), or read one message body when message_id is set. ' +
       'Thinking blocks are omitted from assistant messages in the list. ' +
+      'Use GetSession for progress checks (agents, queue, tasks, todo/plan rollup) without listing message bodies. ' +
       "Omit agent_id (or pass null) to use the session's primary builder. " +
       'Pass afterMessage with the nextMessageId from the previous page to fetch the next page. ' +
       `Pass message_id to read that message’s message_json (default last ${DEFAULT_LOG_BYTES} bytes; optional startByte and endByte, same as ReadTaskOutput).`,

@@ -48,7 +48,7 @@ Follow **`ListPresetModels`** with `context: "subagent"` when Settings → Agent
 
 Before delegating:
 
-1. **`ListTodos`** — pick the todo(s) this subagent owns (`ReadPlan` if you need full plan context).
+1. **`ListTodos`** — pick the todo(s) this subagent owns (`ListPlans` with `current: true` if you need full plan context).
 2. Write an initial prompt that includes **only** the task: goal, files, constraints, definition of done. Subagents do not ship commits on the parent branch by default unless the task says so.
 3. On return, **`UpdateTodo`** (`completed` or back to `pending` with notes). Reconcile git conflicts before spawning dependents.
 
@@ -90,8 +90,8 @@ Track the count yourself across turns (e.g. in the plan or a todo); Baguette doe
 
 After each review finishes, **`ListIssues`** (no filter or per-status) and triage:
 
-- **`needs_decision`** — the user must pick an approach. **`ReadIssue`**, present `options` with **`AskUserQuestions`**, then **`UpdateIssue`** with **`selected_option_id`** set to the chosen option’s `id` (one field only in that call). Do not fix or submit until the choice is recorded and status is **`opened`** again.
-- **`opened`** — valid findings; ready to assign (`selected_option_id` on **`ReadIssue`** means follow that approach).
+- **`needs_decision`** — the user must pick an approach. **`ListIssues`** with `ref`, present `options` with **`AskUserQuestions`**, then **`UpdateIssue`** with **`selected_option_id`** set to the chosen option’s `id` (one field only in that call). Do not fix or submit until the choice is recorded and status is **`opened`** again.
+- **`opened`** — valid findings; ready to assign (`selected_option_id` on **`ListIssues`** with `ref` means follow that approach).
 - **`submitted`** — already queued for a fix agent.
 - **`resolved`** — builder claimed a fix; reviewer must still **`CloseIssue`** on the next review pass.
 
@@ -101,7 +101,7 @@ Pick a strategy:
 
 ### A. You fix in this builder agent
 
-For **non–top-tier** orchestrator models only (see §2). Call **`ListIssues`** with `status: "submitted"` (or fix a single issue the user named). For each issue: **`ReadIssue`**, implement, **`UpdateIssueStatus`** with `status: "resolved"`, then commit. Prefer one commit per issue when practical.
+For **non–top-tier** orchestrator models only (see §2). Call **`ListIssues`** with `status: "submitted"` (or fix a single issue the user named). For each issue: **`ListIssues`** with `ref`, implement, **`UpdateIssueStatus`** with `status: "resolved"`, then commit. Prefer one commit per issue when practical.
 
 **Claude Opus / Gemini Neon** primary builders: use §4B instead — never implement issue fixes in the orchestrator agent.
 
@@ -111,11 +111,11 @@ Clear **`needs_decision`** first (see triage above): ask the user, then **`Updat
 
 For each **`opened`** issue you want off your plate:
 
-1. **`ReadIssue`** for full description and `selected_option_id` when set.
+1. **`ListIssues`** with `ref` for full description and `selected_option_id` when set.
 2. **`StartSubagent`** with a prompt shaped like:
 
    - Fix session review issue `#<ref>`.
-   - Call **`ReadIssue`** with that ref and `session_id`.
+   - Call **`ListIssues`** with that ref and `session_id`.
    - Implement the fix in the worktree; run targeted tests.
    - Commit with a message that references the issue ref.
    - Do **not** call **`UpdateIssueStatus`** to mark the issue **`resolved`** — the next **`ContinueReview`** pass verifies fixes and closes issues.

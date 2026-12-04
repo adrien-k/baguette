@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ok } from '../lib/result.js';
+import { ok, fail } from '../lib/result.js';
 import {
   isLoopAllowedUnderRepoRestriction,
   resolveAllowedRepoFullNames,
@@ -10,17 +10,35 @@ export function createListLoopsTool(ctx) {
   const userParams = { provider: 'rest', user: { id: userId } };
   return {
     name: 'ListLoops',
-    description: 'List your scheduled session loops and loops shared with you, newest first.',
+    description:
+      'List your scheduled session loops and loops shared with you, newest first. Pass `loop_id` to read one loop instead of the list.',
     schema: {
       repo_full_name: z.string().optional().describe('Filter by repository full name'),
       is_global: z.boolean().optional().describe('Filter to global loops'),
+      loop_id: z.number().int().optional().describe('Read this loop by id instead of listing'),
     },
-    handler: async ({ repo_full_name, is_global } = {}) => {
+    handler: async ({ repo_full_name, is_global, loop_id } = {}) => {
       const allowedRepoIds = getAllowedRepoIds ? await getAllowedRepoIds() : null;
       const allowedRepoNames =
         allowedRepoIds != null
           ? await resolveAllowedRepoFullNames(app.get('db'), userId, allowedRepoIds)
           : null;
+
+      if (loop_id != null) {
+        try {
+          const loop = await app.service('loops').get(loop_id, userParams);
+          if (
+            allowedRepoNames != null &&
+            !isLoopAllowedUnderRepoRestriction(allowedRepoNames, loop)
+          ) {
+            return fail('Loop not found');
+          }
+          return ok({ loop });
+        } catch (err) {
+          return fail(err.message ?? 'Loop not found');
+        }
+      }
+
       if (allowedRepoNames != null) {
         if (is_global) return ok({ loops: [] });
         if (repo_full_name && !allowedRepoNames.has(repo_full_name)) {

@@ -29,18 +29,15 @@ import { createListBranchesTool } from '../mcp/tools/list-branches.js';
 import { createApprovedSession, createCreateSessionTool } from '../mcp/tools/create-session.js';
 import { createSearchSessionsTool } from '../mcp/tools/search-sessions.js';
 import { createGetSessionTool } from '../mcp/tools/get-session.js';
-import { createGetSessionStatusTool } from '../mcp/tools/get-session-status.js';
 import { createCreateAgentMessageTool } from '../mcp/tools/create-agent-message.js';
 import { createGetAgentMessagesTool } from '../mcp/tools/get-agent-messages.js';
 import { createWatchAgentTool } from '../mcp/tools/watch-agent.js';
 import { createUnwatchAgentTool } from '../mcp/tools/unwatch-agent.js';
 import { createStopAgentTool } from '../mcp/tools/stop-agent.js';
-import { createPrReadTool } from '../mcp/tools/pr-read.js';
+import { createGetGithubPrTool } from '../mcp/tools/get-github-pr.js';
 import { createListRunningTasksTool } from '../mcp/tools/list-running-tasks.js';
 import { createListIssuesTool } from '../mcp/tools/list-issues.js';
-import { createReadIssueTool } from '../mcp/tools/read-issue.js';
 import { createListLoopsTool } from '../mcp/tools/list-loops.js';
-import { createGetLoopTool } from '../mcp/tools/get-loop.js';
 import { createUpsertLoopTool } from '../mcp/tools/upsert-loop.js';
 import { createDeleteLoopTool } from '../mcp/tools/delete-loop.js';
 import { createCurrentSessionInfoMcpTool } from '../mcp/tools/current-session-info.js';
@@ -708,7 +705,7 @@ describe('MCP integration-level repository restriction enforcement', () => {
     expect(allowedFilter.sessions.map((s) => s.id)).toEqual([allowedRepoSessionId]);
   });
 
-  it('GetSession, GetSessionStatus, CreateSessionMessage, GetAgentMessages, GetSessionMessage, Watch/Unwatch, Stop, PrRead, ListRunningTasks, ListIssues, ReadIssue enforce repo restrictions', async () => {
+  it('GetSession, CreateSessionMessage, GetAgentMessages, GetSessionMessage, Watch/Unwatch, Stop, GetGithubPr, ListRunningTasks, ListIssues enforce repo restrictions', async () => {
     const ctx = restrictedCtx();
 
     // Insert a message and an issue in both allowed and blocked sessions
@@ -749,18 +746,6 @@ describe('MCP integration-level repository restriction enforcement', () => {
     expect(
       parseToolResult(await getSessionTool.handler({ session_id: plainGlobalSessionId })).ok
     ).toBe(false);
-
-    // GetSessionStatus
-    const statusTool = createGetSessionStatusTool(ctx);
-    expect(parseToolResult(await statusTool.handler({ session_id: allowedRepoSessionId })).ok).toBe(
-      true
-    );
-    expect(parseToolResult(await statusTool.handler({ session_id: blockedRepoSessionId })).ok).toBe(
-      false
-    );
-    expect(parseToolResult(await statusTool.handler({ session_id: plainGlobalSessionId })).ok).toBe(
-      false
-    );
 
     // CreateAgentMessage
     const msgTool = createCreateAgentMessageTool(ctx);
@@ -820,11 +805,11 @@ describe('MCP integration-level repository restriction enforcement', () => {
       false
     );
 
-    // PrRead
-    const prReadTool = createPrReadTool(ctx);
-    expect(parseToolResult(await prReadTool.handler({ session_id: blockedRepoSessionId })).ok).toBe(
-      false
-    );
+    // GetGithubPr
+    const getGithubPrTool = createGetGithubPrTool(ctx);
+    expect(
+      parseToolResult(await getGithubPrTool.handler({ session_id: blockedRepoSessionId })).ok
+    ).toBe(false);
 
     // ListRunningTasks
     const tasksTool = createListRunningTasksTool(ctx);
@@ -835,7 +820,7 @@ describe('MCP integration-level repository restriction enforcement', () => {
       false
     );
 
-    // ListIssues & ReadIssue
+    // ListIssues (list and single ref)
     const listIssuesTool = createListIssuesTool(ctx);
     expect(
       parseToolResult(await listIssuesTool.handler({ session_id: allowedRepoSessionId })).ok
@@ -843,10 +828,8 @@ describe('MCP integration-level repository restriction enforcement', () => {
     expect(
       parseToolResult(await listIssuesTool.handler({ session_id: blockedRepoSessionId })).ok
     ).toBe(false);
-
-    const readIssueTool = createReadIssueTool(ctx);
     expect(
-      parseToolResult(await readIssueTool.handler({ session_id: blockedRepoSessionId, ref: 1 })).ok
+      parseToolResult(await listIssuesTool.handler({ session_id: blockedRepoSessionId, ref: 1 })).ok
     ).toBe(false);
   });
 
@@ -862,7 +845,7 @@ describe('MCP integration-level repository restriction enforcement', () => {
     expect(blockedTarget.error).toBe('Session not found');
   });
 
-  it('Loop tools enforce allowed_repo_ids (ListLoops, GetLoop, CreateLoop, UpdateLoop, DeleteLoop)', async () => {
+  it('Loop tools enforce allowed_repo_ids (ListLoops, CreateLoop, UpdateLoop, DeleteLoop)', async () => {
     const ctx = restrictedCtx();
 
     // Seed loops directly in DB for allowed repo, blocked repo, and global
@@ -914,11 +897,11 @@ describe('MCP integration-level repository restriction enforcement', () => {
     expect(listGlobalRes.ok).toBe(true);
     expect(listGlobalRes.loops).toEqual([]);
 
-    // GetLoop
-    const getTool = createGetLoopTool(ctx);
-    expect(parseToolResult(await getTool.handler({ loop_id: allowedLoopId })).ok).toBe(true);
-    expect(parseToolResult(await getTool.handler({ loop_id: blockedLoopId })).ok).toBe(false);
-    expect(parseToolResult(await getTool.handler({ loop_id: globalLoopId })).ok).toBe(false);
+    // ListLoops by loop_id
+    const getLoop = createListLoopsTool(ctx);
+    expect(parseToolResult(await getLoop.handler({ loop_id: allowedLoopId })).ok).toBe(true);
+    expect(parseToolResult(await getLoop.handler({ loop_id: blockedLoopId })).ok).toBe(false);
+    expect(parseToolResult(await getLoop.handler({ loop_id: globalLoopId })).ok).toBe(false);
 
     // UpsertLoop (create)
     const upsertLoopTool = createUpsertLoopTool(ctx);

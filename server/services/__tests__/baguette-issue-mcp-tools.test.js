@@ -88,7 +88,6 @@ describe('reviewer issue MCP tools', () => {
     const tools = buildReviewerIssueMcpTools(session, app);
     const create = tools.find((t) => t.name === 'CreateIssue');
     const list = tools.find((t) => t.name === 'ListIssues');
-    const read = tools.find((t) => t.name === 'ReadIssue');
     const update = tools.find((t) => t.name === 'UpdateIssue');
     const close = tools.find((t) => t.name === 'CloseIssue');
     const sessionId = session.id;
@@ -118,7 +117,7 @@ describe('reviewer issue MCP tools', () => {
     );
     expect(submittedOnly.count).toBe(1);
 
-    const one = parseOk(await read.handler({ session_id: sessionId, ref }));
+    const one = parseOk(await list.handler({ session_id: sessionId, ref }));
     expect(one.issue.title).toBe('Leak');
 
     const updated = parseOk(
@@ -131,7 +130,7 @@ describe('reviewer issue MCP tools', () => {
     expect(closed.closed.status).toBe('closed');
     const after = parseOk(await list.handler({ session_id: sessionId }));
     expect(after.count).toBe(0);
-    const missing = parseOk(await read.handler({ session_id: sessionId, ref }));
+    const missing = parseOk(await list.handler({ session_id: sessionId, ref }));
     expect(missing.ok).toBe(false);
   });
 
@@ -166,7 +165,6 @@ describe('reviewer issue MCP tools', () => {
     const tools = buildReviewerIssueMcpTools(session, app);
     const create = tools.find((t) => t.name === 'CreateIssue');
     const update = tools.find((t) => t.name === 'UpdateIssue');
-    const read = tools.find((t) => t.name === 'ReadIssue');
     const list = tools.find((t) => t.name === 'ListIssues');
     expect(update.schema.status.safeParse('needs_decision').success).toBe(true);
 
@@ -210,7 +208,7 @@ describe('reviewer issue MCP tools', () => {
     );
     expect(again.issue.status).toBe('needs_decision');
 
-    const one = parseOk(await read.handler({ session_id: session.id, ref: created.issue.ref }));
+    const one = parseOk(await list.handler({ session_id: session.id, ref: created.issue.ref }));
     expect(one.issue.options).toEqual(decisionOptions);
     expect(one.issue.selected_option_id).toBeNull();
   });
@@ -265,7 +263,7 @@ describe('reviewer issue MCP tools', () => {
     expect(listed.count).toBe(0);
     const missing = parseOk(
       await tools
-        .find((t) => t.name === 'ReadIssue')
+        .find((t) => t.name === 'ListIssues')
         .handler({ session_id: session.id, ref: created.issue.ref })
     );
     expect(missing.ok).toBe(false);
@@ -290,7 +288,6 @@ describe('session agent issue MCP tools', () => {
     expect(tools.map((t) => t.name).sort()).toEqual([
       'CreateIssue',
       'ListIssues',
-      'ReadIssue',
       'UpdateIssue',
       'UpdateIssueStatus',
     ]);

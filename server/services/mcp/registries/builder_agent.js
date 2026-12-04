@@ -12,7 +12,6 @@ import { createPrReviewTool } from '../tools/pr-review.js';
 import { createPrWorkflowsTool } from '../tools/pr-workflows.js';
 import { createPrWorkflowLogsTool } from '../tools/pr-workflow-logs.js';
 import { createListGithubPrsTool } from '../tools/list-github-prs.js';
-import { createGetGithubPrTool } from '../tools/get-github-pr.js';
 import { createAddGithubLabelTool } from '../tools/add-github-label.js';
 import { createListGithubTagsTool } from '../tools/list-github-tags.js';
 import { createListProjectCommandsTool } from '../tools/list-project-commands.js';
@@ -41,7 +40,6 @@ import { createCreatePlanTool } from '../tools/create-plan.js';
 import { createStartPlanTool } from '../tools/start-plan.js';
 import { createListPlansTool } from '../tools/list-plans.js';
 import { createEditPlanTool } from '../tools/edit-plan.js';
-import { createReadPlanTool } from '../tools/read-plan.js';
 import { createCompletePlanTool } from '../tools/complete-plan.js';
 import { createConfigureMcpServerTool } from '../tools/configure-mcp-server.js';
 import { createRequestMcpServerTool } from '../tools/request-mcp-server.js';
@@ -82,7 +80,6 @@ export function buildBuilderAgentTools(
     createStartPlanTool(planHandlers),
     createListPlansTool(planHandlers),
     createEditPlanTool(planHandlers),
-    createReadPlanTool(planHandlers),
     createCompletePlanTool(planHandlers),
     createCreateTodoTool(todoHandlers),
     createUpdateTodoTool(ctx),
@@ -101,7 +98,6 @@ export function buildBuilderAgentTools(
     createPrWorkflowsTool(ctx),
     createPrWorkflowLogsTool(ctx),
     createListGithubPrsTool(ctx),
-    createGetGithubPrTool(ctx),
     createAddGithubLabelTool(ctx),
     createListGithubTagsTool(ctx),
     createListProjectCommandsTool(ctx),

@@ -39,6 +39,7 @@ export async function readPrForSession(app, session, options = {}) {
     result.title = pr.title;
     result.description = splitPrBody(pr.body).baguetteContent;
     if (pr.head?.ref) result.branch = pr.head.ref;
+    result.pr = pr;
   }
   return result;
 }

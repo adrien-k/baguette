@@ -22,7 +22,7 @@ Agents inside a repo session (see below) can also spawn **subagents** for backgr
 
 ## Global sessions
 
-A global session is not checked out in a worktree and has **no filesystem or shell**. It cannot read or edit code, and it cannot create subagents (`StartSubagent` is rejected). It carries **account-level tools** instead: `ListRepos`/`ListBranches`/`ListModels`, session inspection (`SearchSessions`, `GetSession`, `GetSessionStatus`, `GetAgentMessages`), loops, and **read-only** PR inspection (`PrRead`, `PrWorkflows`, …) for other sessions.
+A global session is not checked out in a worktree and has **no filesystem or shell**. It cannot read or edit code, and it cannot create subagents (`StartSubagent` is rejected). It carries **account-level tools** instead: `ListRepos`/`ListBranches`/`ListModels`, session inspection (`SearchSessions`, `GetSession`, `GetAgentMessages`), loops, and **read-only** PR inspection (`GetGithubPr`, `PrWorkflows`, …) for other sessions.
 
 Git/PR write tools, `RunTask`, and the project-command family are unavailable. To read or change code, a global session delegates to a **repo session** already doing that work, or starts one with `CreateSession`.
 
@@ -108,18 +108,18 @@ A global-session agent orchestrating child sessions:
 
 1. **Check for existing work** with `SearchSessions`. If an open session on the same topic already exists, the agent informs the user and asks whether to continue on that session (`CreateAgentMessage`) or create a new session stacked on top of its branch / branched from `main`.
 2. **New session:** `CreateSession(notify_parent: true)`. **Follow-up:** `CreateAgentMessage(notify_parent: true)`. End the turn — do not block. User messages keep queueing normally while the children run.
-3. **Wake-ups arrive automatically** when a child's builder turn finishes or waits for user input. On a wake-up, check `GetSessionStatus` for the cheap snapshot (agent statuses, queued messages, tasks, todo/plan rollup), or `GetAgentMessages` for message bodies; check `PrRead` / `PrWorkflows` for PR/CI state.
+3. **Wake-ups arrive automatically** when a child's builder turn finishes or waits for user input. On a wake-up, check `GetSession` for the snapshot (agent statuses, queued messages, tasks, todo/plan rollup), or `GetAgentMessages` for message bodies; check `GetGithubPr` / `PrWorkflows` for PR/CI state.
 4. **Report to the user**, coalescing several finished children into one progress report, and follow up with `CreateAgentMessage(notify_parent: true)` when needed.
 
-| Tool                                                                                         | Purpose                                                                                                                       |
-| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `CreateSession(notify_parent: true)`                                                         | Start a child session and subscribe to its turn-end notifications in one call                                                 |
-| `CreateAgentMessage(notify_parent: true)`                                                    | Follow-up on an existing session; one wake-up when that message’s turn ends                                                   |
-| `WatchAgent` / `UnwatchAgent`                                                                | Underlying watch API (`notify_parent` uses it); unwatch by session + optional `agent_id` / `agent_ref`                        |
-| `GetSessionStatus(session_id)`                                                               | Cheap progress snapshot: agent statuses, queued-message counts, last message pointers, running/failed tasks, todo/plan rollup |
-| `SearchSessions`                                                                             | Fleet view — each result includes `builder_status` and `builder_agent_id`                                                     |
-| `StopAgent`                                                                                  | Stop one agent, or the whole session when `agent_id` is omitted, without archiving it                                         |
-| `PrRead` / `PrComments` / `PrWorkflows` / `PrWorkflowLogs` / `ListGithubPrs` / `GetGithubPr` | Read-only PR/CI inspection for child repo sessions (pass `session_id`)                                                        |
+| Tool                                                                              | Purpose                                                                                                                                      |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CreateSession(notify_parent: true)`                                              | Start a child session and subscribe to its turn-end notifications in one call                                                                |
+| `CreateAgentMessage(notify_parent: true)`                                         | Follow-up on an existing session; one wake-up when that message’s turn ends                                                                  |
+| `WatchAgent` / `UnwatchAgent`                                                     | Underlying watch API (`notify_parent` uses it); unwatch by session + optional `agent_id` / `agent_ref`                                       |
+| `GetSession(session_id)`                                                          | Session details plus progress snapshot: agent statuses, queued-message counts, last message pointers, running/failed tasks, todo/plan rollup |
+| `SearchSessions`                                                                  | Fleet view — each result includes `builder_status` and `builder_agent_id`                                                                    |
+| `StopAgent`                                                                       | Stop one agent, or the whole session when `agent_id` is omitted, without archiving it                                                        |
+| `GetGithubPr` / `PrComments` / `PrWorkflows` / `PrWorkflowLogs` / `ListGithubPrs` | Read-only PR/CI inspection for child repo sessions (pass `session_id`)                                                                       |
 
 `WatchAgent` with `sync: true` is the short synchronous wait for a **busy agent's current turn** ("wait until tests pass, then tell me") because blocking a turn prevents taking new user messages during it — wake-ups (`CreateSession` / `CreateAgentMessage` with `notify_parent: true`) are the default tracking mechanism.
 

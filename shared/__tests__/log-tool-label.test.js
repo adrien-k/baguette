@@ -7,7 +7,9 @@ describe('logToolDisplayName', () => {
   });
 
   it('formats baguette MCP prefix', () => {
-    expect(logToolDisplayName('mcp__baguette__PrRead', {})).toBe('MCP · Baguette · PrRead');
+    expect(logToolDisplayName('mcp__baguette__GetGithubPr', {})).toBe(
+      'MCP · Baguette · GetGithubPr'
+    );
   });
 
   it('returns the canonical name unchanged', () => {

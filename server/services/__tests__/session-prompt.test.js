@@ -232,7 +232,7 @@ describe('buildSystemPromptAppend', () => {
     });
     expect(result).toContain('no GitHub credentials');
     expect(result).toContain('{{image:');
-    expect(result).toContain('PrRead');
+    expect(result).toContain('GetGithubPr');
     expect(result).toContain('PrComments');
     expect(result).toContain('GitHub pull request template');
     expect(result).toContain('syncs the pull request to GitHub');
@@ -247,7 +247,7 @@ describe('buildSystemPromptAppend', () => {
     expect(result).toContain('**local** repository');
     expect(result).toContain('does **not** push');
     expect(result).toContain('UpdateSession');
-    expect(result).not.toContain('PrRead');
+    expect(result).not.toContain('GetGithubPr');
     expect(result).not.toContain('PrComments');
     expect(result).not.toContain('GitHub CLI');
     expect(result).not.toContain('GitHub pull request template');

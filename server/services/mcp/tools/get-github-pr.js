@@ -1,29 +1,37 @@
 import { z } from 'zod';
-import { getOpenPRByNumber } from '../../github.js';
 import { ok, fail } from '../lib/result.js';
+import { resolveTargetSession } from '../lib/session-resolution.js';
+import { readPrForSession } from '../lib/pr-read.js';
+import { isGlobalSession } from '../../../../shared/session-scope.js';
 
 export function createGetGithubPrTool(ctx) {
-  const { resolveReadTargetSession, requireGitHubApiForSession, getToken } = ctx;
+  const { app, userId, callerSession } = ctx;
   return {
     name: 'GetGithubPr',
     description:
-      'Get full details for a single pull request by number, including head/base branch names, body, labels, draft status, and timestamps. ' +
-      'When running inside a repo session, omit session_id to use its repo. From a global session or when triaging another session, pass session_id (from GetSession or SearchSessions).',
+      'Get pull request info for a repo session: URL, number, branch, title, Baguette-managed description, and full GitHub PR fields (labels, draft, timestamps, raw body) when the API is available. ' +
+      "Omit pr_number to read the session's linked PR; pass pr_number to read any PR on the session repo. " +
+      'When running inside a repo session, omit session_id to read the current session. ' +
+      'From a global session or when triaging another session, pass session_id (from GetSession or SearchSessions). ' +
+      'Does not apply to global sessions.',
     schema: {
       session_id: z.number().int().optional().describe('Target repo session id'),
-      pr_number: z.number().int().describe('Pull request number'),
+      pr_number: z.coerce
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe('Pull request number on the session repo (coerced from string)'),
     },
-    handler: async ({ session_id, pr_number } = {}) => {
-      const { session, error } = await resolveReadTargetSession(session_id);
-      if (error) return fail(error);
-      const localErr = await requireGitHubApiForSession(session);
-      if (localErr) return localErr;
-      try {
-        const pr = await getOpenPRByNumber(await getToken(), session.repo_full_name, pr_number);
-        return ok({ pr });
-      } catch (err) {
-        return fail(err.message);
+    handler: async ({ session_id, pr_number }) => {
+      const session = await resolveTargetSession(app, session_id, userId, callerSession);
+      if (!session) {
+        return fail('Session not found. Provide session_id.');
       }
+      if (isGlobalSession(session)) {
+        return fail('Global sessions do not have pull requests.');
+      }
+      return ok(await readPrForSession(app, session, { prNumber: pr_number }));
     },
   };
 }

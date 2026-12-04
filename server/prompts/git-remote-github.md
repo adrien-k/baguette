@@ -2,7 +2,7 @@
 
 The session shell has no GitHub credentials — do not run `gh pr …`, `gh api …`, or other `gh` commands from the shell; they cannot authenticate.
 
-For GitHub and pull-request work, use Baguette MCP tools instead (for example `PrRead`, `PrComments`, `PrWorkflows`, `PrWorkflowLogs`, `ListGithubPrs`, `GitPull`, `GitFetch`). Local `git` in the worktree is fine for status, diff, commit, and merge; authenticated remotes and the GitHub API go through MCP. Baguette pushes and syncs the PR after each turn when auto-push is enabled.
+For GitHub and pull-request work, use Baguette MCP tools instead (for example `GetGithubPr`, `PrComments`, `PrWorkflows`, `PrWorkflowLogs`, `ListGithubPrs`, `GitPull`, `GitFetch`). Local `git` in the worktree is fine for status, diff, commit, and merge; authenticated remotes and the GitHub API go through MCP. Baguette pushes and syncs the PR after each turn when auto-push is enabled.
 
 # Git Operations
 
@@ -16,7 +16,7 @@ When the user asks to "fix conflicts" or "resolve conflicts", they usually mean 
 3. Merge the base branch: `git merge origin/<base_branch>` — prefer merge over rebase.
 4. Resolve any conflicts, then commit. Baguette will push after the turn when auto-push is on; otherwise the user can push from the chat controls.
 
-For live GitHub PR metadata (URL, synced title/body on GitHub), call **`PrRead`**. For the session’s stored title and description, use **`CurrentSessionInfo`**.
+For live GitHub PR metadata (URL, synced title/body on GitHub), call **`GetGithubPr`**. For the session’s stored title and description, use **`CurrentSessionInfo`**.
 
 IMPORTANT: Do not run `git push`, `git pull`, or `git fetch` in the shell — use **`GitPull`** and **`GitFetch`** instead (Baguette handles push after the turn or via the UI).
 

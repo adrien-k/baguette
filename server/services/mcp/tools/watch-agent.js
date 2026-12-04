@@ -24,7 +24,7 @@ function turnWaitTimeoutMessage(session, agent) {
   return (
     `Timed out after ${minutes} minutes waiting for session${label} #${session?.id ?? ''}${ref} to finish its turn. ` +
     'The turn was not cancelled — it keeps running in the background. ' +
-    'Check GetSessionStatus or GetAgentMessages, then call WatchAgent again with sync true.'
+    'Check GetSession or GetAgentMessages, then call WatchAgent again with sync true.'
   );
 }
 

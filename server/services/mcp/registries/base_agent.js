@@ -1,6 +1,5 @@
 import { createAccountContext } from '../lib/account-context.js';
 import { createListIssuesTool } from '../tools/list-issues.js';
-import { createReadIssueTool } from '../tools/read-issue.js';
 import { createListReposTool } from '../tools/list-repos.js';
 import { createListBranchesTool } from '../tools/list-branches.js';
 import { createListModelsTool } from '../tools/list-models.js';
@@ -12,15 +11,13 @@ import { createStopAgentTool } from '../tools/stop-agent.js';
 import { createCreateSessionTool } from '../tools/create-session.js';
 import { createSearchSessionsTool } from '../tools/search-sessions.js';
 import { createGetSessionTool } from '../tools/get-session.js';
-import { createGetSessionStatusTool } from '../tools/get-session-status.js';
 import { createGetSessionUsageLimitsTool } from '../tools/get-session-usage-limits.js';
-import { createPrReadTool } from '../tools/pr-read.js';
+import { createGetGithubPrTool } from '../tools/get-github-pr.js';
 import { createListRunningTasksTool } from '../tools/list-running-tasks.js';
 import { createCreateAgentMessageTool } from '../tools/create-agent-message.js';
 import { createGetAgentMessagesTool } from '../tools/get-agent-messages.js';
 import { createUnwatchAgentTool } from '../tools/unwatch-agent.js';
 import { createListLoopsTool } from '../tools/list-loops.js';
-import { createGetLoopTool } from '../tools/get-loop.js';
 import { createUpsertLoopTool } from '../tools/upsert-loop.js';
 import { createDeleteLoopTool } from '../tools/delete-loop.js';
 import {
@@ -39,9 +36,8 @@ function sessionToolsFromContext(ctx) {
   return [
     createSearchSessionsTool(ctx),
     createGetSessionTool(ctx),
-    createGetSessionStatusTool(ctx),
     createGetSessionUsageLimitsTool(ctx),
-    createPrReadTool(ctx),
+    createGetGithubPrTool(ctx),
     createListRunningTasksTool(ctx),
     createCreateAgentMessageTool(ctx),
     createGetAgentMessagesTool(ctx),
@@ -52,16 +48,11 @@ function sessionToolsFromContext(ctx) {
 }
 
 function loopToolsFromContext(ctx) {
-  return [
-    createListLoopsTool(ctx),
-    createGetLoopTool(ctx),
-    createUpsertLoopTool(ctx),
-    createDeleteLoopTool(ctx),
-  ];
+  return [createListLoopsTool(ctx), createUpsertLoopTool(ctx), createDeleteLoopTool(ctx)];
 }
 
 function issueReadToolsFromContext(ctx) {
-  return [createListIssuesTool(ctx), createReadIssueTool(ctx)];
+  return [createListIssuesTool(ctx)];
 }
 
 /** List/read session review issues (shared by builder, reviewer, and in-session base tools). */

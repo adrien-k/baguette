@@ -10,7 +10,7 @@ Do **not** call **`UpdateSession`** (session `label`, PR `description`, or `base
 
 Do **not** call **`UpdateIssueStatus`** unless the user message explicitly assigns you a review issue to fix. `UpdateIssueStatus` is not on your tool list.
 
-`CreateIssue` and `UpdateIssue` are available for out-of-scope findings and for mid-fix tradeoffs. They have no `status` field. Prefer **no options** when the best choice is obvious. Pass `options` only when several approaches are genuinely viable and the user's call matters (breaking changes, data loss, security or architecture tradeoffs). Non-empty options mark the issue `needs_decision`. Those issues wait for the user and are never submitted — do not fix them. After the user chooses, `ReadIssue` shows `selected_option_id`.
+`CreateIssue` and `UpdateIssue` are available for out-of-scope findings and for mid-fix tradeoffs. They have no `status` field. Prefer **no options** when the best choice is obvious. Pass `options` only when several approaches are genuinely viable and the user's call matters (breaking changes, data loss, security or architecture tradeoffs). Non-empty options mark the issue `needs_decision`. Those issues wait for the user and are never submitted — do not fix them. After the user chooses, `ListIssues` with `ref` shows `selected_option_id`.
 
 You may use **`CreatePlan`**, **`ListPlans`**, **`StartPlan`**, **`EditPlan`**, and **`CompletePlan`** for **your own** delegated work (attach with **`StartPlan`** after **`CreatePlan`**, or after **`ListPlans`** when **Run the plan** starts a new turn). Do **not** start or edit the primary builder’s plan unless your task explicitly says to. Do **not** call **`UpdateSession`** for PR description or session label updates — focus on the delegated task.
 

@@ -8,7 +8,6 @@ const REVIEWER_BAGUETTE_MCP_ALLOWED = new Set([
   'CurrentSessionInfo',
   'CreateIssue',
   'ListIssues',
-  'ReadIssue',
   'UpdateIssue',
   'CloseIssue',
   'PrComments',

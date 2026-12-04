@@ -28,7 +28,7 @@ export async function setAgentTurnRunning(app, agent, userId) {
  * Patch an agent to a terminal turn status.
  *
  * `failed` guarantees a `turn_result` error row (explicit text, or the latest
- * already-persisted one) so observers and GetSessionStatus can surface the cause.
+ * already-persisted one) so observers and GetSession can surface the cause.
  *
  * `stopped` does not ping observers. Usage-limit stops and aborts share this status;
  * a manual stop calls `notifyAgentStopped` itself.

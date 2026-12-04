@@ -13,7 +13,7 @@ describe('issue fix agent prompts', () => {
       99
     );
     expect(text).toContain('issue #3');
-    expect(text).toContain('ReadIssue with ref 3');
+    expect(text).toContain('ListIssues with ref 3');
     expect(text).toContain('session_id 99');
     expect(text).not.toContain('Leaky title');
     expect(text).not.toContain('Secret body');
@@ -35,7 +35,7 @@ describe('issue fix agent prompts', () => {
       99
     );
     expect(text).toContain('already selected an approach');
-    expect(text).toContain('ReadIssue');
+    expect(text).toContain('ListIssues');
     expect(text).not.toContain('Leaky title');
     expect(text).not.toContain('Secret body');
     expect(text).not.toContain('Secret option title');

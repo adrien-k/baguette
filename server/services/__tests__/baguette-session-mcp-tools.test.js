@@ -416,12 +416,12 @@ describe('baguette session MCP tools', () => {
     expect(listed.tasks[0].task_key).toBe('dev-server');
   });
 
-  it('PrRead uses caller session when session_id omitted', async () => {
+  it('GetGithubPr uses caller session when session_id omitted', async () => {
     await db('sessions')
       .where({ id: sessionId })
       .update({ pr_url: 'https://github.com/o/r/pull/1', pr_number: 1 });
-    const prRead = tools.find((t) => t.name === 'PrRead');
-    const out = parseOk(await prRead.handler({}));
+    const getGithubPr = tools.find((t) => t.name === 'GetGithubPr');
+    const out = parseOk(await getGithubPr.handler({}));
     expect(out.pr_url).toBe('https://github.com/o/r/pull/1');
   });
 
@@ -453,7 +453,7 @@ describe('baguette session MCP tools', () => {
     expect(out.sessions[0].builder_agent_id).toBe(await getPrimaryBuilderAgentId(db, sessionId));
   });
 
-  it('GetSessionStatus returns agent, queued, task, and todo rollup', async () => {
+  it('GetSession returns agent, queued, task, and todo rollup', async () => {
     const primaryAgentId = await getPrimaryBuilderAgentId(db, sessionId);
     await db('agents')
       .where({ id: primaryAgentId })
@@ -493,7 +493,7 @@ describe('baguette session MCP tools', () => {
       taskKey: 'dev-server',
     });
 
-    const status = tools.find((t) => t.name === 'GetSessionStatus');
+    const status = tools.find((t) => t.name === 'GetSession');
     const out = parseOk(await status.handler({ session_id: sessionId }));
 
     expect(out.session.id).toBe(sessionId);
@@ -518,7 +518,7 @@ describe('baguette session MCP tools', () => {
     expect(out.plan.status).toBe('open');
   });
 
-  it('GetSessionStatus includes error_message on failed agents', async () => {
+  it('GetSession includes error_message on failed agents', async () => {
     const primaryAgentId = await getPrimaryBuilderAgentId(db, sessionId);
     await db('agents').where({ id: primaryAgentId }).update({ status: 'failed' });
     await db('session_messages').insert(
@@ -559,7 +559,7 @@ describe('baguette session MCP tools', () => {
       })
     );
 
-    const status = tools.find((t) => t.name === 'GetSessionStatus');
+    const status = tools.find((t) => t.name === 'GetSession');
     const out = parseOk(await status.handler({ session_id: sessionId }));
     const primary = out.agents.find((a) => a.is_primary);
     const subagent = out.agents.find((a) => !a.is_primary);
@@ -569,7 +569,7 @@ describe('baguette session MCP tools', () => {
     expect(subagent.error_message).toBeNull();
   });
 
-  it('GetSessionStatus hides stale deleted-agent queued rows from primary_count', async () => {
+  it('GetSession hides stale deleted-agent queued rows from primary_count', async () => {
     await db('queued_messages').insert({
       session_id: sessionId,
       user_id: userId,
@@ -577,13 +577,13 @@ describe('baguette session MCP tools', () => {
       kind: 'turn',
       message_json: JSON.stringify({ content: 'orphan' }),
     });
-    const status = tools.find((t) => t.name === 'GetSessionStatus');
+    const status = tools.find((t) => t.name === 'GetSession');
     const out = parseOk(await status.handler({ session_id: sessionId }));
     expect(out.queued_messages.total).toBe(1);
     expect(out.queued_messages.primary_count).toBe(0);
   });
 
-  it('GetSessionStatus rejects another user’s session', async () => {
+  it('GetSession rejects another user’s session', async () => {
     const [otherUserId] = await db('users').insert({
       github_id: 1000,
       username: 'other',
@@ -601,7 +601,7 @@ describe('baguette session MCP tools', () => {
       status: 'stopped',
       ...testSessionAgentDefaults,
     });
-    const status = tools.find((t) => t.name === 'GetSessionStatus');
+    const status = tools.find((t) => t.name === 'GetSession');
     const out = parseResult(await status.handler({ session_id: otherSessionId }));
     expect(out.ok).toBe(false);
   });

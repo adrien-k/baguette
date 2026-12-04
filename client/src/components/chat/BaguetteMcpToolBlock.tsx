@@ -596,7 +596,7 @@ export default function BaguetteMcpToolBlock({
     return <UploadImageBlock block={{ result, isError, input: args }} mcpResult={mcpResult} />;
   }
 
-  // Default quiet block: GitPush, GitPull, GitFetch, PrRead, PrComments, etc.
+  // Default quiet block: GitPush, GitPull, GitFetch, GetGithubPr, PrComments, etc.
   const detail =
     toolShortName === 'GitFetch'
       ? (args.branch as string | undefined)

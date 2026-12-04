@@ -17,13 +17,13 @@ const GLOBAL_NO_FILESYSTEM_RESTRICTIONS =
   'This global session has no filesystem or shell access. Do not read, search, or edit code. Delegate that work to a repo session already doing it, or create one.';
 
 const DESCRIPTION_PREFIX =
-  'Get the current session label, pr_description, session_path (repo root for repo sessions), base_branch, remote_branch, local_branch, working_directory_restrictions, and (for repo sessions) repo_access_mode, git_remote, github_api_available, and agent_fixed_push_branches (shared integration branches where GitPush skips user approval for normal pushes). Session plans live in the database — use ListPlans / ReadPlan / CreatePlan / StartPlan / EditPlan / CompletePlan. ';
+  'Get the current session label, pr_description, session_path (repo root for repo sessions), base_branch, remote_branch, local_branch, working_directory_restrictions, and (for repo sessions) repo_access_mode, git_remote, github_api_available, and agent_fixed_push_branches (shared integration branches where GitPush skips user approval for normal pushes). Session plans live in the database — use ListPlans / CreatePlan / StartPlan / EditPlan / CompletePlan. ';
 
 const DESCRIPTION_SUFFIX =
   ' `git_commits_to_push` is commits on HEAD not yet on origin/<remote_branch> (what a push of this session branch would add). `git_commits_not_on_any_remote` is commits on HEAD not on any remote-tracking ref (archive warning; stacked-parent commits already on another remote do not count).';
 
 const DESCRIPTION_PR_READ =
-  'Use **`UpdateSession`** to change label, description, and/or base_branch; use **`PrRead`** when you need the live GitHub PR URL or synced title/body.';
+  'Use **`UpdateSession`** to change label, description, and/or base_branch; use **`GetGithubPr`** when you need the live GitHub PR URL or synced title/body.';
 
 const DESCRIPTION_NO_PR_READ =
   'Use **`UpdateSession`** to change label, description, and/or base_branch — that is the source of title and description for this session.';

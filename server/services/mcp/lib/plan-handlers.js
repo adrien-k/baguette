@@ -119,22 +119,21 @@ export function createPlanHandlers(session, app, { callerAgent = null } = {}) {
       }
     },
 
-    async readPlan({ plan_id, ref } = {}) {
+    async listPlans({ status, plan_id, ref, current } = {}) {
       try {
-        const resolved = await resolvePlan(app, sessionId, userId, {
-          plan_id,
-          ref,
-          currentPlanId: callerAgent?.current_plan_id,
-        });
-        if (resolved.error) return fail(resolved.error);
-        return ok(serializePlan(resolved.row));
-      } catch (err) {
-        return serviceError(err);
-      }
-    },
-
-    async listPlans({ status } = {}) {
-      try {
+        const currentPlanId = callerAgent?.current_plan_id ?? null;
+        if (plan_id != null || ref != null || current === true) {
+          const resolved = await resolvePlan(app, sessionId, userId, {
+            plan_id,
+            ref,
+            currentPlanId,
+          });
+          if (resolved.error) return fail(resolved.error);
+          return ok({
+            plan: serializePlan(resolved.row),
+            current_plan_id: currentPlanId,
+          });
+        }
         const query = { session_id: sessionId, $sort: { ref: 1 } };
         if (status != null) {
           if (!PLAN_STATUSES.includes(status)) {
@@ -149,7 +148,7 @@ export function createPlanHandlers(session, app, { callerAgent = null } = {}) {
         });
         return ok({
           plans: planRows(result).map(serializePlan),
-          current_plan_id: callerAgent?.current_plan_id ?? null,
+          current_plan_id: currentPlanId,
         });
       } catch (err) {
         return serviceError(err);
