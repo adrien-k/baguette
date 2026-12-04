@@ -3623,6 +3623,194 @@ describe('Sessions service - find, get, create', () => {
       );
     });
 
+    it('push rejects PR sync when the session PR is merged without createNewPullRequest', async () => {
+      await db('repos')
+        .where({ id: repoId })
+        .update({ origin: 'https://github.com/test/repo.git' });
+
+      const created = await app
+        .service('sessions')
+        .create(sessionData({ repo_id: repoId }), params({ id: userId1 }));
+
+      await db('sessions').where({ id: created.id }).update({
+        session_path: '/tmp/wt-merged-pr-push',
+        label: 'Title',
+        pr_number: 9,
+        pr_status: 'merged',
+      });
+
+      vi.spyOn(sessionGitStatus, 'computeSessionGitStatus').mockResolvedValue({
+        commitsToPush: 1,
+        commitsSinceReview: 0,
+      });
+      vi.mocked(gitPush).mockResolvedValueOnce({ ok: true, branch: 'feature' });
+      vi.mocked(gitPush).mockClear();
+      vi.mocked(upsertPR).mockClear();
+
+      const sessionRow = await db('sessions').where({ id: created.id }).first();
+      await expect(
+        app.service('sessions').push(
+          { id: created.id },
+          {
+            provider: undefined,
+            user: { id: userId1 },
+            resolvedSession: sessionRow,
+          }
+        )
+      ).rejects.toMatchObject({
+        message: expect.stringContaining('merged'),
+        data: { merged_pr: true },
+      });
+
+      expect(upsertPR).not.toHaveBeenCalled();
+    });
+
+    it('push refreshes stored closed PR status from GitHub and syncs when reopened', async () => {
+      await db('repos')
+        .where({ id: repoId })
+        .update({ origin: 'https://github.com/test/repo.git' });
+
+      const created = await app
+        .service('sessions')
+        .create(sessionData({ repo_id: repoId }), params({ id: userId1 }));
+
+      await db('sessions').where({ id: created.id }).update({
+        session_path: '/tmp/wt-closed-reopened-pr',
+        label: 'Title',
+        pr_number: 12,
+        pr_status: 'closed',
+      });
+
+      vi.spyOn(sessionGitStatus, 'computeSessionGitStatus').mockResolvedValue({
+        commitsToPush: 0,
+        commitsSinceReview: 0,
+      });
+      vi.mocked(gitPush).mockClear();
+      vi.mocked(upsertPR).mockClear();
+      vi.mocked(getPRStatus).mockResolvedValueOnce('open');
+      vi.mocked(getOpenPRByNumber).mockResolvedValueOnce({
+        title: 'Title',
+        body: '',
+        base: { ref: 'main' },
+      });
+
+      const sessionRow = await db('sessions').where({ id: created.id }).first();
+      await app.service('sessions').push(
+        { id: created.id },
+        {
+          provider: undefined,
+          user: { id: userId1 },
+          resolvedSession: sessionRow,
+        }
+      );
+
+      expect(getPRStatus).toHaveBeenCalledWith('test-token', 'test/repo', 12);
+      expect(upsertPR).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ prNumber: 12 })
+      );
+      expect(upsertPR).not.toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ prNumber: null })
+      );
+      const row = await db('sessions').where({ id: created.id }).first();
+      expect(row.pr_status).toBe('open');
+    });
+
+    it('push with createNewPullRequest opens a new PR when the old one was merged', async () => {
+      await db('repos')
+        .where({ id: repoId })
+        .update({ origin: 'https://github.com/test/repo.git' });
+
+      const created = await app
+        .service('sessions')
+        .create(sessionData({ repo_id: repoId }), params({ id: userId1 }));
+
+      await db('sessions').where({ id: created.id }).update({
+        session_path: '/tmp/wt-new-pr-after-merge',
+        label: 'New title',
+        pr_description: 'Body',
+        pr_number: 9,
+        pr_status: 'merged',
+        remote_branch: 'feature',
+      });
+
+      vi.spyOn(sessionGitStatus, 'computeSessionGitStatus').mockResolvedValue({
+        commitsToPush: 0,
+        commitsSinceReview: 0,
+      });
+      vi.mocked(gitPush).mockClear();
+      vi.mocked(upsertPR).mockClear();
+      vi.mocked(upsertPR).mockResolvedValueOnce({ url: 'https://github.com/pr/99', number: 99 });
+
+      const sessionRow = await db('sessions').where({ id: created.id }).first();
+      await app.service('sessions').push(
+        { id: created.id, createNewPullRequest: true },
+        {
+          provider: undefined,
+          user: { id: userId1 },
+          resolvedSession: sessionRow,
+        }
+      );
+
+      expect(upsertPR).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ prNumber: null, head: 'feature' })
+      );
+      const row = await db('sessions').where({ id: created.id }).first();
+      expect(row.pr_number).toBe(99);
+      expect(row.pr_status).toBe('open');
+    });
+
+    it('posts auto_push_merged_pr when post-turn auto-push hits a merged PR', async () => {
+      await db('repos')
+        .where({ id: repoId })
+        .update({ origin: 'https://github.com/test/repo.git' });
+
+      const created = await app
+        .service('sessions')
+        .create(sessionData({ repo_id: repoId }), params({ id: userId1 }));
+
+      await db('agents')
+        .where({ session_id: created.id, is_primary: 1 })
+        .update({ status: 'completed' });
+      const primary = await db('agents').where({ session_id: created.id, is_primary: 1 }).first();
+
+      await db('sessions').where({ id: created.id }).update({
+        session_path: '/tmp/wt-auto-push-merged-pr',
+        auto_push: 1,
+        status: 'completed',
+        pr_number: 3,
+        pr_status: 'merged',
+        label: 'Title',
+      });
+
+      const gitStatusSpy = vi.spyOn(sessionGitStatus, 'computeSessionGitStatus').mockResolvedValue({
+        commitsToPush: 1,
+        commitsSinceReview: 0,
+      });
+      const mergedErr = new BadRequest('Pull request #3 is merged. Create a new pull request');
+      mergedErr.data = { merged_pr: true, pr_status: 'merged' };
+      const pushSpy = vi.spyOn(app.service('sessions'), 'push').mockRejectedValueOnce(mergedErr);
+
+      await app.service('sessions').onTurnComplete(created.id, primary.id);
+
+      const rows = await db('session_messages')
+        .where({ session_id: created.id, type: 'system', subtype: 'status' })
+        .orderBy('id', 'desc');
+      const statusRow = rows.find((r) => {
+        const parsed = JSON.parse(r.message_json || '{}');
+        return parsed.auto_push_merged_pr === true;
+      });
+      expect(statusRow).toBeDefined();
+      const parsed = JSON.parse(statusRow.message_json);
+      expect(parsed.auto_push_merged_pr).toBe(true);
+      expect(parsed.auto_push_failed).toBe(true);
+
+      pushSpy.mockRestore();
+      gitStatusSpy.mockRestore();
+    });
+
     it('push without createPr creates a PR when the session has none', async () => {
       await db('repos')
         .where({ id: repoId })

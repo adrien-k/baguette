@@ -42,6 +42,7 @@ import {
   trySetBranchUpstream,
   getOpenPRByNumber,
   getOpenPR,
+  getPRStatus,
   splitPrBody,
   buildPrBody,
   buildSessionFooter,
@@ -80,6 +81,7 @@ import { getUtilityModelService } from '../utility-model.js';
 import { completeSessionMetadata } from '../session-metadata.js';
 import { assertAgentConfigOnCreate, loadOwnedAgentConfig } from '../agent-config-resolver.js';
 import { isGlobalSession } from '../../../shared/session-scope.js';
+import { isTerminalPrStatus } from '../../../shared/pr-status.js';
 import { LIST_SCOPE_SHARED, normalizeListScope } from '../../../shared/session-sharing.js';
 import {
   removeIntegrationSessionWorkspace,
@@ -1453,6 +1455,8 @@ export class SessionsService extends KnexService {
       // Only governs creating a *new* PR; an existing PR is synced unless syncPr is false.
       const createPr = data?.createPr !== false;
       const syncPr = data?.syncPr !== false;
+      const createNewPullRequest =
+        data?.createNewPullRequest === true || data?.create_new_pull_request === true;
       const sourceBranch =
         typeof data?.source_branch === 'string' && data.source_branch.trim()
           ? data.source_branch.trim()
@@ -1514,11 +1518,42 @@ export class SessionsService extends KnexService {
         pushOk = true;
         return { ok: true };
       }
-      if (
-        token &&
+      const wantsPrSync =
         syncPr &&
-        (session.pr_number || (createPr && (session.label || session.pr_description != null)))
-      ) {
+        (session.pr_number || (createPr && (session.label || session.pr_description != null)));
+
+      let prNumberForUpsert = session.pr_number;
+      if (token && wantsPrSync && session.pr_number && session.repo_full_name) {
+        let resolvedPrStatus = session.pr_status ?? null;
+        if (!storedPrStatusSkipsGithubRefresh(resolvedPrStatus)) {
+          try {
+            resolvedPrStatus = await getPRStatus(token, session.repo_full_name, session.pr_number);
+            if (resolvedPrStatus && resolvedPrStatus !== session.pr_status) {
+              await this.app
+                .service('sessions')
+                .patch(
+                  session.id,
+                  { pr_status: resolvedPrStatus },
+                  { provider: undefined, user: { id: session.user_id } }
+                );
+            }
+          } catch {
+            // non-fatal — rely on stored status
+          }
+        }
+        if (isTerminalPrStatus(resolvedPrStatus)) {
+          if (!createNewPullRequest) {
+            const err = new BadRequest(
+              `Pull request #${session.pr_number} is ${resolvedPrStatus}. Create a new pull request to sync changes to GitHub.`
+            );
+            err.data = { merged_pr: true, pr_status: resolvedPrStatus };
+            throw err;
+          }
+          prNumberForUpsert = null;
+        }
+      }
+
+      if (wantsPrSync && token) {
         const head = pushedBranch || session.remote_branch || session.local_branch;
         let userPrefix = '';
         let currentBaseBranch;
@@ -1549,25 +1584,25 @@ export class SessionsService extends KnexService {
           buildSessionFooter(session, { previewUrl, usageLines })
         );
         const hasImagePlaceholders = hasSessionImagePlaceholders(body);
-        if (hasImagePlaceholders && session.pr_number) {
+        if (hasImagePlaceholders && prNumberForUpsert) {
           ({ body, failures: imageAttachmentFailures } = await this.resolvePrImagePlaceholders(
             session,
             token,
-            session.pr_number,
+            prNumberForUpsert,
             body,
             existingPrBody
           ));
         }
         const pr = await upsertPR(token, {
           repoFullName: session.repo_full_name,
-          prNumber: session.pr_number,
+          prNumber: prNumberForUpsert,
           title,
           body,
-          head: session.pr_number ? undefined : head,
+          head: prNumberForUpsert ? undefined : head,
           baseBranch: session.base_branch,
           currentBaseBranch,
         });
-        if (!session.pr_number) {
+        if (!prNumberForUpsert) {
           await this.app
             .service('sessions')
             .patch(
@@ -2271,15 +2306,17 @@ export class SessionsService extends KnexService {
           'sessions: auto-push after turn failed unexpectedly'
         );
         const errorMsg = err?.message || 'Push failed';
+        const mergedPr = err?.data?.merged_pr === true;
         try {
           await this._postStatusMessage(
             sessionId,
             { user: { id: fresh.user_id } },
-            `Auto-push failed: ${errorMsg}`,
+            mergedPr ? `Auto-push blocked: ${errorMsg}` : `Auto-push failed: ${errorMsg}`,
             {
               auto_push_failed: true,
               auto_push_error: errorMsg,
               ...(err?.data?.conflict ? { auto_push_conflict: true } : {}),
+              ...(mergedPr ? { auto_push_merged_pr: true } : {}),
             },
             agent
           );

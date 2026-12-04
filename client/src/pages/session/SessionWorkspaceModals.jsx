@@ -80,6 +80,8 @@ export default function SessionWorkspaceModals({
           autoPushDisabled={sessionIsLocalRepo}
           onAutoPushChange={onAutoPushChange}
           hasExistingPr={!!session?.pr_number}
+          prStatus={session?.pr_status ?? null}
+          initialCreateNewPullRequest={pushRequest?.createNewPullRequest === true}
           onConfirm={onPushConfirmed}
           onCancel={onPushCancel}
         />

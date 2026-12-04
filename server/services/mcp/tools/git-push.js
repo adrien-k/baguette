@@ -7,6 +7,7 @@ import {
   gitPushRequiresApproval,
   resolveGitPushTargetBranch,
 } from '../../../../shared/git-push-approval.js';
+import { isTerminalPrStatus } from '../../../../shared/pr-status.js';
 
 const GIT_PUSH_AWAITING_APPROVAL_INSTRUCTION =
   'The Push approval modal is open in the UI. This result does NOT mean the push succeeded — the user has not confirmed yet. ' +
@@ -57,8 +58,20 @@ export function createGitPushTool(ctx) {
         .describe(
           'Short explanation of why this push is needed, shown to the user in the approval (e.g. "fast-forward development with the finished feature work").'
         ),
+      create_new_pull_request: z
+        .boolean()
+        .optional()
+        .describe(
+          'When the session PR was merged or closed, set true to open a new pull request after pushing (via Push approval or automatic PR sync). Without this, push may succeed but PR sync is blocked.'
+        ),
     },
-    handler: async ({ branch, source_branch: sourceBranch, force, reason } = {}) => {
+    handler: async ({
+      branch,
+      source_branch: sourceBranch,
+      force,
+      reason,
+      create_new_pull_request: createNewPullRequest,
+    } = {}) => {
       const localErr = await requireRemoteRepo();
       if (localErr) return localErr;
 
@@ -80,6 +93,10 @@ export function createGitPushTool(ctx) {
         agentFixedPushBranches,
       });
 
+      const wantsCreateNewPr = createNewPullRequest === true;
+      const storedMerged = freshSession?.pr_status === 'merged';
+      const terminalPr = isTerminalPrStatus(freshSession?.pr_status);
+
       if (!needsApproval) {
         const pushOpts = {};
         if (targetBranch) pushOpts.branch = targetBranch;
@@ -99,10 +116,47 @@ export function createGitPushTool(ctx) {
         if (pushedToSessionBranch) {
           await patchSession({ remote_branch: result.branch });
         }
-        if (freshSession?.pr_status === 'merged') {
+        const shouldSyncPr =
+          pushedToSessionBranch &&
+          (wantsCreateNewPr ||
+            (!storedMerged &&
+              (freshSession?.pr_number ||
+                freshSession?.label ||
+                freshSession?.pr_description != null)));
+        if (shouldSyncPr) {
+          try {
+            await app.service('sessions').push(
+              {
+                id: session.id,
+                ...(wantsCreateNewPr ? { createNewPullRequest: true } : {}),
+              },
+              {
+                provider: undefined,
+                user: { id: freshSession.user_id },
+                resolvedSession: await getSession(),
+              }
+            );
+          } catch (err) {
+            if (err?.data?.merged_pr && !wantsCreateNewPr) {
+              return ok({
+                ...result,
+                merged_pr: true,
+                warning: err.message,
+                instruction:
+                  'The session pull request is merged or closed. Call GitPush again with create_new_pull_request: true to open a new PR after pushing.',
+              });
+            }
+            if (err.rejected) return fail(err.message);
+            throw err;
+          }
+        } else if (pushedToSessionBranch && storedMerged && !wantsCreateNewPr) {
           return ok({
             ...result,
-            hint: 'The previous PR for this session has been merged. You should: 1) call GitPull to sync with the latest changes from the remote branch and merge the base branch — resolve any conflicts, commit, and push again if needed, then 2) call UpdateSession with a title and description; Baguette will open a new pull request after the turn.',
+            merged_pr: true,
+            warning:
+              'Commits were pushed, but the session pull request is merged or closed. Call GitPush with create_new_pull_request: true to open a new PR.',
+            instruction:
+              'Call GitPush again with create_new_pull_request: true to push (if needed) and open a new pull request.',
           });
         }
         return ok(result);
@@ -118,6 +172,8 @@ export function createGitPushTool(ctx) {
         reason: cleanedReason,
         autoPushOff,
         agentRequest: true,
+        ...(wantsCreateNewPr ? { create_new_pull_request: true } : {}),
+        ...(terminalPr ? { pr_status: freshSession.pr_status } : {}),
       });
       return ok({
         message:
@@ -132,6 +188,8 @@ export function createGitPushTool(ctx) {
         force: force || null,
         reason: cleanedReason,
         auto_push_off: autoPushOff,
+        ...(wantsCreateNewPr ? { create_new_pull_request: true } : {}),
+        ...(terminalPr ? { merged_pr: true, pr_status: freshSession.pr_status } : {}),
       });
     },
   };

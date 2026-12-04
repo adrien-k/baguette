@@ -7,6 +7,7 @@ import Toggle from './Toggle.jsx';
 import Modal, { ModalActions, ModalHeader } from './Modal.jsx';
 import { GHOST_BUTTON_CLASS } from '../utils/buttonStyles.js';
 import { gitPushApprovalTriggers } from './chat/gitPushCardHelpers.js';
+import { isTerminalPrStatus } from '../../../shared/pr-status.js';
 import {
   HAIRLINE,
   INPUT_CLASS,
@@ -34,6 +35,8 @@ export default function PushConfirmModal({
   autoPushDisabled = false,
   onAutoPushChange,
   hasExistingPr = false,
+  prStatus = null,
+  initialCreateNewPullRequest = false,
   onConfirm,
   onCancel,
 }) {
@@ -42,14 +45,27 @@ export default function PushConfirmModal({
   const effectiveBranch = agentRequest ? initialBranch || '' : branch;
   const effectiveForceMode = agentRequest ? initialForceMode || '' : forceMode;
   const [createPr, setCreatePr] = useState(true);
+  const terminalPr = isTerminalPrStatus(prStatus);
+  const [createNewPullRequest, setCreateNewPullRequest] = useState(
+    initialCreateNewPullRequest || terminalPr
+  );
   const [localSha, setLocalSha] = useState(null);
   const [remoteSha, setRemoteSha] = useState(null);
   const [loadingShas, setLoadingShas] = useState(false);
 
   let prPhrase = ' and update the PR.';
   if (agentRequest) {
-    // Agent-initiated approval (GitPush tool): no PR create or sync.
-    prPhrase = '';
+    if (terminalPr && createNewPullRequest) {
+      prPhrase = ' and open a new pull request.';
+    } else if (terminalPr) {
+      prPhrase = '.';
+    } else {
+      prPhrase = '';
+    }
+  } else if (terminalPr && createNewPullRequest) {
+    prPhrase = ' and open a new pull request.';
+  } else if (terminalPr) {
+    prPhrase = '.';
   } else if (!hasExistingPr) {
     prPhrase = createPr ? ' and create the PR.' : '';
   }
@@ -104,14 +120,22 @@ export default function PushConfirmModal({
     };
   }, [sessionId, effectiveBranch, initialSourceBranch]);
 
-  const confirmPush = () =>
+  const confirmPush = () => {
+    let syncPr = false;
+    if (terminalPr && createNewPullRequest) {
+      syncPr = true;
+    } else if (!agentRequest && !terminalPr) {
+      syncPr = true;
+    }
     onConfirm({
       forceMode: agentRequest ? initialForceMode || null : forceMode || null,
       branch: agentRequest ? initialBranch || null : branch || null,
       sourceBranch: initialSourceBranch || null,
       createPr: agentRequest ? false : createPr,
-      syncPr: !agentRequest,
+      syncPr,
+      createNewPullRequest: terminalPr && createNewPullRequest,
     });
+  };
 
   return (
     <Modal>
@@ -124,6 +148,17 @@ export default function PushConfirmModal({
         <p className={`${TEXT_MUTED} text-sm mb-3 leading-snug`}>
           The agent requested a push to origin. Review the details below and accept or reject.
         </p>
+      ) : null}
+
+      {terminalPr ? (
+        <div
+          className={`mb-3 rounded-lg border border-warning/40 ${TINT_WARN_SOFT} px-3 py-2.5 space-y-2`}
+        >
+          <p className={`text-xs leading-snug ${TEXT_HEADING}`}>
+            The linked pull request is {prStatus === 'merged' ? 'merged' : 'closed'}. Pushing will
+            not update it on GitHub unless you open a new pull request.
+          </p>
+        </div>
       ) : null}
 
       {agentRequest && approvalTriggers.length > 0 ? (
@@ -252,7 +287,26 @@ export default function PushConfirmModal({
           </div>
         )}
 
-        {!hasExistingPr && !agentRequest && (
+        {terminalPr && (
+          <label
+            className={`flex items-center justify-between gap-3 rounded-lg border ${HAIRLINE} bg-control/40 px-3 py-2.5 cursor-pointer`}
+          >
+            <div className="min-w-0">
+              <p className={`text-sm ${TEXT_HEADING}`}>Create new pull request</p>
+              <p className={`text-xs ${TEXT_FAINT} leading-snug`}>
+                Opens a new draft PR for this branch after pushing
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={createNewPullRequest}
+              onChange={(e) => setCreateNewPullRequest(e.target.checked)}
+              className="w-4 h-4 shrink-0 rounded border-strong bg-control text-ok focus:ring-ok/50"
+            />
+          </label>
+        )}
+
+        {!hasExistingPr && !agentRequest && !terminalPr && (
           <label
             className={`flex items-center justify-between gap-3 rounded-lg border ${HAIRLINE} bg-control/40 px-3 py-2.5 cursor-pointer`}
           >

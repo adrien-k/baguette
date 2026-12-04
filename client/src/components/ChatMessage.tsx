@@ -258,6 +258,7 @@ function SystemMessage({
       <AutoPushFailedNotice
         error={message.auto_push_error ?? message.status}
         conflict={message.auto_push_conflict}
+        mergedPr={message.auto_push_merged_pr}
         sessionId={sessionId}
         agentId={message.agent_id}
         userReplied={userReplied}

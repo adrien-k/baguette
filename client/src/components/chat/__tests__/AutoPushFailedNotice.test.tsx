@@ -85,6 +85,28 @@ describe('AutoPushFailedNotice', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('renders merged PR guidance and posts a create_new_pull_request hint', async () => {
+    render(
+      createElement(AutoPushFailedNotice, {
+        error: 'Pull request #3 is merged.',
+        mergedPr: true,
+        sessionId: 42,
+        agentId: 7,
+      })
+    );
+
+    expect(screen.getByText('Auto-push blocked — pull request merged or closed')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Ask agent to fix' }));
+
+    await waitFor(() => {
+      expect(createDefaultBuilderMessage).toHaveBeenCalledWith({
+        id: 42,
+        agent_id: 7,
+        content: expect.stringContaining('create_new_pull_request'),
+      });
+    });
+  });
+
   it('parses auto_push_failed fields through parseMessageRow', () => {
     const parsed = parseMessageRow({
       id: 10,

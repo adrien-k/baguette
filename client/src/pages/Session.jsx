@@ -486,8 +486,12 @@ export default function Session() {
       auto_push_off: autoPushOffSnake,
       agentRequest,
       request_id: requestId,
+      create_new_pull_request: createNewPullRequestSnake,
+      createNewPullRequest: createNewPullRequestCamel,
     }) => {
       if (sid != null && sessionId != null && String(sid) !== String(sessionId)) return;
+      const createNewPullRequest =
+        createNewPullRequestSnake === true || createNewPullRequestCamel === true;
       const nextRequest = {
         branch,
         sourceBranch: sourceBranch || '',
@@ -496,6 +500,7 @@ export default function Session() {
         autoPushOff: autoPushOff === true || autoPushOffSnake === true,
         agentRequest: agentRequest !== false,
         requestId: requestId ?? null,
+        createNewPullRequest,
       };
       const nextRequestId = requestId ?? null;
       setPushRequest((prev) => {
@@ -836,6 +841,7 @@ export default function Session() {
     sourceBranch,
     createPr,
     syncPr,
+    createNewPullRequest,
   } = {}) => {
     if (!session?.id || pushing) return;
     const approvalRequestId = pushRequest?.requestId ?? null;
@@ -850,6 +856,7 @@ export default function Session() {
         ...(sourceBranch ? { source_branch: sourceBranch } : {}),
         createPr,
         ...(syncPr === false ? { syncPr: false } : {}),
+        ...(createNewPullRequest ? { createNewPullRequest: true } : {}),
         ...(approvalRequestId ? { request_id: approvalRequestId } : {}),
       });
       await refreshCommitsToPush();
@@ -857,6 +864,11 @@ export default function Session() {
     } catch (err) {
       if (err.data?.conflict) {
         toastError('Push failed — use Git Sync to resolve conflicts first', err);
+      } else if (err.data?.merged_pr) {
+        toastError(
+          'Push blocked — enable “Create new pull request” in the push dialog or ask the agent to use GitPush with create_new_pull_request',
+          err
+        );
       } else {
         toastError('Push failed', err);
       }

@@ -4,8 +4,14 @@ import { sessionsService } from '../../feathers.js';
 import { toastError } from '../../utils/toastError.jsx';
 import { SECONDARY_BUTTON_CLASS } from '../../utils/buttonStyles.js';
 
-export function buildAutoPushFixMessage(error?: string | null): string {
+export function buildAutoPushFixMessage(error?: string | null, mergedPr = false): string {
   const trimmed = error?.trim();
+  if (mergedPr) {
+    if (trimmed) {
+      return `Auto-push could not update GitHub because ${trimmed} Call GitPush with create_new_pull_request: true to open a new pull request after pushing.`;
+    }
+    return 'The session pull request was merged or closed. Call GitPush with create_new_pull_request: true to open a new pull request after pushing.';
+  }
   if (trimmed) {
     return `Auto-push failed (${trimmed}). Please fix the issue and push the changes again.`;
   }
@@ -19,6 +25,7 @@ export function buildAutoPushFixMessage(error?: string | null): string {
 export default function AutoPushFailedNotice({
   error,
   conflict = false,
+  mergedPr = false,
   sessionId,
   agentId,
   userReplied = false,
@@ -26,6 +33,7 @@ export default function AutoPushFailedNotice({
 }: {
   error?: string | null;
   conflict?: boolean;
+  mergedPr?: boolean;
   sessionId?: number | null;
   agentId?: number | null;
   userReplied?: boolean;
@@ -33,8 +41,18 @@ export default function AutoPushFailedNotice({
 }) {
   const [sending, setSending] = useState(false);
 
-  const heading = conflict ? 'Auto-push failed due to a conflict' : 'Auto-push failed';
+  let heading = 'Auto-push failed';
+  if (mergedPr) {
+    heading = 'Auto-push blocked — pull request merged or closed';
+  } else if (conflict) {
+    heading = 'Auto-push failed due to a conflict';
+  }
   const showButton = !userReplied && !readonly && sessionId != null;
+
+  let askButtonLabel = 'Ask agent to fix & push';
+  if (mergedPr) {
+    askButtonLabel = 'Ask agent to fix';
+  }
 
   const handleAskAgent = async () => {
     if (sessionId == null || sending || userReplied || readonly) return;
@@ -42,7 +60,7 @@ export default function AutoPushFailedNotice({
     try {
       await sessionsService.createDefaultBuilderMessage({
         id: sessionId,
-        content: buildAutoPushFixMessage(error),
+        content: buildAutoPushFixMessage(error, mergedPr),
         ...(agentId != null ? { agent_id: agentId } : {}),
       });
     } catch (err) {
@@ -63,7 +81,9 @@ export default function AutoPushFailedNotice({
             <p className="text-sm font-medium text-danger leading-snug">{heading}</p>
             {error && <p className="text-xs text-fg-muted leading-relaxed break-words">{error}</p>}
             <p className="text-xs text-secondary leading-relaxed">
-              Ask the agent to resolve the issue and push again.
+              {mergedPr
+                ? 'Ask the agent to open a new pull request (GitPush with create_new_pull_request).'
+                : 'Ask the agent to resolve the issue and push again.'}
             </p>
             {showButton && (
               <div className="pt-1">
@@ -73,7 +93,7 @@ export default function AutoPushFailedNotice({
                   disabled={sending}
                   className={SECONDARY_BUTTON_CLASS}
                 >
-                  {sending ? 'Sending…' : 'Ask agent to fix & push'}
+                  {sending ? 'Sending…' : askButtonLabel}
                 </button>
               </div>
             )}

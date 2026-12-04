@@ -240,6 +240,8 @@ export type SystemMessagePayload = {
   auto_push_failed?: boolean;
   auto_push_error?: string;
   auto_push_conflict?: boolean;
+  /** Auto-push blocked because the session PR was merged or closed */
+  auto_push_merged_pr?: boolean;
   /** Assistant row a `carried_assistant` placeholder stands in for. */
   source_message_id?: number;
 };
