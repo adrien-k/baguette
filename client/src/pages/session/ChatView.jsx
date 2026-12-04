@@ -25,7 +25,10 @@ import { mergeFailureToastLabel } from '../../utils/mergeSessionErrors.js';
 import { isLocalRepo } from '../../utils/repoDisplayName.js';
 import ChatMessage from '../../components/ChatMessage.tsx';
 import ChatWorkSummary from '../../components/chat/ChatWorkSummary.tsx';
-import { groupChatDisplayMessages } from '@baguette/shared/chat-display-groups.js';
+import {
+  groupChatDisplayMessages,
+  isActiveTurnWorkDisplayGroup,
+} from '@baguette/shared/chat-display-groups.js';
 import {
   collectRunningBashToolsForDock,
   runningBashToolIds,
@@ -399,6 +402,12 @@ export default function ChatView({
     }
     return -1;
   }, [chatDisplayItems]);
+
+  const activeTurnWorkDisplayIndex = useMemo(() => {
+    if (trailingWorkDisplayIndex < 0) return -1;
+    if (!isActiveTurnWorkDisplayGroup(chatDisplayItems, trailingWorkDisplayIndex)) return -1;
+    return trailingWorkDisplayIndex;
+  }, [chatDisplayItems, trailingWorkDisplayIndex]);
 
   const agentQueue = useMemo(() => {
     if (!activeAgent?.id) return queue;
@@ -824,9 +833,9 @@ export default function ChatView({
                     onSelectAgent={onSelectAgent}
                     tasks={tasks}
                     onSelectTask={onSelectTask}
-                    inProgress={isRunning && displayIndex === trailingWorkDisplayIndex}
+                    inProgress={isRunning && displayIndex === activeTurnWorkDisplayIndex}
                     awaitingApproval={
-                      isAwaitingApproval && displayIndex === trailingWorkDisplayIndex
+                      isAwaitingApproval && displayIndex === activeTurnWorkDisplayIndex
                     }
                   />
                 ) : (

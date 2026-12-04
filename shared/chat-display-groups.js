@@ -305,3 +305,21 @@ export function groupChatDisplayMessages(messages, opts = {}) {
   flushWork();
   return items;
 }
+
+/**
+ * Whether the work group at `workDisplayIndex` is still the agent's active turn span.
+ * A new turn-starting user message after that group means the agent is working on a later
+ * turn but tool rows for it have not been grouped yet — do not expand the previous Worked block.
+ */
+export function isActiveTurnWorkDisplayGroup(chatDisplayItems, workDisplayIndex) {
+  if (workDisplayIndex < 0) return false;
+  for (let i = workDisplayIndex + 1; i < chatDisplayItems.length; i++) {
+    const item = chatDisplayItems[i];
+    if (item.kind !== 'message') continue;
+    const msg = item.message;
+    if (msg.type === 'user' && isTurnStartingUserMessage(msg) && !isSteeringUserMessage(msg)) {
+      return false;
+    }
+  }
+  return true;
+}

@@ -5,6 +5,7 @@ import {
   isChatGroupBoundary,
   isChatWorkMessage,
   isTurnReplyAssistantMessage,
+  isActiveTurnWorkDisplayGroup,
   messageContainsPrUpsert,
 } from '../chat-display-groups.js';
 
@@ -662,5 +663,24 @@ describe('chat display grouping', () => {
     };
     expect(isChatGroupBoundary(startSubagent)).toBe(false);
     expect(isChatWorkMessage(startSubagent)).toBe(true);
+  });
+
+  it('detects when a trailing Worked group is superseded by a new user turn', () => {
+    const messages = [
+      { type: 'user', turn_id: 1, message: { content: 'first' } },
+      toolCallRow('a'),
+      { type: 'assistant', turn_reply: true, message: { content: [{ type: 'text', text: 'ok' }] } },
+      { type: 'user', turn_id: 2, message: { content: 'second' } },
+    ];
+    const grouped = groupChatDisplayMessages(messages);
+    expect(grouped.map((g) => g.kind)).toEqual(['message', 'work', 'message', 'message']);
+    expect(isActiveTurnWorkDisplayGroup(grouped, 1)).toBe(false);
+  });
+
+  it('keeps the trailing Worked group active while tools run on the current turn', () => {
+    const messages = [{ type: 'user', turn_id: 1, message: { content: 'go' } }, toolCallRow('a')];
+    const grouped = groupChatDisplayMessages(messages);
+    expect(grouped.map((g) => g.kind)).toEqual(['message', 'work']);
+    expect(isActiveTurnWorkDisplayGroup(grouped, 1)).toBe(true);
   });
 });
