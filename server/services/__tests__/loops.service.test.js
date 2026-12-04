@@ -613,7 +613,7 @@ describe('Loops service', () => {
       expect(sessionsCreate).toHaveBeenCalledWith(
         expect.objectContaining({
           loop_id: loop.id,
-          label: 'Loop run #1',
+          label: 'Check the dependencies #1',
           repo_full_name: 'test/repo',
           base_branch: 'main',
           initial_prompt: 'Check the dependencies',

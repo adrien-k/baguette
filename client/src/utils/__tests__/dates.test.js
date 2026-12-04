@@ -15,6 +15,22 @@ describe('formatMessageTime', () => {
     expect(result.length).toBeGreaterThan(0);
   });
 
+  it('includes the date when the message is not from today', () => {
+    const result = formatMessageTime(
+      '2020-01-15T14:30:00.000Z',
+      new Date('2026-03-15T12:00:00.000Z')
+    );
+    expect(result).toMatch(/Jan/);
+    expect(result).toMatch(/15/);
+    expect(result).toMatch(/,/);
+  });
+
+  it('omits the date for messages from today', () => {
+    const now = new Date('2026-03-15T20:00:00.000Z');
+    const result = formatMessageTime('2026-03-15T14:30:00.000Z', now);
+    expect(result).not.toMatch(/Mar/);
+  });
+
   it('returns empty string for invalid input', () => {
     expect(formatMessageTime(null)).toBe('');
     expect(formatMessageTime('')).toBe('');

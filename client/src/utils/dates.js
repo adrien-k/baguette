@@ -35,14 +35,28 @@ export function formatTaskDuration(ms) {
   return remMins > 0 ? `${hours}h ${remMins}m` : `${hours}h`;
 }
 
-/** Short time of day (e.g. chat message headers). */
-export function formatMessageTime(isoString) {
+function isSameLocalCalendarDay(a, b) {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+/** Short time of day (e.g. chat message headers); includes date when not today. */
+export function formatMessageTime(isoString, now = new Date()) {
   const date = parseIsoDate(isoString);
   if (!date) return '';
-  return date.toLocaleTimeString([], {
+  const time = date.toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
   });
+  if (isSameLocalCalendarDay(date, now)) return time;
+  const datePart = date.toLocaleDateString([], {
+    month: 'short',
+    day: 'numeric',
+  });
+  return `${datePart}, ${time}`;
 }
 
 /** Full local date and time (e.g. timestamp tooltips). */

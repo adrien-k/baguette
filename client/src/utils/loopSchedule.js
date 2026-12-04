@@ -1,3 +1,4 @@
+import { loopBaseTitle } from '../../../shared/loop-session-label.js';
 import { formatRelativeTime } from './dates.js';
 
 export const WEEKDAYS = [
@@ -168,7 +169,7 @@ export function formatCountdown(isoString) {
 /** Sidebar and workspace header title for a loop. */
 export function loopDisplayTitle(loop) {
   if (!loop) return 'Loop';
-  return loop.name || loop.prompt?.split('\n')[0] || 'Loop';
+  return loopBaseTitle(loop) || 'Loop';
 }
 
 /** Loop card subtitle: last run and next run, e.g. "Last 2h ago · Next in 3h". */

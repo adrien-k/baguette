@@ -732,6 +732,22 @@ describe('PrRead', () => {
     expect(result.title).toBeNull();
     expect(result.description).toBeNull();
   });
+
+  it('reads a PR by number when pr_number is passed as a string', async () => {
+    getOpenPRByNumber.mockResolvedValueOnce({
+      number: 9,
+      html_url: 'https://github.com/owner/repo/pull/9',
+      title: 'Other PR',
+      body: 'Body',
+      head: { ref: 'other-branch' },
+    });
+    const { tools } = await buildServer({ pr_url: null, pr_number: null, remote_branch: 'main' });
+    const result = parseResult(await callTool(tools, 'PrRead', { pr_number: '9' }));
+    expect(result.title).toBe('Other PR');
+    expect(result.pr_number).toBe(9);
+    expect(result.branch).toBe('other-branch');
+    expect(getOpenPRByNumber).toHaveBeenCalledWith('ghtoken', 'owner/repo', 9);
+  });
 });
 
 describe('GitPull', () => {

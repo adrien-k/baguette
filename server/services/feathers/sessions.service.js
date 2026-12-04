@@ -2699,6 +2699,10 @@ function hasInitialPrompt(prompt) {
   return typeof prompt === 'string' && prompt.trim().length > 0;
 }
 
+function loopPresetLabel(session) {
+  return session.loop_id != null && session.label?.trim();
+}
+
 function defaultSessionLabelWithoutPrompt(sessionId) {
   return `New session #${sessionId}`;
 }
@@ -2753,8 +2757,7 @@ async function provisionGlobalSession(app, session, params) {
     is_global: true,
   };
   if (hasInitialPrompt(session.initial_prompt)) {
-    const loopPresetLabel = session.loop_id != null && session.label?.trim();
-    if (loopPresetLabel) {
+    if (loopPresetLabel(session)) {
       patch.label = session.label;
     } else {
       try {
@@ -2817,18 +2820,19 @@ async function provisionSessionEnvironment(app, session, params) {
       remote_branch: workingBranch,
     };
 
+    const presetLabel = loopPresetLabel(session);
     if (openPr) {
       Object.assign(patch, {
         base_branch: openPr.base_ref,
         pr_url: openPr.html_url,
         pr_number: openPr.number,
         pr_status: openPr.draft ? 'draft' : 'open',
-        label: openPr.title,
+        label: presetLabel ? session.label : openPr.title,
         pr_description: openPr.body == null ? null : splitPrBody(openPr.body).baguetteContent,
       });
     } else {
       patch.base_branch = defaultForDiff;
-      patch.label = `Continuing: ${workingBranch}`;
+      patch.label = presetLabel ? session.label : `Continuing: ${workingBranch}`;
     }
   } else {
     const { worktreePath: absoluteWorktreePath } = await createWorktree(
@@ -2844,9 +2848,8 @@ async function provisionSessionEnvironment(app, session, params) {
     const fallbackBranch = taskBranchForShortId(branchPrefix, shortId);
     let remoteName =
       session.remote_branch || sanitizeBranchName(requestedBranchName, fallbackBranch);
-    const loopPresetLabel = session.loop_id != null && session.label?.trim();
     if (hasInitialPrompt(session.initial_prompt)) {
-      if (loopPresetLabel) {
+      if (loopPresetLabel(session)) {
         patch.label = session.label;
         if (!requestedBranchName && !session.remote_branch) {
           remoteName = fallbackBranch;

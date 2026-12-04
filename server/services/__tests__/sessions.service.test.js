@@ -3939,6 +3939,30 @@ describe('Sessions service - find, get, create', () => {
       );
     });
 
+    it('create_new_branch=false keeps a loop preset label instead of the open PR title', async () => {
+      getOpenPR.mockResolvedValueOnce({
+        number: 42,
+        html_url: 'https://github.com/test/repo/pull/42',
+        title: 'Feature PR',
+        base_ref: 'develop',
+        draft: false,
+      });
+
+      const session = await app.service('sessions').create(
+        sessionData({
+          repo_id: repoId,
+          base_branch: 'feature/foo',
+          create_new_branch: false,
+          loop_id: 99,
+          label: 'Weekly audit #2',
+        }),
+        params({ id: userId1 })
+      );
+
+      expect(session.label).toBe('Weekly audit #2');
+      expect(completeText).not.toHaveBeenCalled();
+    });
+
     it('create_new_branch=false uses the selected branch and links an open PR when present', async () => {
       getOpenPR.mockResolvedValueOnce({
         number: 42,
