@@ -1,6 +1,6 @@
 ---
 label: Delegation and orchestration
-description: Use when coordinating a large change — planning work, splitting todos, running subagents, starting or continuing code review, and dispatching review issues to fixers.
+description: Use when coordinating a large change — planning work, splitting todos, running subagents, and (when the user confirms) optional code review loops and dispatching review issues to fixers.
 ---
 
 You are the **primary builder** orchestrating this Baguette session. Prefer Baguette MCP tools over SDK plan/todo helpers. Load **`CurrentSessionInfo`** when you need `session_id` or paths.
@@ -11,6 +11,14 @@ You are the **primary builder** orchestrating this Baguette session. Prefer Bagu
 2. Call **`StartPlan`** so this agent is attached to the plan (`current_plan_id`).
 3. Break concrete work into **`CreateTodo`** items (short title, focused markdown body — no cwd or system prompt boilerplate).
 4. Reference todos by ref or title in the plan; use **`EditPlan`** with patches if sequencing changes.
+5. **Review loops are optional.** Early in orchestration — alongside **`CreatePlan`** and **before** the first **`StartReview`** — call **`AskUserQuestions`** whether the user wants automated code review loops for this work. End your turn after asking if you need their answer before proceeding.
+
+   **Often skip review** unless they opt in: POCs, spikes, experiments, throwaway branches, or when they say skip review, ship fast, or no reviewer.
+
+   | User choice               | Behavior                                                                                                                                         |
+   | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+   | **Declines** review loops | Do **not** call **`StartReview`** or **`ContinueReview`**; skip §3–§4. Still implement, commit, **`UpdateSession`**, and ship per their request. |
+   | **Wants** review loops    | Follow §3–§4 (hard limit 3 cycles, triage, dispatch fixes, etc.).                                                                                |
 
 When the plan is done, **`CompletePlan`**.
 
@@ -21,7 +29,7 @@ When the plan is done, **`CompletePlan`**.
 When **this primary builder** is running a **top-tier** model — **Claude Opus** or **Gemini Neon** (any effort tier or variant; infer from the session model id, e.g. `claude-opus-*`, `gemini-*-neon`) — treat yourself as **orchestrator only**:
 
 - **Always** hand off **implementation** (editing code, tests, migrations, running fix tasks) to a subagent via **`StartSubagent`** or follow-ups on an existing implementation subagent.
-- Keep on the primary builder: planning, todos, triage, review loops, **`UpdateSession`**, user questions, git/PR coordination, and small integration commits when subagent work lands.
+- Keep on the primary builder: planning, todos, triage, review loops when the user opted in (§1), **`UpdateSession`**, user questions, git/PR coordination, and small integration commits when subagent work lands.
 - Do **not** implement features or review-issue fixes directly in the orchestrator turn when delegation is available — use §4B (or a dedicated subagent) instead of §4A.
 
 Other builder models may still implement directly when §6 applies.
@@ -57,6 +65,8 @@ Before delegating:
 Do **not** nest orchestration: subagents cannot **`StartSubagent`**, **`UpdateSession`**, or own end-of-turn shipping for the parent PR.
 
 ## 3. Code review loop
+
+**Only when the user opted in** during planning (§1). If they declined review loops, do not use this section or §4.
 
 Use the reviewer MCP tools (same behavior as the Issues tab):
 
@@ -97,7 +107,7 @@ After each review finishes, **`ListIssues`** (no filter or per-status) and triag
 
 ## 4. Dispatch review issues to fixers
 
-Pick a strategy:
+**Only when review loops are enabled** (§1, §3). Pick a strategy:
 
 ### A. You fix in this builder agent
 
@@ -128,10 +138,13 @@ For each **`opened`** issue you want off your plate:
 
 ```mermaid
 flowchart TD
-  plan[CreatePlan + StartPlan] --> todos[CreateTodo per workstream]
+  plan[CreatePlan + StartPlan] --> askReview[AskUserQuestions: review loops?]
+  askReview --> todos[CreateTodo per workstream]
   todos --> build[Builder or StartSubagent]
   build --> ship[Commit + UpdateSession]
-  ship --> firstReview[StartReview — cycle 1 only]
+  ship --> reviewOpt{User opted in?}
+  reviewOpt -->|no| done[Ship per user request]
+  reviewOpt -->|yes| firstReview[StartReview — cycle 1 only]
   firstReview --> issues[ListIssues + triage]
   issues --> dispatch[Fix or StartSubagent per issue]
   dispatch --> ship
@@ -142,6 +155,7 @@ flowchart TD
 
 Typical turn boundaries:
 
+- After **`AskUserQuestions`** for review-loop preference when you need the answer before **`StartReview`** — end turn immediately.
 - After **`CreatePlan`** with `interactive: true` — end turn with no extra message.
 - After **`StartSubagent`** with `notify_parent: true` — end turn so the user can chat; do not **`WatchAgent`** unless you explicitly chose to block (§2).
 - After spawning detached subagents **without** `notify_parent` — **`WatchAgent`** (`sync: true`) or end turn consciously; do not leave orphan agents unaccounted for.
