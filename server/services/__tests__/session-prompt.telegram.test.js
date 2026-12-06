@@ -149,6 +149,9 @@ describe('buildSystemPromptAppend — Telegram global sessions', () => {
     expect(prompt).toContain('AskUserQuestions');
     expect(prompt).toContain('interactive inline buttons');
     expect(prompt).toContain('Prefer calling `AskUserQuestions`');
+    expect(prompt).toContain('This Telegram topic is only this session');
+    expect(prompt).toContain('Watched-session user-message pings are informational');
+    expect(prompt).toContain('Do not duplicate a child’s questions');
     expect(prompt).toContain('CreatePlan');
     expect(prompt).toContain('CreateSession(notify_parent: true)');
     expect(prompt).toContain('end turns and wake-up turns');

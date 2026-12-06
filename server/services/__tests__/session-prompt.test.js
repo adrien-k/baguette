@@ -333,6 +333,12 @@ describe('buildSystemPromptAppend', () => {
     expect(result).toContain('SearchSessions');
     expect(result).toContain('AskUserQuestions');
     expect(result).toContain('do not automatically dispatch work to it');
+    expect(result).toContain('their own chat history');
+    expect(result).toContain('Do **not** automatically `CreateAgentMessage` on every ping');
+    expect(result).toContain('Waiting for user input');
+    expect(result).toContain('Received a new user message');
+    expect(result).toContain('information only');
+    expect(result).toContain('You do **not** need to act');
     expect(result).toContain('not available');
     expect(result).not.toContain('repos_path');
     expect(result).not.toContain('End-of-turn shipping');
