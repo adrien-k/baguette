@@ -20,6 +20,7 @@ export default function MiniLoopEntry({ loop, currentLoopId, onToggle, onDelete,
   const showOwner = listScope === LIST_SCOPE_SHARED || !isOwner;
   const { loopEditUrl, showRepoDetails } = useFilterRoutes();
   const isCurrent = String(loop.id) === String(currentLoopId);
+  const showRepo = showRepoDetails || !loop.is_global;
   const title = loopDisplayTitle(loop);
   const schedule = describeSchedule(loop);
   const subtitle = formatLoopRunSubtitle(loop);
@@ -48,7 +49,7 @@ export default function MiniLoopEntry({ loop, currentLoopId, onToggle, onDelete,
         />
         {showOwner && <ListOwnerLabel owner={loop.owner} />}
         <Link to={loopEditUrl(loop.id)} className="flex-1 min-w-0 leading-snug text-left">
-          {showRepoDetails && (
+          {showRepo && (
             <span className="block truncate">
               <CardRepoBadge show isGlobal={!!loop.is_global} repoFullName={loop.repo_full_name} />
             </span>

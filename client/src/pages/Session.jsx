@@ -1149,16 +1149,6 @@ export default function Session() {
     return sessions;
   }, [session, sessions, routeSessionId, isNewSessionRoute]);
 
-  const hideSessionListRepo = useMemo(() => {
-    const keys = new Set(
-      sidebarSessions.map((s) => {
-        if (s.integration_id != null) return integrationScope(s.integration_id);
-        return isGlobalSession(s) ? '__global__' : s.repo_full_name || '';
-      })
-    );
-    return keys.size <= 1;
-  }, [sidebarSessions]);
-
   const handleSessionDeletedPermanently = useCallback(() => {
     refetchSessions({ silent: true });
     const firstSession = nextVisibleSession({
@@ -1449,7 +1439,6 @@ export default function Session() {
             autoExpandId={lastOpenedSessionId}
             isMobileList={!isMdUp}
             isNewSessionRoute={isNewSessionRoute}
-            hideSessionListRepo={hideSessionListRepo}
             suppressOpenSessionUnread={suppressOpenSessionUnread}
             hasMoreSessions={hasMoreSessions}
             sessionsLength={sessions.length}

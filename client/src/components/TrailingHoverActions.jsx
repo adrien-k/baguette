@@ -74,7 +74,7 @@ export default function TrailingHoverActions({
       ) : null}
       {hasActions ? (
         <div
-          className={`pointer-events-auto relative flex items-center justify-end gap-1 px-1 md:py-0.5 md:pl-3 md:pr-1 ${positionClass} ${revealClass(
+          className={`pointer-events-auto relative flex items-center justify-end gap-1 pl-1 pr-0 md:py-0.5 md:pl-3 md:pr-0 ${positionClass} ${revealClass(
             groupName,
             forceVisible
           )}`}

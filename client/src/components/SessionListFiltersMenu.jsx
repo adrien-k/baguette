@@ -1,10 +1,16 @@
 import { useMemo } from 'react';
+import { ListFilter } from 'lucide-react';
 import ComposerParamPicker from './ComposerParamPicker.jsx';
 
 /**
  * Session sidebar list filters (hide loops / archived) via the shared composer settings menu.
  */
-export default function SessionListFiltersMenu({ filters, placement = 'bottom-start' }) {
+export default function SessionListFiltersMenu({
+  filters,
+  placement = 'bottom-end',
+  tooltipPlacement = 'bottom',
+  triggerClassName = 'flex h-8 w-8 md:h-7 md:w-7 items-center justify-center rounded-md',
+}) {
   const items = useMemo(() => {
     if (!filters) return [];
     return [
@@ -37,7 +43,17 @@ export default function SessionListFiltersMenu({ filters, placement = 'bottom-st
 
   if (!items.length) return null;
 
+  const hasActiveFilter = Boolean(filters.hideLoops || filters.hideArchived);
+
   return (
-    <ComposerParamPicker items={items} placement={placement} ariaLabel="Session list filters" />
+    <ComposerParamPicker
+      items={items}
+      placement={placement}
+      tooltipPlacement={tooltipPlacement}
+      ariaLabel="Session list filters"
+      triggerIcon={ListFilter}
+      triggerActive={hasActiveFilter}
+      triggerClassName={triggerClassName}
+    />
   );
 }

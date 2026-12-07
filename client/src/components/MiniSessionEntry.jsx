@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
 import { isGlobalSession } from '@baguette/shared/session-scope.js';
@@ -45,13 +45,14 @@ function SessionRowActions({ activeLabel, sessionHighlighted, action }) {
   );
 }
 
-function MobileAgentsToggle({ count, expanded, onToggle }) {
+function AgentsToggle({ count, expanded, onToggle }) {
   return (
     <button
       type="button"
       data-testid="session-agents-toggle"
       aria-expanded={expanded}
       aria-label={expanded ? 'Hide agents' : 'Show agents'}
+      title={expanded ? 'Hide agents' : 'Show agents'}
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -72,7 +73,6 @@ export default function MiniSessionEntry({
   session: s,
   currentId,
   onArchive,
-  hideRepoBadge = false,
   suppressUnreadWhenOpen = false,
   listScope,
   routeAgentId = null,
@@ -96,7 +96,7 @@ export default function MiniSessionEntry({
     promptPreview ||
     (isGlobalSession(s) ? 'Global session' : s.repo_full_name) ||
     'Session';
-  const showRepo = showRepoDetails && !hideRepoBadge;
+  const showRepo = showRepoDetails || (!isGlobalSession(s) && s.integration_id == null);
   const activeLabel = formatCompactRelativeTime(s.last_activity_at ?? s.updated_at ?? s.created_at);
 
   const agentChatUrl = (agentId) => {
@@ -104,12 +104,15 @@ export default function MiniSessionEntry({
     return `${base}?agent=${agentId}&view=chat`;
   };
   const agentTree = Array.isArray(s.agents) ? s.agents : [];
-  // Desktop shows the agent tree only on the selected session.
-  // Mobile opens a session on tap, so each session row has a toggle (defaulting
-  // to expanded for the last-opened session).
-  const [mobileManuallyExpanded, setMobileManuallyExpanded] = useState(null);
-  const isMobileExpanded = mobileManuallyExpanded ?? String(s.id) === String(autoExpandId);
-  const showAgentTree = agentTree.length > 0 && (isMobileList ? isMobileExpanded : isCurrent);
+  // Desktop defaults to expanded on the selected session only; mobile defaults
+  // to expanded for the last-opened session. Both can be toggled per row.
+  const [manuallyExpanded, setManuallyExpanded] = useState(null);
+  useEffect(() => {
+    setManuallyExpanded(null);
+  }, [isCurrent]);
+  const defaultExpanded = isMobileList ? String(s.id) === String(autoExpandId) : isCurrent;
+  const isExpanded = manuallyExpanded ?? defaultExpanded;
+  const showAgentTree = agentTree.length > 0 && isExpanded;
 
   const highlightShellClass = isCurrent ? '-mx-3 mb-1 bg-control-hover px-3 py-2' : '';
 
@@ -156,11 +159,11 @@ export default function MiniSessionEntry({
                 </span>
               )}
             </Link>
-            {isMobileList && agentTree.length > 0 && (
-              <MobileAgentsToggle
+            {agentTree.length > 0 && (
+              <AgentsToggle
                 count={agentTree.length}
-                expanded={isMobileExpanded}
-                onToggle={() => setMobileManuallyExpanded(!isMobileExpanded)}
+                expanded={isExpanded}
+                onToggle={() => setManuallyExpanded(!isExpanded)}
               />
             )}
             {isArchiving && (

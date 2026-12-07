@@ -187,7 +187,11 @@ export default function ComposerParamPicker({
   items,
   disabled = false,
   placement = 'top-start',
+  tooltipPlacement = 'top',
   ariaLabel = 'Message parameters',
+  triggerIcon: TriggerIcon = Settings,
+  triggerActive = false,
+  triggerClassName = 'p-1.5 rounded-md leading-none',
 }) {
   const [open, setOpen] = useState(false);
   /** @type {[string | null, import('react').Dispatch<import('react').SetStateAction<string | null>>]} */
@@ -241,6 +245,12 @@ export default function ComposerParamPicker({
       placement={placement}
       className={`min-w-[11rem] max-w-[min(100vw-2rem,16rem)] ${DROPDOWN_PANEL_CLASS} py-1 overflow-visible`}
       reference={({ ref, referenceProps }) => {
+        let stateClass = 'text-faint hover:text-secondary hover:bg-control/80';
+        if (open && !disabled) {
+          stateClass = 'bg-control-hover text-fg';
+        } else if (triggerActive) {
+          stateClass = 'text-accent bg-brand/10 hover:bg-brand/15';
+        }
         const trigger = (
           <button
             type="button"
@@ -255,15 +265,27 @@ export default function ComposerParamPicker({
             aria-expanded={open && !disabled}
             aria-haspopup="menu"
             aria-label={ariaLabel}
-            className={`p-1.5 rounded-md text-faint leading-none hover:text-secondary hover:bg-control/80 ${
+            className={`relative transition-colors ${triggerClassName} ${stateClass} ${
               disabled ? 'cursor-default opacity-50' : ''
             }`}
           >
-            <Settings className="w-3.5 h-3.5" strokeWidth={2} />
+            <TriggerIcon className="w-3.5 h-3.5" strokeWidth={2} />
+            {triggerActive && (
+              <span
+                data-testid="param-picker-active-dot"
+                className="pointer-events-none absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-brand"
+                aria-hidden
+              />
+            )}
           </button>
         );
         return (
-          <Tooltip content={tooltipContent} wrap placement="top" className="inline-flex">
+          <Tooltip
+            content={tooltipContent}
+            wrap
+            placement={tooltipPlacement}
+            className="inline-flex"
+          >
             {trigger}
           </Tooltip>
         );

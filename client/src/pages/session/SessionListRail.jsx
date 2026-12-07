@@ -1,9 +1,14 @@
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MessageSquare, Plus, Repeat, Search } from 'lucide-react';
+import { MessageSquare, Plus, Repeat, Search, X } from 'lucide-react';
 import MiniLoopEntry from '../../components/MiniLoopEntry.jsx';
 import MiniSessionEntry from '../../components/MiniSessionEntry.jsx';
 import SessionListFiltersMenu from '../../components/SessionListFiltersMenu.jsx';
+import Tooltip from '../../components/Tooltip.jsx';
 import { LIST_SCOPE_MINE, LIST_SCOPE_SHARED } from '@baguette/shared/session-sharing.js';
+
+const HEADER_ICON_BUTTON_CLASS =
+  'flex h-8 w-8 md:h-7 md:w-7 items-center justify-center rounded-md transition-colors';
 
 export default function SessionListRail({
   sessionsSidebarElRef,
@@ -34,7 +39,6 @@ export default function SessionListRail({
   autoExpandId = null,
   isMobileList = false,
   isNewSessionRoute,
-  hideSessionListRepo,
   suppressOpenSessionUnread,
   hasMoreSessions,
   sessionsLength,
@@ -46,6 +50,54 @@ export default function SessionListRail({
   sessionListSearchQ = '',
   sessionsLoading = false,
 }) {
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef(null);
+
+  const canSearchSessions = !isLoopsView && !isIntegrationRoute && Boolean(sessionListFilters);
+  const hasSearchText = Boolean(sessionListFilters?.searchText);
+  const searchVisible = canSearchSessions && (searchOpen || hasSearchText);
+
+  useEffect(() => {
+    if (searchOpen && canSearchSessions) {
+      searchInputRef.current?.focus();
+    }
+  }, [searchOpen, canSearchSessions]);
+
+  const handleToggleSearch = () => {
+    if (searchVisible) {
+      if (sessionListFilters?.searchText) {
+        sessionListFilters.setSearchText('');
+      }
+      setSearchOpen(false);
+      return;
+    }
+    setSearchOpen(true);
+  };
+
+  const handleClearOrCloseSearch = () => {
+    if (sessionListFilters?.searchText) {
+      sessionListFilters.setSearchText('');
+      searchInputRef.current?.focus();
+      return;
+    }
+    setSearchOpen(false);
+  };
+
+  const tabs = isIntegrationRoute
+    ? [{ to: homeUrl, label: 'Sessions', active: true, icon: MessageSquare }]
+    : [
+        { to: homeUrl, label: 'Sessions', active: !isLoopsView, icon: MessageSquare },
+        { to: loopsHomeUrl, label: 'Loops', active: isLoopsView, icon: Repeat },
+      ];
+
+  const createLabel = isLoopsView ? 'New loop' : 'New session';
+  const createButtonClass = highlightNewCreate
+    ? 'bg-brand/15 text-accent'
+    : 'text-heading hover:bg-control-hover hover:text-fg';
+  const searchButtonClass = searchVisible
+    ? 'bg-control-hover text-fg'
+    : 'text-faint hover:bg-control-hover/60 hover:text-secondary';
+
   return (
     <div
       ref={sessionsSidebarElRef}
@@ -71,68 +123,96 @@ export default function SessionListRail({
           className="absolute right-0 top-0 bottom-0 z-10 w-1.5 translate-x-1/2 cursor-col-resize touch-none hover:bg-brand/50 active:bg-brand/70"
         />
       )}
-      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
-        <div
-          className="flex shrink-0 gap-1.5 border-b border-line p-2"
-          role="tablist"
-          aria-label="Workspace"
-        >
-          {(isIntegrationRoute
-            ? [{ to: homeUrl, label: 'Sessions', active: true, icon: MessageSquare }]
-            : [
-                { to: homeUrl, label: 'Sessions', active: !isLoopsView, icon: MessageSquare },
-                { to: loopsHomeUrl, label: 'Loops', active: isLoopsView, icon: Repeat },
-              ]
-          ).map(({ to, label, active, icon: TabIcon }) => (
-            <Link
-              key={label}
-              to={to}
-              role="tab"
-              aria-selected={active}
-              className={`flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors ${
-                active
-                  ? 'bg-control-hover text-fg'
-                  : 'text-fg-muted hover:bg-control/50 hover:text-heading'
-              }`}
-            >
-              {TabIcon && <TabIcon className="w-3.5 h-3.5 shrink-0" aria-hidden />}
-              {label}
-            </Link>
-          ))}
-        </div>
-        {!isIntegrationRoute && (
-          <div className="shrink-0 space-y-2 border-b border-line p-2">
-            <button
-              type="button"
-              onClick={isLoopsView ? onNewLoop : onNewSession}
-              className={`flex min-h-9 w-full items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition-colors ${
-                highlightNewCreate
-                  ? 'bg-control-hover text-fg'
-                  : 'text-fg-muted hover:bg-control/50 hover:text-heading'
-              }`}
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span>{isLoopsView ? 'New loop' : 'New session'}</span>
-            </button>
-            {!isLoopsView && sessionListFilters && (
-              <div className="flex items-center gap-1">
-                <label className="relative block min-w-0 flex-1">
-                  <Search
-                    className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint"
+      <div className="@container flex h-full min-h-0 w-full flex-col overflow-hidden">
+        <div className="flex shrink-0 items-center justify-between gap-1 border-b border-line bg-nav px-2">
+          <div className="flex min-w-0 items-center gap-1" role="tablist" aria-label="Workspace">
+            {tabs.map(({ to, label, active, icon: TabIcon }) => (
+              <Link
+                key={label}
+                to={to}
+                role="tab"
+                aria-selected={active}
+                className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-2 py-2.5 md:py-2 text-xs font-medium transition-colors ${
+                  active
+                    ? 'border-brand text-accent'
+                    : 'border-transparent text-faint hover:text-heading'
+                }`}
+              >
+                {TabIcon && (
+                  <TabIcon
+                    className="hidden @[290px]:inline-block w-3.5 h-3.5 shrink-0"
                     aria-hidden
                   />
-                  <input
-                    type="search"
-                    value={sessionListFilters.searchText}
-                    onChange={(e) => sessionListFilters.setSearchText(e.target.value)}
-                    placeholder="Search sessions…"
-                    className="w-full min-h-9 rounded-md border border-line bg-control/30 py-2 pl-8 pr-2 text-xs text-fg placeholder:text-faint focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-                    aria-label="Search sessions by name"
-                  />
-                </label>
-                <SessionListFiltersMenu filters={sessionListFilters} />
-              </div>
-            )}
+                )}
+                {label}
+              </Link>
+            ))}
+          </div>
+          {!isIntegrationRoute && (
+            <div className="flex shrink-0 items-center gap-0.5">
+              {canSearchSessions && (
+                <Tooltip
+                  content={searchVisible ? 'Close search' : 'Search sessions'}
+                  placement="bottom"
+                >
+                  <button
+                    type="button"
+                    onClick={handleToggleSearch}
+                    aria-label="Search sessions"
+                    aria-expanded={searchVisible}
+                    className={`${HEADER_ICON_BUTTON_CLASS} ${searchButtonClass}`}
+                  >
+                    <Search className="w-3.5 h-3.5" aria-hidden />
+                  </button>
+                </Tooltip>
+              )}
+              {canSearchSessions && (
+                <SessionListFiltersMenu filters={sessionListFilters} placement="bottom-end" />
+              )}
+              <Tooltip content={createLabel} placement="bottom">
+                <button
+                  type="button"
+                  onClick={isLoopsView ? onNewLoop : onNewSession}
+                  aria-label={createLabel}
+                  className={`${HEADER_ICON_BUTTON_CLASS} ${createButtonClass}`}
+                >
+                  <Plus className="w-4 h-4" aria-hidden />
+                </button>
+              </Tooltip>
+            </div>
+          )}
+        </div>
+        {searchVisible && (
+          <div className="shrink-0 border-b border-line bg-nav px-2 py-1.5">
+            <div className="relative flex items-center">
+              <Search
+                className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-faint"
+                aria-hidden
+              />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={sessionListFilters.searchText}
+                onChange={(e) => sessionListFilters.setSearchText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    handleClearOrCloseSearch();
+                  }
+                }}
+                placeholder="Search sessions…"
+                className="h-8 md:h-7 w-full rounded-md border border-line bg-page/80 pl-8 pr-7 text-xs text-fg placeholder:text-faint focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                aria-label="Search sessions by name"
+              />
+              <button
+                type="button"
+                onClick={handleClearOrCloseSearch}
+                aria-label={hasSearchText ? 'Clear search' : 'Close search'}
+                className="absolute right-1.5 flex h-5 w-5 items-center justify-center rounded text-faint transition-colors hover:bg-control-hover hover:text-fg"
+              >
+                <X className="h-3 w-3" aria-hidden />
+              </button>
+            </div>
           </div>
         )}
         <div className="flex-1 overflow-auto min-h-0">
@@ -189,7 +269,6 @@ export default function SessionListRail({
                   currentId={
                     mobilePreferListForHighlight || isNewSessionRoute ? null : routeSessionId
                   }
-                  hideRepoBadge={hideSessionListRepo}
                   suppressUnreadWhenOpen={
                     String(s.id) === String(routeSessionId) && suppressOpenSessionUnread
                   }
