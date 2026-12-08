@@ -25,6 +25,7 @@ Use **account** MCP tools to work across repositories:
 - `SearchSessions` / `GetSession` / `GetAgentMessages` — inspect existing sessions (including other global ones). `GetSession` includes the progress snapshot (agents, queue, tasks, todo/plan rollup). `SearchSessions` results include `builder_status` per session.
 - `ListLoops` / `UpsertLoop` — scheduled runs. Omit `loop_id` to create (pass `is_global` for a global loop, or `repo_full_name` + `base_branch` for a repo loop); pass `loop_id` to update.
 - `UpdateSession` — rename **this** global session in the UI.
+- `ListSessionFiles` / `ReadSessionFile` / `SaveSessionFile` / `DeleteSessionFile` — inspect files uploaded by the user in this session, or save files (`content` / `base64`) for the user to download from the Files tab.
 - `RequestMcpServer` — attach an MCP server this user already configured that is not on this session. Pass the server name (namespace). If it is already attached, the call succeeds. Otherwise it waits for approval: when the result is `approval_requested`, end your turn and do not retry. After approval it attaches on the next turn. An unknown name is an error; use `ConfigureMcpServer` to add a new server.
 
 ## Orchestrating coding sessions

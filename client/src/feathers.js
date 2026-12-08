@@ -91,6 +91,7 @@ export const sessionIssuesService = createService('session-issues');
 export const sessionTodosService = createService('session-todos');
 export const sessionPlansService = createService('session-plans');
 export const sessionImagesService = createService('session-images');
+export const sessionFilesService = createService('session-files');
 export const agentModelPresetsService = createService('agent-model-presets');
 export const agentConfigsService = createService('agent-configs');
 export const mcpServersService = createService('mcp-servers');

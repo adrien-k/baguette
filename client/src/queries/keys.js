@@ -118,3 +118,8 @@ export const userTelegramSettingsKeys = {
   all: ['user-telegram-settings'],
   me: () => ['user-telegram-settings', 'me'],
 };
+
+export const sessionFileKeys = {
+  all: ['session-files'],
+  session: (sessionId) => ['session-files', idPart(sessionId)],
+};

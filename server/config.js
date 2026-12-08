@@ -165,6 +165,8 @@ export const CACHE_DIR = resolveDataDirRelativePath('cache');
 fs.mkdirSync(CACHE_DIR, { recursive: true });
 export const IMAGES_DIR = resolveDataDirRelativePath('images');
 fs.mkdirSync(IMAGES_DIR, { recursive: true });
+export const SESSION_FILES_DIR = resolveDataDirRelativePath('session-files');
+fs.mkdirSync(SESSION_FILES_DIR, { recursive: true });
 export const DB_PATH = resolveDataDirRelativePath('baguette.sqlite3');
 
 export const DEFAULT_PAGINATE = { default: 20, max: 100 };

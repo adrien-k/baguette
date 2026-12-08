@@ -1,0 +1,277 @@
+import { useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Download, File as FileIcon, Trash2, Upload } from 'lucide-react';
+import { sessionFilesService } from '../../feathers.js';
+import { useGetSessionFiles } from '../../hooks/useGetSessionFiles.js';
+import { sessionFileKeys } from '../../queries/keys.js';
+import { useCurrentUser } from '../../context/CurrentUserContext.jsx';
+import { isSessionOwner } from '@baguette/shared/session-sharing.js';
+import {
+  MAX_SESSION_FILE_BYTES,
+  SESSION_FILE_SOURCES,
+  formatSessionFileSize,
+  sessionFileDownloadPath,
+} from '@baguette/shared/session-files.js';
+import { toastError } from '../../utils/toastError.jsx';
+
+const SECTION_HEADING_CLASS = 'text-xs font-medium text-faint uppercase tracking-wide';
+
+async function uploadSessionFile(sessionId, file) {
+  if (file.size > MAX_SESSION_FILE_BYTES) {
+    throw new Error(
+      `${file.name} exceeds the ${formatSessionFileSize(MAX_SESSION_FILE_BYTES)} limit`
+    );
+  }
+  const params = new URLSearchParams({ filename: file.name });
+  if (file.type) params.set('mimeType', file.type);
+
+  const res = await window.fetch(`/api/sessions/${sessionId}/files?${params.toString()}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      ...(file.type ? { 'X-Mime-Type': file.type } : {}),
+    },
+    body: file,
+  });
+  if (!res.ok) {
+    let message = `Upload failed (${res.status})`;
+    try {
+      const data = await res.json();
+      if (data?.error) message = data.error;
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new Error(message);
+  }
+  return res.json();
+}
+
+function FileRow({ file, canDelete, deleting, onDelete }) {
+  const downloadHref = file.download_url || sessionFileDownloadPath(file.id);
+
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3.5 py-2.5">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <FileIcon className="h-4 w-4 shrink-0 text-faint" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="truncate font-mono text-xs font-medium text-heading">
+              {file.filename}
+            </span>
+            <span className="shrink-0 text-[11px] tabular-nums text-faint">
+              {formatSessionFileSize(file.size_bytes)}
+            </span>
+          </div>
+          {file.description ? (
+            <p className="mt-0.5 truncate text-xs text-fg-muted">{file.description}</p>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1.5">
+        <a
+          href={downloadHref}
+          download={file.filename}
+          className="inline-flex items-center gap-1.5 rounded-md border border-strong bg-control px-2.5 py-1 text-xs font-medium text-secondary hover:bg-control-hover hover:text-heading transition-colors"
+          title={`Download ${file.filename}`}
+        >
+          <Download className="h-3.5 w-3.5" aria-hidden />
+          Download
+        </a>
+        {canDelete && (
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => onDelete(file)}
+            className="inline-flex items-center justify-center rounded-md p-1.5 text-faint hover:bg-control-hover hover:text-danger transition-colors disabled:opacity-40"
+            title={`Delete ${file.filename}`}
+            aria-label={`Delete ${file.filename}`}
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function SessionFilesView({ session, readonly = false }) {
+  const sessionId = session?.id;
+  const { currentUser } = useCurrentUser();
+  const canModify = !readonly && isSessionOwner(session, currentUser);
+  const queryClient = useQueryClient();
+  const fileInputRef = useRef(null);
+
+  const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+
+  const { files, loading } = useGetSessionFiles(sessionId, {
+    enabled: sessionId != null,
+  });
+
+  const { agentFiles, userFiles } = useMemo(() => {
+    const agent = [];
+    const user = [];
+    for (const f of files) {
+      if (f.source === SESSION_FILE_SOURCES.AGENT) agent.push(f);
+      else user.push(f);
+    }
+    return { agentFiles: agent, userFiles: user };
+  }, [files]);
+
+  const handleUploadFiles = async (pickedFiles) => {
+    if (!canModify || !sessionId || !pickedFiles.length) return;
+    setUploading(true);
+    try {
+      for (const file of pickedFiles) {
+        await uploadSessionFile(sessionId, file);
+      }
+      await queryClient.invalidateQueries({ queryKey: sessionFileKeys.session(sessionId) });
+    } catch (err) {
+      toastError('Failed to upload file', err);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleFileInputChange = (e) => {
+    const picked = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (picked.length) void handleUploadFiles(picked);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setDragging(false);
+    if (!canModify) return;
+    const dropped = Array.from(e.dataTransfer?.files || []);
+    if (dropped.length) void handleUploadFiles(dropped);
+  };
+
+  const handleDelete = async (file) => {
+    if (!canModify || file.id == null) return;
+    setDeletingId(file.id);
+    try {
+      await sessionFilesService.remove(file.id);
+      await queryClient.invalidateQueries({ queryKey: sessionFileKeys.session(sessionId) });
+    } catch (err) {
+      toastError('Failed to delete file', err);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  return (
+    <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+      <div className="mx-auto max-w-3xl space-y-6">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-heading">Session files</h2>
+            <p className="mt-0.5 text-xs text-fg-muted">
+              Upload files for the agent to access, or download files saved by the agent.
+            </p>
+          </div>
+          {canModify && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={handleFileInputChange}
+              />
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-xs font-medium text-on-brand hover:opacity-90 transition-opacity disabled:opacity-50"
+              >
+                <Upload className="h-3.5 w-3.5" aria-hidden />
+                {uploading ? 'Uploading…' : 'Upload files'}
+              </button>
+            </>
+          )}
+        </div>
+
+        {canModify && (
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={handleDrop}
+            onClick={() => !uploading && fileInputRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.key === ' ') && !uploading) {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed px-4 py-6 text-center transition-colors ${
+              dragging
+                ? 'border-brand bg-brand/10 text-heading'
+                : 'border-strong bg-inset/40 text-fg-muted hover:border-faint hover:bg-inset/70'
+            }`}
+          >
+            <Upload className="mb-2 h-5 w-5 text-faint" aria-hidden />
+            <p className="text-xs font-medium text-secondary">
+              {uploading ? 'Uploading files…' : 'Drop files here or click to upload'}
+            </p>
+            <p className="mt-1 text-[11px] text-faint">
+              Up to {formatSessionFileSize(MAX_SESSION_FILE_BYTES)} per file
+            </p>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="flex items-center justify-center py-12">
+            <div className="h-5 w-5 animate-spin rounded-full border-2 border-strong border-t-secondary" />
+          </div>
+        ) : files.length === 0 ? (
+          <p className="py-6 text-center text-xs text-faint">No files in this session yet.</p>
+        ) : (
+          <div className="space-y-6">
+            {agentFiles.length > 0 && (
+              <section className="space-y-2">
+                <h3 className={SECTION_HEADING_CLASS}>Ready for download ({agentFiles.length})</h3>
+                <div className="space-y-2">
+                  {agentFiles.map((file) => (
+                    <FileRow
+                      key={file.id}
+                      file={file}
+                      canDelete={canModify}
+                      deleting={deletingId === file.id}
+                      onDelete={handleDelete}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {userFiles.length > 0 && (
+              <section className="space-y-2">
+                <h3 className={SECTION_HEADING_CLASS}>Uploaded by you ({userFiles.length})</h3>
+                <div className="space-y-2">
+                  {userFiles.map((file) => (
+                    <FileRow
+                      key={file.id}
+                      file={file}
+                      canDelete={canModify}
+                      deleting={deletingId === file.id}
+                      onDelete={handleDelete}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

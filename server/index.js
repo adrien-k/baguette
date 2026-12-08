@@ -16,6 +16,7 @@ import createSettingsRoutes from './routes/settings.js';
 import createMcpRoutes from './routes/mcp.js';
 import createImagesRoutes from './routes/images.js';
 import createSessionImageRoutes from './routes/session-images.js';
+import createSessionFileRoutes from './routes/session-files.js';
 import { createRequireAuth } from './middleware/auth.js';
 import { createFeathersApp, cookieAuthMiddleware } from './feathers.js';
 import { registerFeathersServices } from './services/feathers/index.js';
@@ -90,6 +91,7 @@ expressApp.use(createAuthRoutes(feathersApp));
 expressApp.use(createMcpOAuthRoutes(feathersApp));
 expressApp.use(createImagesRoutes());
 expressApp.use(createSessionImageRoutes(feathersApp, requireAuth));
+expressApp.use(createSessionFileRoutes(feathersApp, requireAuth));
 
 if (process.env.VITE_SERVER_ENABLED === 'true') {
   expressApp.get('/', (req, res) => {

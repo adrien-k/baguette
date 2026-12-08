@@ -107,6 +107,11 @@ export const MOCK_E2E_TELEGRAM_INBOUND_REPLY = 'E2E Telegram inbound MCP reply.'
 export const MOCK_E2E_TELEGRAM_INBOUND_ASSISTANT_NOTE =
   'E2E Telegram inbound assistant summary (must not duplicate).';
 
+/** E2e: ListSessionFiles + ReadSessionFile + SaveSessionFile round-trip. */
+export const MOCK_E2E_SESSION_FILES_PROMPT = 'e2e mock process session files';
+export const MOCK_E2E_SESSION_FILES_OUTPUT_NAME = 'processed-output.txt';
+export const MOCK_E2E_SESSION_FILES_SUMMARY = 'E2E session files processed and saved for download.';
+
 /**
  * @param {object | null | undefined} parsed - normalized user payload (`normalizeUserPayloadForStorage`)
  */
@@ -180,6 +185,9 @@ export function mockAgentScenarioForPrompt(promptText) {
   if (text.includes(MOCK_E2E_TELEGRAM_SEND_PROMPT.toLowerCase())) return 'telegram-send-e2e';
   if (text.includes(MOCK_E2E_TELEGRAM_INBOUND_MCP_PROMPT.toLowerCase())) {
     return 'telegram-inbound-mcp-e2e';
+  }
+  if (text.includes(MOCK_E2E_SESSION_FILES_PROMPT.toLowerCase())) {
+    return 'session-files-e2e';
   }
   return 'full';
 }

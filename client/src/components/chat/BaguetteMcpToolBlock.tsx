@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Download, File as FileIcon } from 'lucide-react';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -19,6 +19,7 @@ import McpSessionActionApprovalBlock from './McpSessionActionApprovalBlock.tsx';
 import CreateSessionToolBlock from './CreateSessionToolBlock.jsx';
 import CreateAgentMessageBlock from './CreateAgentMessageBlock.tsx';
 import { parseMcpJsonResult, type McpResultData } from '../../utils/parseMcpJsonResult.ts';
+import { formatSessionFileSize } from '@baguette/shared/session-files.js';
 
 const ISSUE_SEVERITY_CLASS: Record<string, string> = {
   critical: 'bg-danger/15 text-danger border-danger/35',
@@ -594,6 +595,63 @@ export default function BaguetteMcpToolBlock({
 
   if (toolShortName === 'UploadImage') {
     return <UploadImageBlock block={{ result, isError, input: args }} mcpResult={mcpResult} />;
+  }
+
+  if (toolShortName === 'SaveSessionFile') {
+    const savedFile = mcpResult?.file as
+      | {
+          id?: number;
+          filename?: string;
+          size_bytes?: number;
+          description?: string | null;
+          download_url?: string;
+        }
+      | undefined;
+    const filename =
+      savedFile?.filename ??
+      (args.filename as string | undefined) ??
+      (args.file_path as string | undefined);
+    return (
+      <>
+        <QuietToolBlock
+          label="SaveSessionFile"
+          detail={filename}
+          isError={isError}
+          result={result}
+          input={args}
+        />
+        {savedFile?.download_url && savedFile?.filename ? (
+          <div className="mt-1 ml-3 inline-flex items-center gap-3 rounded-md border border-strong bg-inset/40 px-3 py-2 text-xs">
+            <FileIcon className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="font-mono font-medium text-heading truncate max-w-xs">
+                  {savedFile.filename}
+                </span>
+                {savedFile.size_bytes != null && (
+                  <span className="text-[11px] tabular-nums text-faint">
+                    {formatSessionFileSize(savedFile.size_bytes)}
+                  </span>
+                )}
+              </div>
+              {savedFile.description ? (
+                <p className="text-[11px] text-fg-muted truncate max-w-xs">
+                  {savedFile.description}
+                </p>
+              ) : null}
+            </div>
+            <a
+              href={savedFile.download_url}
+              download={savedFile.filename}
+              className="inline-flex items-center gap-1 rounded border border-strong bg-control px-2 py-1 text-[11px] font-medium text-secondary hover:bg-control-hover hover:text-heading transition-colors shrink-0"
+            >
+              <Download className="h-3 w-3" aria-hidden />
+              Download
+            </a>
+          </div>
+        ) : null}
+      </>
+    );
   }
 
   // Default quiet block: GitPush, GitPull, GitFetch, GetGithubPr, PrComments, etc.

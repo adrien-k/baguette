@@ -94,6 +94,7 @@ import {
   interpolateSessionImagePlaceholders,
 } from '../../../shared/session-images.js';
 import { deleteAllSessionImagesForArchive, groomSessionImages } from './session-images.service.js';
+import { deleteAllSessionFilesForArchive } from './session-files.service.js';
 import { stringifyModelParamsForStorage } from '../../../shared/agent-session-defaults.js';
 import { teardownSubagentWorktreesForSessionArchive } from '../subagent-worktree.js';
 import {
@@ -799,6 +800,14 @@ export class SessionsService extends KnexService {
       logger.warn(
         { err: err?.message, sessionId },
         'Failed to remove session images while archiving'
+      );
+    }
+    try {
+      await deleteAllSessionFilesForArchive(this.app, sessionId);
+    } catch (err) {
+      logger.warn(
+        { err: err?.message, sessionId },
+        'Failed to remove session files while archiving'
       );
     }
     await trimSessionMessagesForArchive(db, sessionId);

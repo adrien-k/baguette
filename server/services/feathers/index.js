@@ -24,6 +24,7 @@ import { registerSessionIssuesService } from './session-issues.service.js';
 import { registerSessionTodosService } from './session-todos.service.js';
 import { registerSessionPlansService } from './session-plans.service.js';
 import { registerSessionImagesService } from './session-images.service.js';
+import { registerSessionFilesService } from './session-files.service.js';
 import { registerReviewAgentTurn } from '../review-agent-turn.js';
 import { registerUsageModelPricingService } from './usage-model-pricing.service.js';
 import { registerUsageService } from './usage.service.js';
@@ -63,6 +64,7 @@ export function registerFeathersServices(app, { realtime = true } = {}) {
   registerSessionTodosService(app);
   registerSessionPlansService(app);
   registerSessionImagesService(app);
+  registerSessionFilesService(app);
   registerReviewAgentTurn(app);
   registerUsageModelPricingService(app);
   registerUsageService(app);

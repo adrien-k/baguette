@@ -149,6 +149,11 @@ export function registerFeathersRealtime(app) {
       if (!data?.session_id) return null;
       return channelsForSessionId(app, data.session_id);
     });
+
+    app.service('session-files').publish(event, async (data) => {
+      if (!data?.session_id) return null;
+      return channelsForSessionId(app, data.session_id);
+    });
   }
 
   for (const event of SESSION_USER_EVENTS) {

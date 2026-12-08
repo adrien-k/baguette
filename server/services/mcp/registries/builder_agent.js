@@ -23,6 +23,12 @@ import { createKillTaskTool } from '../tools/kill-task.js';
 import { createReadTaskOutputTool } from '../tools/read-task-output.js';
 import { createConfigRepoPromptTool } from '../tools/config-repo-prompt.js';
 import { createUploadImageTool } from '../tools/upload-image.js';
+import {
+  createDeleteSessionFileTool,
+  createListSessionFilesTool,
+  createReadSessionFileTool,
+  createSaveSessionFileTool,
+} from '../tools/session-files.js';
 import { createSlackPostMessageTool } from '../tools/slack-post-message.js';
 import { createTelegramSendMessageTool } from '../tools/telegram-send-message.js';
 import { createSetTelegramOutboundSendModeTool } from '../tools/set-telegram-outbound-send-mode.js';
@@ -110,6 +116,10 @@ export function buildBuilderAgentTools(
     createReadTaskOutputTool(ctx),
     createConfigRepoPromptTool(ctx),
     createUploadImageTool(ctx),
+    createListSessionFilesTool(ctx),
+    createReadSessionFileTool(ctx),
+    createSaveSessionFileTool(ctx),
+    createDeleteSessionFileTool(ctx),
     createConfigureMcpServerTool(ctx),
     createRequestMcpServerTool(ctx),
     createStartReviewTool(ctx),

@@ -27,6 +27,7 @@ const PUBLIC_SERVICES = [
   'repos',
   'secrets',
   'skills',
+  'session-files',
   'session-images',
   'session-issues',
   'session-plans',

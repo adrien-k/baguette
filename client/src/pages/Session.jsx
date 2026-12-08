@@ -38,6 +38,7 @@ import PreviewView from './session/PreviewView.jsx';
 import ReviewView from './session/ReviewView.jsx';
 import DetailsView from './session/DetailsView.jsx';
 import PlanView from './session/PlanView.jsx';
+import SessionFilesView from './session/SessionFilesView.jsx';
 import LoopWorkspaceBody from './session/LoopWorkspaceBody.jsx';
 import { useLoopWorkspace } from '../hooks/useLoopWorkspace.js';
 import { useWorkspaceHeaderEntity } from '../hooks/useWorkspaceHeaderEntity.js';
@@ -1638,6 +1639,13 @@ export default function Session() {
                     readonly={isReadonly}
                     runPlanAgentId={primaryBuilder?.id ?? null}
                   />
+                )}
+              {!isLoopsView &&
+                !isNewSessionRoute &&
+                !awaitingSession &&
+                session &&
+                activeView === 'files' && (
+                  <SessionFilesView key={session.id} session={session} readonly={isReadonly} />
                 )}
               {!isLoopsView &&
                 !isNewSessionRoute &&

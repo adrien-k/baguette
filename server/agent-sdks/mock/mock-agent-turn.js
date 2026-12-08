@@ -25,6 +25,8 @@ import {
   MOCK_E2E_TELEGRAM_INBOUND_REPLY,
   MOCK_E2E_TELEGRAM_OUTBOUND_SUMMARY,
   MOCK_E2E_TELEGRAM_OUTBOUND_TEXT,
+  MOCK_E2E_SESSION_FILES_OUTPUT_NAME,
+  MOCK_E2E_SESSION_FILES_SUMMARY,
   MOCK_REVIEW_ISSUES,
   MOCK_REVIEWER_SUMMARY_TEXT,
   mockAgentScenarioForPrompt,
@@ -33,6 +35,11 @@ import { createGitPushTool } from '../../services/mcp/tools/git-push.js';
 import { createTelegramSendMessageTool } from '../../services/mcp/tools/telegram-send-message.js';
 import { createListReposTool } from '../../services/mcp/tools/list-repos.js';
 import { createCreateSessionTool } from '../../services/mcp/tools/create-session.js';
+import {
+  createListSessionFilesTool,
+  createReadSessionFileTool,
+  createSaveSessionFileTool,
+} from '../../services/mcp/tools/session-files.js';
 import { createSessionAgentContext } from '../../services/mcp/lib/session-agent-context.js';
 import { createAccountContext } from '../../services/mcp/lib/account-context.js';
 import { loadConfiguredTelegramIntegrations } from '../../services/mcp/lib/telegram.js';
@@ -472,6 +479,76 @@ async function runMockTelegramSendE2eTurn({ app, session, agent, writer, abortSi
   return {};
 }
 
+async function runMockSessionFilesE2eTurn({ app, session, agent, writer, abortSignal, turnId }) {
+  if (!app || !session) {
+    throw new Error('session-files-e2e mock turn requires app and session');
+  }
+  await writer.appendThinking('Inspecting uploaded session files and saving output…');
+  await delay(mockStepDelayMs(), abortSignal);
+
+  const ctx = createSessionAgentContext(session, app, { callerAgent: agent });
+  const callSuffix = turnId != null ? String(turnId) : String(Date.now());
+
+  const listTool = createListSessionFilesTool(ctx);
+  const listArgs = { source: 'user' };
+  const listRaw = await listTool.handler(listArgs);
+  const listText = unwrapMcpToolResultText(listRaw);
+  await runMockTool(writer, abortSignal, {
+    callId: `mock-list-session-files-${callSuffix}`,
+    name: 'mcp__baguette__ListSessionFiles',
+    args: listArgs,
+    rawResult: listText,
+    isError: !baguetteMcpToolSucceeded(listRaw),
+  });
+
+  let uploadedContent = 'no uploaded files found';
+  let sourceName = 'none';
+  try {
+    const parsedList = JSON.parse(listText);
+    const firstFile = parsedList?.files?.[0];
+    if (firstFile?.id != null) {
+      sourceName = firstFile.filename;
+      const readTool = createReadSessionFileTool(ctx);
+      const readArgs = { file_id: firstFile.id };
+      const readRaw = await readTool.handler(readArgs);
+      const readText = unwrapMcpToolResultText(readRaw);
+      await runMockTool(writer, abortSignal, {
+        callId: `mock-read-session-file-${callSuffix}`,
+        name: 'mcp__baguette__ReadSessionFile',
+        args: readArgs,
+        rawResult: readText,
+        isError: !baguetteMcpToolSucceeded(readRaw),
+      });
+      const parsedRead = JSON.parse(readText);
+      if (typeof parsedRead?.content === 'string') {
+        uploadedContent = parsedRead.content;
+      }
+    }
+  } catch {
+    /* keep fallback content */
+  }
+
+  const saveTool = createSaveSessionFileTool(ctx);
+  const saveArgs = {
+    filename: MOCK_E2E_SESSION_FILES_OUTPUT_NAME,
+    content: `Processed (${sourceName}):\n${uploadedContent}`,
+    description: `Processed output from ${sourceName}`,
+  };
+  const saveRaw = await saveTool.handler(saveArgs);
+  await runMockTool(writer, abortSignal, {
+    callId: `mock-save-session-file-${callSuffix}`,
+    name: 'mcp__baguette__SaveSessionFile',
+    args: saveArgs,
+    rawResult: unwrapMcpToolResultText(saveRaw),
+    isError: !baguetteMcpToolSucceeded(saveRaw),
+  });
+
+  await writer.appendAssistantText(MOCK_E2E_SESSION_FILES_SUMMARY);
+  await writer.flushAssistant();
+  await persistMockTurnResult(writer);
+  return {};
+}
+
 /**
  * E2e: runs inside a Telegram-originated Global session, exercising real ListRepos,
  * CreateSession repo restriction enforcement, and TelegramSendMessage (which must
@@ -629,6 +706,16 @@ export async function runMockAgentTurn({
       session,
       agent,
       userPrompt,
+      writer,
+      abortSignal,
+      turnId,
+    });
+  }
+  if (scenario === 'session-files-e2e') {
+    return runMockSessionFilesE2eTurn({
+      app,
+      session,
+      agent,
       writer,
       abortSignal,
       turnId,
