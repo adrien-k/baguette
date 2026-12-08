@@ -16,6 +16,7 @@ const GITHUB_API_MCP_TOOLS = [
   'ListGithubPrs',
   'GetGithubPr',
   'AddGithubLabel',
+  'PrAction',
   'ListGithubTags',
 ];
 

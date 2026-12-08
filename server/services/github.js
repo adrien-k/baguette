@@ -1475,21 +1475,29 @@ export async function markPRReady(token, repoFullName, prNumber) {
 }
 
 /**
- * Converts an open PR to draft via the GitHub GraphQL API.
- */
-/**
  * Closes an open or draft pull request via the GitHub API.
  */
 export async function closePR(token, repoFullName, prNumber) {
+  await setPullRequestState(token, repoFullName, prNumber, 'closed', 'Failed to close PR');
+}
+
+/**
+ * Reopens a closed (not merged) pull request via the GitHub API.
+ */
+export async function reopenPR(token, repoFullName, prNumber) {
+  await setPullRequestState(token, repoFullName, prNumber, 'open', 'Failed to reopen PR');
+}
+
+async function setPullRequestState(token, repoFullName, prNumber, state, errorMessage) {
   const res = await githubFetch(`https://api.github.com/repos/${repoFullName}/pulls/${prNumber}`, {
     method: 'PATCH',
     token,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ state: 'closed' }),
+    body: JSON.stringify({ state }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message || 'Failed to close PR');
+    throw new Error(body.message || errorMessage);
   }
 }
 

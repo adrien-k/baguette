@@ -45,6 +45,7 @@ export const BAGUETTE_MCP_TOOL_NAMES = new Set([
   'ListGithubPrs',
   'GetGithubPr',
   'AddGithubLabel',
+  'PrAction',
   'ListGithubTags',
   'ListProjectCommands',
   'RunTask',

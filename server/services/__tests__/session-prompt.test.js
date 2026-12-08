@@ -233,6 +233,7 @@ describe('buildSystemPromptAppend', () => {
     expect(result).toContain('no GitHub credentials');
     expect(result).toContain('{{image:');
     expect(result).toContain('GetGithubPr');
+    expect(result).toContain('PrAction');
     expect(result).toContain('PrComments');
     expect(result).toContain('GitHub pull request template');
     expect(result).toContain('syncs the pull request to GitHub');

@@ -13,6 +13,7 @@ import { createPrWorkflowsTool } from '../tools/pr-workflows.js';
 import { createPrWorkflowLogsTool } from '../tools/pr-workflow-logs.js';
 import { createListGithubPrsTool } from '../tools/list-github-prs.js';
 import { createAddGithubLabelTool } from '../tools/add-github-label.js';
+import { createPrActionTool } from '../tools/pr-action.js';
 import { createListGithubTagsTool } from '../tools/list-github-tags.js';
 import { createListProjectCommandsTool } from '../tools/list-project-commands.js';
 import { createRunTaskTool } from '../tools/run-task.js';
@@ -99,6 +100,7 @@ export function buildBuilderAgentTools(
     createPrWorkflowLogsTool(ctx),
     createListGithubPrsTool(ctx),
     createAddGithubLabelTool(ctx),
+    createPrActionTool(ctx),
     createListGithubTagsTool(ctx),
     createListProjectCommandsTool(ctx),
     createRunTaskTool(ctx),

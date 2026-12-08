@@ -212,6 +212,7 @@ export const SUBAGENT_EXCLUDED_MCP_TOOLS = [
   'PrWorkflows',
   'PrWorkflowLogs',
   'AddGithubLabel',
+  'PrAction',
   'ListGithubPrs',
   'ListGithubTags',
 ];
@@ -239,6 +240,7 @@ export const GLOBAL_SESSION_EXCLUDED_MCP_TOOLS = [
   'EditPrComment',
   'PrReview',
   'AddGithubLabel',
+  'PrAction',
   'ConfigRepoPrompt',
   'ListProjectCommands',
   'RunTask',

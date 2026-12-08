@@ -35,6 +35,11 @@ vi.mock('../github.js', async (importOriginal) => {
     createPRReview: vi.fn(),
     getPRWorkflows: vi.fn(),
     getPRWorkflowLogs: vi.fn(),
+    markPRReady: vi.fn().mockResolvedValue(undefined),
+    mergePR: vi.fn().mockResolvedValue(undefined),
+    closePR: vi.fn().mockResolvedValue(undefined),
+    reopenPR: vi.fn().mockResolvedValue(undefined),
+    getPRStatus: vi.fn().mockResolvedValue('open'),
   };
 });
 
@@ -71,6 +76,11 @@ import {
   createPRReview,
   getPRWorkflows,
   getPRWorkflowLogs,
+  markPRReady,
+  mergePR,
+  closePR,
+  reopenPR,
+  getPRStatus,
   BAGUETTE_DESCRIPTION_MARKER,
 } from '../github.js';
 import { loadBaguetteConfig } from '../baguette-config.js';
@@ -334,6 +344,7 @@ describe('builder MCP tool registry', () => {
     const { tools } = await buildServer();
     const names = tools.map((t) => t.name);
     expect(names).toContain('GetGithubPr');
+    expect(names).toContain('PrAction');
     expect(names).toContain('PrComments');
     expect(names).toContain('GitPull');
     const update = tools.find((t) => t.name === 'UpdateSession');
@@ -354,6 +365,7 @@ describe('builder MCP tool registry', () => {
     );
     const names = tools.map((t) => t.name);
     expect(names).not.toContain('GetGithubPr');
+    expect(names).not.toContain('PrAction');
     expect(names).not.toContain('PrComments');
     expect(names).not.toContain('PrReview');
     expect(names).not.toContain('ListGithubPrs');
@@ -380,6 +392,7 @@ describe('builder MCP tool registry', () => {
     expect(names).not.toContain('GitPull');
     expect(names).not.toContain('GitFetch');
     expect(names).not.toContain('GetGithubPr');
+    expect(names).not.toContain('PrAction');
     expect(names).not.toContain('PrComments');
     expect(names).toContain('UpdateSession');
     expect(names).toContain('CurrentSessionInfo');
@@ -417,6 +430,7 @@ describe('builder MCP tool registry', () => {
     expect(names).not.toContain('CloseIssue');
     expect(names).not.toContain('StartReview');
     expect(names).not.toContain('ContinueReview');
+    expect(names).not.toContain('PrAction');
   });
 
   it('plan and todo tool descriptions tell agents CreatePlan does not attach and to complete todos', async () => {
@@ -450,6 +464,7 @@ describe('global sessions', () => {
     expect(names).not.toContain('PrComment');
     expect(names).not.toContain('PrReview');
     expect(names).not.toContain('AddGithubLabel');
+    expect(names).not.toContain('PrAction');
     expect(names).not.toContain('PrMarkCommentViewed');
     expect(names).toContain('ListRunningTasks');
     expect(names).not.toContain('ConfigRepoPrompt');
@@ -747,6 +762,144 @@ describe('GetGithubPr', () => {
     expect(result.pr_number).toBe(9);
     expect(result.branch).toBe('other-branch');
     expect(getOpenPRByNumber).toHaveBeenCalledWith('ghtoken', 'owner/repo', 9);
+  });
+});
+
+describe('PrAction', () => {
+  it('fails when the session has no pull request', async () => {
+    const { tools, mockPatch } = await buildServer({ pr_number: null, pr_status: null });
+    const result = parseResult(await callTool(tools, 'PrAction', { action: 'ready' }));
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/no pull request/i);
+    expect(markPRReady).not.toHaveBeenCalled();
+    expect(mockPatch).not.toHaveBeenCalled();
+  });
+
+  it('ready fails for merged or closed PRs', async () => {
+    for (const pr_status of ['merged', 'closed']) {
+      markPRReady.mockClear();
+      const { tools } = await buildServer({ pr_number: 42, pr_status });
+      const result = parseResult(await callTool(tools, 'PrAction', { action: 'ready' }));
+      expect(result.ok).toBe(false);
+      expect(result.error).toMatch(/closed or merged/i);
+      expect(markPRReady).not.toHaveBeenCalled();
+    }
+  });
+
+  it('ready is a no-op when the PR is already open', async () => {
+    const { tools, mockPatch } = await buildServer({ pr_number: 42, pr_status: 'open' });
+    const result = parseResult(await callTool(tools, 'PrAction', { action: 'ready' }));
+    expect(result.ok).toBe(true);
+    expect(result.unchanged).toBe(true);
+    expect(result.pr_status).toBe('open');
+    expect(result.pr_number).toBe(42);
+    expect(markPRReady).not.toHaveBeenCalled();
+    expect(mockPatch).not.toHaveBeenCalled();
+  });
+
+  it('marks a draft PR ready and updates pr_status', async () => {
+    const { tools, mockPatch } = await buildServer({
+      pr_number: 42,
+      pr_status: 'draft',
+      repo_full_name: 'owner/repo',
+    });
+    const result = parseResult(await callTool(tools, 'PrAction', { action: 'ready' }));
+    expect(result.ok).toBe(true);
+    expect(result.unchanged).toBe(false);
+    expect(result.pr_status).toBe('open');
+    expect(markPRReady).toHaveBeenCalledWith('ghtoken', 'owner/repo', 42);
+    expect(mockPatch).toHaveBeenCalledWith(
+      1,
+      { pr_status: 'open' },
+      expect.objectContaining(INTERNAL_PATCH_PARAMS)
+    );
+  });
+
+  it('returns the GitHub error without patching when markPRReady fails', async () => {
+    markPRReady.mockRejectedValueOnce(new Error('Pull request is not a draft'));
+    const { tools, mockPatch } = await buildServer({ pr_number: 7, pr_status: 'draft' });
+    const result = parseResult(await callTool(tools, 'PrAction', { action: 'ready' }));
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe('Pull request is not a draft');
+    expect(mockPatch).not.toHaveBeenCalled();
+  });
+
+  it('closes an open PR', async () => {
+    const { tools, mockPatch } = await buildServer({ pr_number: 42, pr_status: 'open' });
+    const result = parseResult(await callTool(tools, 'PrAction', { action: 'close' }));
+    expect(result.ok).toBe(true);
+    expect(result.pr_status).toBe('closed');
+    expect(closePR).toHaveBeenCalledWith('ghtoken', 'owner/repo', 42);
+    expect(mockPatch).toHaveBeenCalledWith(
+      1,
+      { pr_status: 'closed' },
+      expect.objectContaining(INTERNAL_PATCH_PARAMS)
+    );
+  });
+
+  it('close is a no-op when already closed', async () => {
+    const { tools } = await buildServer({ pr_number: 42, pr_status: 'closed' });
+    const result = parseResult(await callTool(tools, 'PrAction', { action: 'close' }));
+    expect(result.ok).toBe(true);
+    expect(result.unchanged).toBe(true);
+    expect(closePR).not.toHaveBeenCalled();
+  });
+
+  it('cannot close a merged PR', async () => {
+    const { tools } = await buildServer({ pr_number: 42, pr_status: 'merged' });
+    const result = parseResult(await callTool(tools, 'PrAction', { action: 'close' }));
+    expect(result.ok).toBe(false);
+    expect(closePR).not.toHaveBeenCalled();
+  });
+
+  it('reopens a closed PR and stores GitHub status', async () => {
+    getPRStatus.mockResolvedValueOnce('draft');
+    const { tools, mockPatch } = await buildServer({ pr_number: 42, pr_status: 'closed' });
+    const result = parseResult(await callTool(tools, 'PrAction', { action: 'reopen' }));
+    expect(result.ok).toBe(true);
+    expect(result.pr_status).toBe('draft');
+    expect(reopenPR).toHaveBeenCalledWith('ghtoken', 'owner/repo', 42);
+    expect(mockPatch).toHaveBeenCalledWith(
+      1,
+      { pr_status: 'draft' },
+      expect.objectContaining(INTERNAL_PATCH_PARAMS)
+    );
+  });
+
+  it('cannot reopen a merged PR', async () => {
+    const { tools } = await buildServer({ pr_number: 42, pr_status: 'merged' });
+    const result = parseResult(await callTool(tools, 'PrAction', { action: 'reopen' }));
+    expect(result.ok).toBe(false);
+    expect(reopenPR).not.toHaveBeenCalled();
+  });
+
+  it('squash-merges an open PR', async () => {
+    const { tools, mockPatch } = await buildServer({ pr_number: 42, pr_status: 'open' });
+    const result = parseResult(await callTool(tools, 'PrAction', { action: 'merge' }));
+    expect(result.ok).toBe(true);
+    expect(result.pr_status).toBe('merged');
+    expect(markPRReady).not.toHaveBeenCalled();
+    expect(mergePR).toHaveBeenCalledWith('ghtoken', 'owner/repo', 42);
+    expect(mockPatch).toHaveBeenCalledWith(
+      1,
+      { pr_status: 'merged' },
+      expect.objectContaining(INTERNAL_PATCH_PARAMS)
+    );
+  });
+
+  it('marks a draft PR ready before merging', async () => {
+    const { tools } = await buildServer({ pr_number: 42, pr_status: 'draft' });
+    const result = parseResult(await callTool(tools, 'PrAction', { action: 'merge' }));
+    expect(result.ok).toBe(true);
+    expect(markPRReady).toHaveBeenCalledWith('ghtoken', 'owner/repo', 42);
+    expect(mergePR).toHaveBeenCalledWith('ghtoken', 'owner/repo', 42);
+  });
+
+  it('cannot merge a closed PR', async () => {
+    const { tools } = await buildServer({ pr_number: 42, pr_status: 'closed' });
+    const result = parseResult(await callTool(tools, 'PrAction', { action: 'merge' }));
+    expect(result.ok).toBe(false);
+    expect(mergePR).not.toHaveBeenCalled();
   });
 });
 

@@ -2,7 +2,9 @@
 
 The session shell has no GitHub credentials — do not run `gh pr …`, `gh api …`, or other `gh` commands from the shell; they cannot authenticate.
 
-For GitHub and pull-request work, use Baguette MCP tools instead (for example `GetGithubPr`, `PrComments`, `PrWorkflows`, `PrWorkflowLogs`, `ListGithubPrs`, `GitPull`, `GitFetch`). Local `git` in the worktree is fine for status, diff, commit, and merge; authenticated remotes and the GitHub API go through MCP. Baguette pushes and syncs the PR after each turn when auto-push is enabled.
+For GitHub and pull-request work, use Baguette MCP tools instead (for example `GetGithubPr`, `PrAction`, `PrComments`, `PrWorkflows`, `PrWorkflowLogs`, `ListGithubPrs`, `GitPull`, `GitFetch`). Local `git` in the worktree is fine for status, diff, commit, and merge; authenticated remotes and the GitHub API go through MCP. Baguette pushes and syncs the PR after each turn when auto-push is enabled.
+
+When the user asks to merge, mark ready for review, close, or reopen this session's PR, call **`PrAction`** with `action` `merge`, `ready`, `close`, or `reopen`. Do not use `gh pr`. Merge squash-merges on GitHub and does not archive the session. Only run these actions when the user asked.
 
 # Git Operations
 
