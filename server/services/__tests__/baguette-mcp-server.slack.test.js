@@ -162,6 +162,37 @@ describe('SlackPostMessage', () => {
     );
   });
 
+  it('rejects a call with no `text` instead of posting "undefined"', async () => {
+    const tools = await buildTools();
+    const result = parse(await call(tools, 'SlackPostMessage', { channel: 'C_ENG' }));
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/message text is required/i);
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
+  it('rejects `message` without `text` (wrong field name)', async () => {
+    const tools = await buildTools();
+    const result = parse(
+      await call(tools, 'SlackPostMessage', {
+        message: 'Watch update',
+        channel: 'C_ENG',
+      })
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/message text is required/i);
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
+  it('rejects whitespace-only `text`', async () => {
+    const tools = await buildTools();
+    const result = parse(await call(tools, 'SlackPostMessage', { text: '   ', channel: 'C_ENG' }));
+
+    expect(result.ok).toBe(false);
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
   it('attributes the message to the session that posted it', async () => {
     const tools = await buildTools();
     await call(tools, 'SlackPostMessage', { text: 'Build is green', channel: 'C_ENG' });

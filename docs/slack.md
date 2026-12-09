@@ -37,7 +37,7 @@ Removing an app drops it from sessions the next time they start.
 
 | Argument  |                                                                                           |
 | --------- | ----------------------------------------------------------------------------------------- |
-| `text`    | Message text, required                                                                    |
+| `text`    | Message text, required (non-empty)                                                        |
 | `channel` | Channel id (`C0123ABCD`) or name (`#eng`), required                                       |
 | `app`     | Slack app name, optional when only one app is configured; required when there are several |
 
