@@ -456,4 +456,62 @@ describe('groomSessionImages', () => {
     expect(await db('session_images').where({ image_slug: 'kept-fresh' }).first()).toBeTruthy();
     expect(fs.existsSync(path.join(imagesDir(), 'stale.png'))).toBe(false);
   });
+
+  it('keeps stale images referenced in session_messages even when absent from pr_description', async () => {
+    const staleAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    await db('session_images').insert({
+      session_id: sessionId,
+      image_slug: 'kept-in-chat',
+      file_ext: '.png',
+      media_type: 'image/png',
+      alt_text: 'chat',
+      github_url: null,
+      public_url: null,
+      created_at: staleAt,
+    });
+    await db('session_messages').insert({
+      session_id: sessionId,
+      type: 'assistant',
+      message_json: JSON.stringify({
+        type: 'assistant',
+        blocks: [{ type: 'text', text: 'See screenshot:\n\n{{image:kept-in-chat}}' }],
+      }),
+    });
+
+    const deleted = await groomSessionImages(app, sessionId);
+    expect(deleted).toBe(0);
+    expect(await db('session_images').where({ image_slug: 'kept-in-chat' }).first()).toBeTruthy();
+  });
+
+  it('deletes stale images only referenced in UploadImage tool_call results', async () => {
+    const staleAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    await db('session_images').insert({
+      session_id: sessionId,
+      image_slug: 'tool-only',
+      file_ext: '.png',
+      media_type: 'image/png',
+      alt_text: 'unused',
+      github_url: null,
+      public_url: null,
+      created_at: staleAt,
+    });
+    fs.writeFileSync(path.join(imagesDir(), 'tool-only.png'), 'x');
+    await db('session_messages').insert({
+      session_id: sessionId,
+      type: 'tool_call',
+      message_json: JSON.stringify({
+        type: 'tool_call',
+        tool_name: 'mcp__baguette__UploadImage',
+        result: {
+          content: [{ type: 'text', text: JSON.stringify({ placeholder: '{{image:tool-only}}' }) }],
+          data: { placeholder: '{{image:tool-only}}', markdown: '{{image:tool-only}}' },
+        },
+      }),
+    });
+
+    const deleted = await groomSessionImages(app, sessionId);
+    expect(deleted).toBe(1);
+    expect(await db('session_images').where({ image_slug: 'tool-only' }).first()).toBeUndefined();
+    expect(fs.existsSync(path.join(imagesDir(), 'tool-only.png'))).toBe(false);
+  });
 });

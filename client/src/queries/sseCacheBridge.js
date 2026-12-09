@@ -10,6 +10,7 @@ import {
   loopsService,
   sessionPlansService,
   sessionTodosService,
+  sessionImagesService,
   sessionFilesService,
   agentModelPresetsService,
   usageModelPricingService,
@@ -27,6 +28,7 @@ import {
   sessionIssueKeys,
   sessionPlanKeys,
   sessionTodoKeys,
+  sessionImageKeys,
   sessionFileKeys,
   agentWatchKeys,
   usageModelPricingKeys,
@@ -192,6 +194,10 @@ function todoEvent(queryClient, todo) {
   invalidateSessionScoped(queryClient, sessionTodoKeys.all, todo?.session_id);
 }
 
+function sessionImageEvent(queryClient, image) {
+  invalidateSessionScoped(queryClient, sessionImageKeys.all, image?.session_id);
+}
+
 function fileEvent(queryClient, file) {
   invalidateSessionScoped(queryClient, sessionFileKeys.all, file?.session_id);
 }
@@ -255,6 +261,7 @@ export function startSseCacheBridge(queryClient) {
   const onIssueRemoved = live((issue) => issueEvent(queryClient, issue, 'removed'));
   const onPlanChange = live((plan) => planEvent(queryClient, plan));
   const onTodoChange = live((todo) => todoEvent(queryClient, todo));
+  const onSessionImageChange = live((image) => sessionImageEvent(queryClient, image));
   const onFileChange = live((file) => fileEvent(queryClient, file));
   const onLoopChange = live(() => loopEvent(queryClient));
   const onPresetChange = live((preset) => upsertPresetEvent(queryClient, preset));
@@ -306,6 +313,9 @@ export function startSseCacheBridge(queryClient) {
   sessionTodosService.on('created', onTodoChange);
   sessionTodosService.on('patched', onTodoChange);
   sessionTodosService.on('removed', onTodoChange);
+  sessionImagesService.on('created', onSessionImageChange);
+  sessionImagesService.on('patched', onSessionImageChange);
+  sessionImagesService.on('removed', onSessionImageChange);
   sessionFilesService.on('created', onFileChange);
   sessionFilesService.on('patched', onFileChange);
   sessionFilesService.on('removed', onFileChange);
@@ -349,6 +359,9 @@ export function startSseCacheBridge(queryClient) {
     sessionTodosService.off('created', onTodoChange);
     sessionTodosService.off('patched', onTodoChange);
     sessionTodosService.off('removed', onTodoChange);
+    sessionImagesService.off('created', onSessionImageChange);
+    sessionImagesService.off('patched', onSessionImageChange);
+    sessionImagesService.off('removed', onSessionImageChange);
     sessionFilesService.off('created', onFileChange);
     sessionFilesService.off('patched', onFileChange);
     sessionFilesService.off('removed', onFileChange);

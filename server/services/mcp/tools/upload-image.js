@@ -59,14 +59,13 @@ export function createUploadImageTool(ctx) {
   return {
     name: 'UploadImage',
     description:
-      'Persist a screenshot or image for the session pull request description and return an ' +
-      '{{image:<id>}} placeholder. Provide either filePath (a path relative to the worktree root, ' +
-      'e.g. a screenshot saved by a test or Playwright) or base64 + mediaType for raw image data. ' +
-      'Embed the returned placeholder in the description passed to UpdateSession by ' +
-      'interpolating the image at the right spot: Baguette resolves the placeholder into an ' +
-      'image reference when the description syncs — a GitHub-hosted asset URL when image ' +
-      'attach is enabled, a public image URL otherwise — and the Details tab shows it from ' +
-      'the local image URL.',
+      'Persist a screenshot or image for this session and return an {{image:<id>}} placeholder. ' +
+      'Provide either filePath (a path relative to the worktree root, e.g. a screenshot saved ' +
+      'by a test or Playwright) or base64 + mediaType for raw image data. Embed the returned ' +
+      'placeholder in the description passed to UpdateSession or directly in your own chat ' +
+      'messages: Baguette resolves the placeholder in chat messages and the Details tab to the ' +
+      'session image URL, and in the PR body when the description syncs (a GitHub-hosted asset ' +
+      'URL when image attach is enabled, a public image URL otherwise).',
     schema: {
       filePath: z
         .string()

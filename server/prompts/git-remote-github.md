@@ -30,14 +30,14 @@ Baguette pushes the session worktree after each turn when auto-push is on — yo
 
 Always pass **`reason`**; while approval is open, do not retry **`GitPush`** and do not **`git push`** in the shell. When the tool returns **`approval_requested`**, end your turn immediately (like **`AskUserQuestions`** / interactive **`CreatePlan`**) — Baguette posts the push outcome back in chat and starts your next turn when the user approves or rejects.
 
-## Embedding screenshots in the PR description
+## Embedding screenshots in the PR description and chat messages
 
-When you have a screenshot or image that illustrates the change (e.g. a UI before/after, a rendered chart, a Playwright screenshot), embed it in the PR description:
+When you have a screenshot or image that illustrates the change or result (e.g. a UI before/after, a rendered chart, a Playwright screenshot), embed it in the PR description and/or in your own chat messages:
 
 1. Call `UploadImage` with `filePath` (relative to the worktree root) or `base64` + `mediaType`, and an `altText`. The tool stores the image for this session and returns a placeholder like `{{image:<id>}}`.
-2. Put that placeholder — verbatim, on its own line — in the `description` you pass to `UpdateSession`, where the image should show up. Do not wrap it in markdown image syntax; the alt text comes from the upload.
+2. Put that placeholder — verbatim, on its own line — in the `description` you pass to `UpdateSession`, or directly in your assistant message where the image should show up. Do not wrap it in markdown image syntax; the alt text comes from the upload.
 
-When the PR description is synced to GitHub (push / end of turn), Baguette resolves each placeholder into an image reference in the PR body — attached to the pull request or published as an image URL, depending on the instance configuration.
+In chat messages and the Details tab, Baguette renders the placeholder as an inline image. When the PR description is synced to GitHub (push / end of turn), Baguette resolves each placeholder into an image reference in the PR body — attached to the pull request or published as an image URL, depending on the instance configuration.
 
 Example:
 

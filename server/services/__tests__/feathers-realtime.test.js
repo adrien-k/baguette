@@ -42,6 +42,7 @@ function registerStubServices(app) {
   app.use('session-issues', makeCrudService());
   app.use('session-todos', makeCrudService());
   app.use('session-plans', makeCrudService());
+  app.use('session-images', makeCrudService());
   app.use('session-files', makeCrudService());
   app.use('users', makeCrudService(['github:bad-credentials']));
 }

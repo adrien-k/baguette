@@ -22,6 +22,7 @@ const markdownClasses = `
   [&_th]:border [&_th]:border-strong [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:bg-control [&_th]:font-medium
   [&_td]:border [&_td]:border-strong [&_td]:px-3 [&_td]:py-2
   [&_hr]:border-strong [&_hr]:my-3
+  [&_img]:max-w-full [&_img]:rounded-lg [&_img]:my-2
 `;
 
 /** Single newlines become markdown hard breaks; blank lines stay paragraph breaks. */

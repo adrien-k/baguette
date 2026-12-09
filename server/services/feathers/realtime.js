@@ -150,6 +150,11 @@ export function registerFeathersRealtime(app) {
       return channelsForSessionId(app, data.session_id);
     });
 
+    app.service('session-images').publish(event, async (data) => {
+      if (!data?.session_id) return null;
+      return channelsForSessionId(app, data.session_id);
+    });
+
     app.service('session-files').publish(event, async (data) => {
       if (!data?.session_id) return null;
       return channelsForSessionId(app, data.session_id);

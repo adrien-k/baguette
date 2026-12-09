@@ -80,6 +80,28 @@ export function sessionImageFileName(imageSlug, fileExt) {
 }
 
 /**
+ * Replace `{{image:<slug>}}` placeholders in markdown using `session_images`
+ * rows, preferring `github_url` when already attached and falling back to the
+ * authenticated local `/api/session-images/:id/file` URL.
+ */
+export function resolveSessionImagePlaceholders(text, imageRows, origin = '') {
+  if (!text) return text ?? '';
+  if (!hasSessionImagePlaceholders(text) || !imageRows?.length) return text;
+  const rowsBySlug = new Map();
+  for (const row of imageRows) {
+    if (row?.image_slug) rowsBySlug.set(row.image_slug, row);
+  }
+  return interpolateSessionImagePlaceholders(text, (imageSlug) => {
+    const row = rowsBySlug.get(imageSlug);
+    if (!row) return null;
+    return {
+      url: row.github_url || localSessionImageUrl(row, origin),
+      alt_text: row.alt_text,
+    };
+  });
+}
+
+/**
  * The public, unauthenticated image URL the instance serves at
  * `/api/images/:slug.ext` — the same URL embedded in PR bodies when image
  * attach is disabled. Works for every viewer, signed in or not.

@@ -4,6 +4,7 @@ import {
   findSessionImagePlaceholders,
   hasSessionImagePlaceholders,
   interpolateSessionImagePlaceholders,
+  resolveSessionImagePlaceholders,
   stripSessionImagePlaceholders,
   localSessionImageUrl,
   publicSessionImageUrl,
@@ -39,6 +40,29 @@ describe('shared/session-images', () => {
   it('interpolates empty text safely', () => {
     expect(interpolateSessionImagePlaceholders('', () => null)).toBe('');
     expect(stripSessionImagePlaceholders(undefined)).toBe('');
+  });
+
+  it('resolves placeholders from session_images rows with github_url or local URL', () => {
+    const rows = [
+      { id: 10, image_slug: 'local-only', alt_text: 'local shot', github_url: null },
+      {
+        id: 11,
+        image_slug: 'attached',
+        alt_text: 'gh shot',
+        github_url: 'https://github.com/user-attachments/assets/gh1',
+      },
+    ];
+    expect(
+      resolveSessionImagePlaceholders(
+        'One:\n{{image:local-only}}\nTwo:\n{{image:attached}}\nMissing:\n{{image:nope}}',
+        rows,
+        'https://bag.example.com'
+      )
+    ).toBe(
+      'One:\n![local shot](https://bag.example.com/api/session-images/10/file)\n' +
+        'Two:\n![gh shot](https://github.com/user-attachments/assets/gh1)\n' +
+        'Missing:\n{{image:nope}}'
+    );
   });
 
   it('strips placeholders for plain-text contexts', () => {

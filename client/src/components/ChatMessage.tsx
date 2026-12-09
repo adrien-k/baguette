@@ -1,8 +1,14 @@
+import { useMemo } from 'react';
 import type {
   ChatMessageView,
   MessageViewMeta,
   TypedMessageView,
 } from '@baguette/shared/session-messages.ts';
+import {
+  hasSessionImagePlaceholders,
+  resolveSessionImagePlaceholders,
+} from '@baguette/shared/session-images.js';
+import { useSessionImages } from '../hooks/useSessionImages.js';
 import UserMessageContent, { userMessagePlainText } from './chat/UserMessageContent.tsx';
 import CollapsibleMarkdown from './chat/CollapsibleMarkdown.tsx';
 import ThinkingBlock from './chat/ThinkingBlock.tsx';
@@ -289,6 +295,34 @@ function SystemMessage({
   return <div className="text-xs text-faint text-center py-1">{label}</div>;
 }
 
+function ResolvedSessionImageMarkdown({
+  sessionId,
+  text,
+}: {
+  sessionId: number | string;
+  text: string;
+}) {
+  const { images } = useSessionImages(sessionId);
+  const resolved = useMemo(
+    () => resolveSessionImagePlaceholders(text, images, window.location.origin),
+    [text, images]
+  );
+  return <CollapsibleMarkdown>{resolved}</CollapsibleMarkdown>;
+}
+
+function AssistantMessageMarkdown({
+  sessionId,
+  text,
+}: {
+  sessionId?: number | string | null;
+  text: string;
+}) {
+  if (sessionId != null && hasSessionImagePlaceholders(text)) {
+    return <ResolvedSessionImageMarkdown sessionId={sessionId} text={text} />;
+  }
+  return <CollapsibleMarkdown>{text}</CollapsibleMarkdown>;
+}
+
 function TypedMessage(
   props: Omit<ChatMessageProps, 'message'> & { message: TypedMessageView; userReplied: boolean }
 ) {
@@ -354,7 +388,11 @@ function TypedMessage(
                     </div>
                     <CopyButton text={block.text} />
                   </div>
-                  <CollapsibleMarkdown key={`${message.id}-${i}`}>{block.text}</CollapsibleMarkdown>
+                  <AssistantMessageMarkdown
+                    key={`${message.id}-${i}`}
+                    sessionId={sessionId}
+                    text={block.text}
+                  />
                 </div>
               );
             }

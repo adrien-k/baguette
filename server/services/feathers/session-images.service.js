@@ -67,6 +67,22 @@ async function deleteSessionImageAssets(app, row, storageConfig) {
   await fs.promises.rm(localPath, { force: true }).catch(() => {});
 }
 
+function findAssistantMessageImagePlaceholders(messageJson) {
+  let parsed;
+  try {
+    parsed = JSON.parse(messageJson);
+  } catch {
+    return [];
+  }
+  const slugs = [];
+  for (const block of parsed?.blocks ?? []) {
+    if (block?.type === 'text' && typeof block.text === 'string') {
+      slugs.push(...findSessionImagePlaceholders(block.text));
+    }
+  }
+  return slugs;
+}
+
 export async function groomSessionImages(app, sessionId = null) {
   const db = app.get('db');
   const storageConfig = await getPublicStorageConfig(db);
@@ -80,6 +96,15 @@ export async function groomSessionImages(app, sessionId = null) {
 
   for (const session of sessions) {
     const referenced = new Set(findSessionImagePlaceholders(session.pr_description));
+    const messageRows = await db('session_messages')
+      .where({ session_id: session.id, type: 'assistant' })
+      .where('message_json', 'like', '%{{image:%')
+      .select('message_json');
+    for (const msg of messageRows) {
+      for (const slug of findAssistantMessageImagePlaceholders(msg.message_json)) {
+        referenced.add(slug);
+      }
+    }
     const rows = await db('session_images').where({ session_id: session.id });
     for (const row of rows) {
       if (referenced.has(row.image_slug)) continue;

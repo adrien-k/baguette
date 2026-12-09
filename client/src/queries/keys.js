@@ -119,6 +119,11 @@ export const userTelegramSettingsKeys = {
   me: () => ['user-telegram-settings', 'me'],
 };
 
+export const sessionImageKeys = {
+  all: ['session-images'],
+  session: (sessionId) => ['session-images', idPart(sessionId)],
+};
+
 export const sessionFileKeys = {
   all: ['session-files'],
   session: (sessionId) => ['session-files', idPart(sessionId)],
