@@ -12,6 +12,7 @@ import { registerQueuedMessagesService } from '../feathers/queued-messages.servi
 import { useClaudeAgentStub } from '../../test-utils/agent-sdks.js';
 import { registerSdkPlugin } from '../../agent-sdks/registry.js';
 import { RESUME_MARGIN_MAX_MS, RESUME_MARGIN_MIN_MS } from '../../lib/usage-limit.js';
+import { buildUserTurnMessageJson } from '../feathers/message-create-fields.js';
 
 const limitsMock = vi.hoisted(() => ({ result: null, calls: [] }));
 vi.mock('../../lib/subscription-limits.js', async (importOriginal) => ({
@@ -178,6 +179,69 @@ describe('sessions.onUsageLimit', () => {
     expect(await db('queued_messages').where({ session_id: sessionId })).toHaveLength(0);
     const sent = await db('session_messages').where({ session_id: sessionId, type: 'user' });
     expect(sent.some((m) => m.message_json.includes('usage limit has reset'))).toBe(true);
+  });
+
+  it('wait: the due resume is delivered to a subagent (not blocked by the UI subagent guard)', async () => {
+    await setPolicy({ usage_limit_action: 'wait' });
+    const primary = await db('agents').where({ id: agentId }).first();
+    const [subagentId] = await db('agents').insert({
+      session_id: sessionId,
+      ref: 2,
+      name: 'Helper',
+      agent_type: 'subagent',
+      is_primary: 0,
+      status: 'stopped',
+      agent_sdk: primary.agent_sdk,
+      model: primary.model,
+      model_params: primary.model_params,
+      agent_config_id: primary.agent_config_id,
+      current_turn_id: 0,
+    });
+    await app.service('sessions').onUsageLimit(sessionId, subagentId, hit(1000));
+    await app.service('queued-messages').runDue(Date.now() + 10 * 60_000);
+    expect(await db('queued_messages').where({ session_id: sessionId })).toHaveLength(0);
+    const sent = await db('session_messages').where({
+      session_id: sessionId,
+      agent_id: subagentId,
+      type: 'user',
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].message_json).toContain('usage limit has reset');
+  });
+
+  it('wait: other scheduled non-MCP messages targeting a subagent are still rejected by the guard', async () => {
+    const primary = await db('agents').where({ id: agentId }).first();
+    const [subagentId] = await db('agents').insert({
+      session_id: sessionId,
+      ref: 2,
+      name: 'Helper',
+      agent_type: 'subagent',
+      is_primary: 0,
+      status: 'stopped',
+      agent_sdk: primary.agent_sdk,
+      model: primary.model,
+      model_params: primary.model_params,
+      agent_config_id: primary.agent_config_id,
+      current_turn_id: 0,
+    });
+    await app.service('queued-messages').schedule(
+      {
+        session_id: sessionId,
+        agent_id: subagentId,
+        agent_sdk: primary.agent_sdk,
+        model: primary.model,
+        send_at: new Date(Date.now() + 1000).toISOString(),
+        message_json: buildUserTurnMessageJson('arbitrary scheduled prompt'),
+      },
+      { provider: 'rest', user: { id: userId } }
+    );
+    await app.service('queued-messages').runDue(Date.now() + 10 * 60_000);
+    const sent = await db('session_messages').where({
+      session_id: sessionId,
+      agent_id: subagentId,
+      type: 'user',
+    });
+    expect(sent).toHaveLength(0);
   });
 
   it('wait without a reset time retries after the fallback delay', async () => {

@@ -13,9 +13,10 @@ export function isMcpUserMessagePayload(data) {
   }
 }
 
-/** Block Baguette UI user messages to subagent builders (MCP payloads still allowed). */
+/** Block Baguette UI user messages to subagent builders (MCP payloads and internal schedules still allowed). */
 export async function rejectNonMcpMessageToSubagentBuilder(context) {
   if (!context.params?.provider || context.data?.type !== 'user') return context;
+  if (context.params?._allowSubagentMessage) return context;
   if (isMcpUserMessagePayload(context.data)) return context;
   const agentId = context.data.agent_id;
   if (!agentId) return context;

@@ -8,7 +8,8 @@ import { loadOwnedAgentConfig } from '../agent-config-resolver.js';
 import { stringifyModelParamsForStorage } from '../../../shared/agent-session-defaults.js';
 import { storedSessionIdColumns } from '../../agent-sdks/registry.js';
 import { CONTEXT_CLEARED_STATUS } from '../../../shared/context-cleared.js';
-import { sessionMessageIdentity } from './message-create-fields.js';
+import { buildUserTurnMessageJson, sessionMessageIdentity } from './message-create-fields.js';
+import { USAGE_LIMIT_RESUME_PROMPT } from '../../lib/usage-limit.js';
 import { dispatchReviewerAfterCreate } from '../reviewer-turn-prime.js';
 import {
   builderChatActiveKey,
@@ -526,8 +527,8 @@ class AgentsService extends KnexService {
 
   /**
    * Agents this agent is subscribed to (`agent_observers.observer_agent_id`) that
-   * are still in a turn (`running` or `approval`) on a non-archived session the
-   * caller can see.
+   * are still in a turn (`running` or `approval`) or waiting for a usage-limit
+   * reset on a non-archived session the caller can see.
    */
   async listActiveWatches(data, params) {
     const observerAgentId = Number(data?.observer_agent_id);
@@ -538,11 +539,25 @@ class AgentsService extends KnexService {
     await this.app.service('sessions').get(observer.session_id, { user: params.user });
 
     const userId = params.user?.id;
+    const resumeMessageJson = buildUserTurnMessageJson(USAGE_LIMIT_RESUME_PROMPT);
+    const pendingResumes = db('queued_messages')
+      .where({ kind: 'scheduled', message_json: resumeMessageJson })
+      .whereNotNull('agent_id')
+      .groupBy('agent_id')
+      .select('agent_id')
+      .min('send_at as usage_limit_resume_at')
+      .as('qm');
+
     const rows = await db('agent_observers as ao')
       .join('agents as observed', 'observed.id', 'ao.agent_id')
       .join('sessions as s', 's.id', 'observed.session_id')
+      .leftJoin(pendingResumes, 'qm.agent_id', 'observed.id')
       .where('ao.observer_agent_id', observerAgentId)
-      .whereIn('observed.status', ACTIVE_WATCHED_AGENT_STATUSES)
+      .where(function activeOrWaitingReset() {
+        this.whereIn('observed.status', ACTIVE_WATCHED_AGENT_STATUSES).orWhereNotNull(
+          'qm.usage_limit_resume_at'
+        );
+      })
       .whereNull('s.archived_at')
       .where(function accessibleSession() {
         this.where('s.user_id', userId).orWhere('s.is_shared', 1);
@@ -554,6 +569,7 @@ class AgentsService extends KnexService {
         'observed.agent_type as agent_type',
         'observed.is_primary as is_primary',
         'observed.status as status',
+        'qm.usage_limit_resume_at as usage_limit_resume_at',
         's.id as session_id',
         's.label as session_label',
         's.is_global as is_global',
@@ -571,6 +587,7 @@ class AgentsService extends KnexService {
         agent_type: row.agent_type,
         is_primary: Boolean(row.is_primary),
         status: row.status,
+        usage_limit_resume_at: row.usage_limit_resume_at ?? null,
         session_id: row.session_id,
         session_label: row.session_label ?? null,
         is_global: Boolean(row.is_global),

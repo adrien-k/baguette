@@ -285,6 +285,13 @@ describe('sseCacheBridge', () => {
 
     mocks.agentObserversService.emit('created', { observer_agent_id: 4, agent_id: 9 });
     expect(queryClient.getQueryState(agentWatchKeys.observer(4)).isInvalidated).toBe(true);
+
+    queryClient.setQueryData(agentWatchKeys.observer(4), []);
+    mocks.sessionsService.emit('patched', {
+      id: 10,
+      usage_limit_resume_at: '2026-12-07T17:00:00.000Z',
+    });
+    expect(queryClient.getQueryState(agentWatchKeys.observer(4)).isInvalidated).toBe(true);
   });
 
   it('invalidates loops entries on any loop change', () => {

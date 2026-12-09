@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Eye } from 'lucide-react';
+import { Clock, Eye } from 'lucide-react';
 import { agentAccessibleTitle } from '@baguette/shared/agent-display-title.js';
 import { sessionHref } from '@baguette/shared/session-scope.js';
 import { useActiveWatchedAgents } from '../../hooks/useActiveWatchedAgents.js';
@@ -11,14 +11,21 @@ type ActiveWatch = {
   name?: string | null;
   agent_type?: string | null;
   status?: string | null;
+  usage_limit_resume_at?: string | null;
   session_id: number;
   session_label?: string | null;
   is_global?: boolean;
   repo_id?: number | null;
 };
 
-function watchStatusLabel(status?: string | null) {
-  if (status === 'approval') return 'waiting';
+function isWaitingForUsageLimitReset(watch: ActiveWatch) {
+  return Boolean(
+    watch.usage_limit_resume_at && watch.status !== 'running' && watch.status !== 'approval'
+  );
+}
+
+function watchStatusLabel(watch: ActiveWatch) {
+  if (watch.status === 'approval' || isWaitingForUsageLimitReset(watch)) return 'waiting';
   return 'running';
 }
 
@@ -81,17 +88,22 @@ export default function ChatActiveWatches({
       </span>
       {watches.map((watch: ActiveWatch) => {
         const to = `${watchPath(watch, currentSessionId, sessionUrl)}?agent=${watch.agent_id}&view=chat`;
+        const waitingForReset = isWaitingForUsageLimitReset(watch);
         return (
           <Link
             key={`${watch.session_id}-${watch.agent_id}`}
             to={to}
+            title={waitingForReset ? 'Waiting for usage limit reset' : undefined}
             className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-line/80 bg-inset/30 px-2 py-1 text-secondary transition-colors hover:border-line hover:bg-inset/50"
           >
+            {waitingForReset && (
+              <Clock className="w-3 h-3 text-warning shrink-0" aria-label="Waiting for reset" />
+            )}
             <span className="min-w-0 truncate font-medium text-accent">
               {activeWatchLabel(watch, currentSessionId)}
             </span>
             <span className="shrink-0 text-[10px] uppercase tracking-wide text-faint">
-              {watchStatusLabel(watch.status)}
+              {watchStatusLabel(watch)}
             </span>
           </Link>
         );

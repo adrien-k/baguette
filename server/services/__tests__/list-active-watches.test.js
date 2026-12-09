@@ -5,6 +5,8 @@ import { insertSessionWithPrimaryBuilder } from '../../test-utils/session-agents
 import { registerAgentsService } from '../feathers/agents.service.js';
 import { registerSessionsService } from '../feathers/sessions.service.js';
 import { insertAgentObserver } from '../agents-db.js';
+import { buildUserTurnMessageJson } from '../feathers/message-create-fields.js';
+import { USAGE_LIMIT_RESUME_PROMPT } from '../../lib/usage-limit.js';
 
 const db = createTestDb();
 const params = (user) => ({ provider: 'rest', user });
@@ -117,6 +119,48 @@ describe('agents.listActiveWatches', () => {
     });
     const reviewer = result.watches.find((row) => row.agent_id === reviewerId);
     expect(reviewer).toMatchObject({ status: 'approval', session_id: sessionId });
+  });
+
+  it('includes stopped watched agents waiting on a scheduled usage-limit resume', async () => {
+    const configId = (await db('agents').where({ id: primaryId }).first()).agent_config_id;
+    const [waitingSubagentId] = await db('agents').insert({
+      session_id: sessionId,
+      ref: 2,
+      name: 'WaitingHelper',
+      agent_type: 'subagent',
+      is_primary: 0,
+      status: 'stopped',
+      agent_config_id: configId,
+      agent_sdk: 'claude',
+      model: 'sonnet',
+      current_turn_id: 1,
+    });
+    const resumeAt = '2026-12-07T17:00:00.000Z';
+    await db('queued_messages').insert({
+      session_id: sessionId,
+      user_id: user.id,
+      agent_id: waitingSubagentId,
+      agent_sdk: 'claude',
+      model: 'sonnet',
+      kind: 'scheduled',
+      send_at: resumeAt,
+      message_json: buildUserTurnMessageJson(USAGE_LIMIT_RESUME_PROMPT),
+    });
+    await insertAgentObserver(db, { agentId: waitingSubagentId, observerAgentId: primaryId });
+
+    const result = await app
+      .service('agents')
+      .listActiveWatches({ observer_agent_id: primaryId }, params(user));
+
+    expect(result.watches).toHaveLength(1);
+    expect(result.watches[0]).toMatchObject({
+      agent_id: waitingSubagentId,
+      name: 'WaitingHelper',
+      agent_type: 'subagent',
+      status: 'stopped',
+      usage_limit_resume_at: resumeAt,
+      session_id: sessionId,
+    });
   });
 
   it('omits archived sessions and sessions the caller cannot open', async () => {

@@ -90,6 +90,7 @@ function upsertSessionEvent(queryClient, session) {
   updateMatchingEntries(queryClient, ['sessions', 'detail'], (prev) =>
     applySessionEventToDetail(prev, session)
   );
+  if ('usage_limit_resume_at' in session) invalidateActiveWatches(queryClient);
 }
 
 function removeSessionEvent(queryClient, session) {

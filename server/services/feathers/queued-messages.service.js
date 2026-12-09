@@ -7,6 +7,8 @@ import logger from '../../logger.js';
 import { requireQueuedMessageIdentity } from './message-identity.js';
 import { getPrimaryBuilderAgent } from '../agents-db.js';
 import { copyNotifyParentAgentId, copyOriginQueuedMessageId } from '../message-notify-parent.js';
+import { buildUserTurnMessageJson } from './message-create-fields.js';
+import { USAGE_LIMIT_RESUME_PROMPT } from '../../lib/usage-limit.js';
 
 const SCHEDULED_DISPATCH_BATCH = 20;
 
@@ -41,6 +43,8 @@ class QueuedMessagesService extends KnexService {
         // origin_queued_message_id so WatchAgent end_of_message_turn still
         // matches if messages.create re-queues as a kind=turn row (agent busy)
         // or writes a session_messages row (agent idle).
+        const isUsageLimitResume =
+          row.message_json === buildUserTurnMessageJson(USAGE_LIMIT_RESUME_PROMPT);
         await this.app.service('messages').create(
           {
             session_id: row.session_id,
@@ -61,6 +65,7 @@ class QueuedMessagesService extends KnexService {
             user: { id: row.user_id },
             _allowNotifyParentAgent: true,
             _allowOriginQueuedMessage: true,
+            ...(isUsageLimitResume ? { _allowSubagentMessage: true } : {}),
           }
         );
       } catch (err) {
