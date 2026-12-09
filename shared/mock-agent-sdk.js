@@ -3,21 +3,33 @@ import { CARRIED_ASSISTANT_PROMPT_HEADING } from './context-cleared.js';
 export const MOCK_AGENT_SUMMARY_TEXT =
   'Simulated turn complete — exercised file, shell, todo, task, MCP, and generic tools.';
 
-/** Closing assistant text for the default (non–custom-prompt) mock builder turn. */
-export function mockAgentFullTurnClosingMessage() {
-  return `${MOCK_AGENT_SUMMARY_TEXT}
+export const MOCK_E2E_FULL_TURN_PROMPT = 'Exercise the mock agent for e2e';
 
-**Custom prompts** (send as your user message to exercise other flows):
+export const MOCK_AGENT_COMMANDS_HEADING =
+  '**Custom prompts** (send as your user message to exercise mock flows):';
 
+/** List of special prompts supported by the mock agent (default response). */
+export function mockAgentCommandsMessage() {
+  return `${MOCK_AGENT_COMMANDS_HEADING}
+
+- \`${MOCK_E2E_FULL_TURN_PROMPT}\` — full tool tour (file, shell, todo, task, MCP, subagent, and generic tools)
 - \`${MOCK_E2E_QUICK_TURN_PROMPT}\` — short turn (no tool tour)
 - \`${MOCK_E2E_LOOP_CONTEXT_PROMPT}\` — repeat the initial message (single-session loop context)
 - \`${MOCK_E2E_SUBAGENT_PROMPT}\` — StartSubagent via MCP
+- \`${MOCK_E2E_SUBAGENT_NOTIFY_PROMPT}\` — StartSubagent with \`notify_parent: true\`
+- \`${MOCK_E2E_GLOBAL_CREATE_SUBAGENT_SESSION_PROMPT}\` — Global CreateSession spawning a notified subagent
+- \`${MOCK_E2E_GLOBAL_FOLLOWUP_SUBAGENT_PROMPT}\` — Global follow-up to child session → subagent
 - \`${MOCK_E2E_CREATE_PLAN_PROMPT}\` — CreatePlan UI; then **Run the plan** or reply \`Proceed with the plan.\`
 - \`${MOCK_E2E_CREATE_PLAN_NON_INTERACTIVE_PROMPT}\` — CreatePlan with \`interactive: false\`; turn continues (no Run/Refine)
 - \`${MOCK_E2E_ASK_QUESTION_PROMPT}\` — AskUserQuestions UI; pick an option to submit answers
 - \`${MOCK_E2E_GITPUSH_SESSION_PROMPT}\` — GitPush to the session branch (opens Push approval when auto-push is off)
 - \`${MOCK_E2E_GITPUSH_PROMPT}\` — GitPush with \`branch: development\` (non-session target)
 - \`${MOCK_E2E_GITPUSH_FORCE_PROMPT}\` — same with force: "force" (approval shows the --force warning)`;
+}
+
+/** Closing assistant text for the full tool-tour mock builder turn. */
+export function mockAgentFullTurnClosingMessage() {
+  return `${MOCK_AGENT_SUMMARY_TEXT}\n\n${mockAgentCommandsMessage()}`;
 }
 
 export const MOCK_REVIEWER_SUMMARY_TEXT =
@@ -107,6 +119,23 @@ export const MOCK_E2E_TELEGRAM_INBOUND_REPLY = 'E2E Telegram inbound MCP reply.'
 export const MOCK_E2E_TELEGRAM_INBOUND_ASSISTANT_NOTE =
   'E2E Telegram inbound assistant summary (must not duplicate).';
 
+/** E2e: global session -> CreateSession -> StartSubagent(notify_parent) -> follow-up propagation. */
+export const MOCK_E2E_SUBAGENT_NOTIFY_PROMPT = 'e2e mock start notified subagent';
+export const MOCK_E2E_SUBAGENT_NOTIFY_SUMMARY = 'E2E notified subagent started.';
+export const MOCK_E2E_GLOBAL_CREATE_SUBAGENT_SESSION_PROMPT =
+  'e2e mock global create subagent session';
+export const MOCK_E2E_GLOBAL_CREATE_SESSION_SUMMARY =
+  'E2E global CreateSession approval requested.';
+export const MOCK_E2E_GLOBAL_FOLLOWUP_SUBAGENT_PROMPT = 'e2e mock global followup subagent';
+export const MOCK_E2E_GLOBAL_FOLLOWUP_SENT_SUMMARY =
+  'E2E global follow-up sent with notify_parent.';
+export const MOCK_E2E_SUBAGENT_FOLLOWUP_PROMPT = 'e2e mock followup subagent';
+export const MOCK_E2E_SUBAGENT_FOLLOWUP_DISPATCHED_SUMMARY =
+  'E2E builder dispatched follow-up to subagent.';
+export const MOCK_E2E_SUBAGENT_FOLLOWUP_TURN_PROMPT = 'e2e mock subagent followup turn';
+export const MOCK_E2E_SUBAGENT_FOLLOWUP_TURN_SUMMARY = 'E2E subagent follow-up work complete.';
+export const MOCK_E2E_SUBAGENT_WAKEUP_SUMMARY = 'E2E builder finished after subagent wake-up.';
+
 /** E2e: ListSessionFiles + ReadSessionFile + SaveSessionFile round-trip. */
 export const MOCK_E2E_SESSION_FILES_PROMPT = 'e2e mock process session files';
 export const MOCK_E2E_SESSION_FILES_OUTPUT_NAME = 'processed-output.txt';
@@ -167,6 +196,25 @@ export function mockLoopContextReply(modelPrompt, storedPrompt = modelPrompt) {
 /** @returns {'full' | 'quick' | 'loop-context' | 'subagent-e2e' | 'plan-create-non-interactive' | 'plan-create' | 'plan-run' | 'ask-question' | 'ask-answer' | 'gitpush-session-e2e' | 'gitpush-e2e' | 'gitpush-force-e2e' | 'gitpush-outcome' | 'create-session-outcome' | 'telegram-send-e2e' | 'telegram-inbound-mcp-e2e'} */
 export function mockAgentScenarioForPrompt(promptText) {
   const text = (promptText ?? '').trim().toLowerCase();
+  if (text.includes(MOCK_E2E_SUBAGENT_NOTIFY_PROMPT.toLowerCase())) return 'subagent-notify-e2e';
+  if (text.includes(MOCK_E2E_GLOBAL_CREATE_SUBAGENT_SESSION_PROMPT.toLowerCase())) {
+    return 'global-create-subagent-session-e2e';
+  }
+  if (text.includes(MOCK_E2E_GLOBAL_FOLLOWUP_SUBAGENT_PROMPT.toLowerCase())) {
+    return 'global-followup-subagent-e2e';
+  }
+  if (text.includes(MOCK_E2E_SUBAGENT_FOLLOWUP_PROMPT.toLowerCase())) {
+    return 'subagent-followup-e2e';
+  }
+  if (text.includes(MOCK_E2E_SUBAGENT_FOLLOWUP_TURN_PROMPT.toLowerCase())) {
+    return 'subagent-followup-turn-e2e';
+  }
+  if (text.startsWith('subagent ') && text.includes('finished with status')) {
+    return 'subagent-wakeup-e2e';
+  }
+  if (text.startsWith('session ') && text.includes('finished with status')) {
+    return 'quick';
+  }
   if (text.includes(MOCK_E2E_SUBAGENT_PROMPT.toLowerCase())) return 'subagent-e2e';
   if (text.includes(MOCK_E2E_LOOP_CONTEXT_PROMPT.toLowerCase())) return 'loop-context';
   if (text.includes(MOCK_E2E_QUICK_TURN_PROMPT.toLowerCase())) return 'quick';
@@ -189,7 +237,8 @@ export function mockAgentScenarioForPrompt(promptText) {
   if (text.includes(MOCK_E2E_SESSION_FILES_PROMPT.toLowerCase())) {
     return 'session-files-e2e';
   }
-  return 'full';
+  if (text.includes(MOCK_E2E_FULL_TURN_PROMPT.toLowerCase())) return 'full';
+  return 'commands';
 }
 
 /** True when `ENABLE_MOCK_AGENT=true` (server Node, or client via Vite `VITE_ENABLE_MOCK_AGENT`). */

@@ -4,8 +4,10 @@ import { CARRIED_ASSISTANT_PROMPT_HEADING } from '../context-cleared.js';
 import {
   MOCK_E2E_CREATE_PLAN_NON_INTERACTIVE_PROMPT,
   MOCK_E2E_CREATE_PLAN_PROMPT,
+  MOCK_E2E_FULL_TURN_PROMPT,
   MOCK_E2E_LOOP_CONTEXT_FALLBACK_REPLY,
   MOCK_E2E_LOOP_CONTEXT_PROMPT,
+  mockAgentCommandsMessage,
   mockAgentScenarioForPrompt,
   mockLoopContextReply,
 } from '../mock-agent-sdk.js';
@@ -38,5 +40,12 @@ describe('mockAgentScenarioForPrompt', () => {
     expect(mockAgentScenarioForPrompt('CreateSession approval resolved.\nOutcome: created.')).toBe(
       'create-session-outcome'
     );
+  });
+
+  it('defaults to commands list and requires explicit prompt for full tool tour', () => {
+    expect(mockAgentScenarioForPrompt('Hello mock agent')).toBe('commands');
+    expect(mockAgentScenarioForPrompt('')).toBe('commands');
+    expect(mockAgentScenarioForPrompt(MOCK_E2E_FULL_TURN_PROMPT)).toBe('full');
+    expect(mockAgentCommandsMessage()).toContain(MOCK_E2E_FULL_TURN_PROMPT);
   });
 });

@@ -14,7 +14,9 @@ import { registerMockAgentService } from '../agent-service.ts';
 import { registerSessionIssuesService } from '../../../services/feathers/session-issues.service.js';
 import { registerReviewAgentTurn } from '../../../services/review-agent-turn.js';
 import {
+  MOCK_AGENT_COMMANDS_HEADING,
   MOCK_AGENT_SUMMARY_TEXT,
+  MOCK_E2E_FULL_TURN_PROMPT,
   MOCK_E2E_QUICK_TURN_PROMPT,
   MOCK_E2E_QUICK_TURN_SUMMARY,
   MOCK_E2E_SUBAGENT_NAME,
@@ -123,7 +125,7 @@ describe('MockAgentService', () => {
         type: 'user',
         message_json: JSON.stringify({
           type: 'user',
-          message: { role: 'user', content: 'Hello mock agent' },
+          message: { role: 'user', content: MOCK_E2E_FULL_TURN_PROMPT },
         }),
         ...sessionMessageIdentity(builder),
       },
@@ -188,6 +190,40 @@ describe('MockAgentService', () => {
       return p.blocks?.some((b) => b.type === 'thinking');
     });
     expect(thinkingRow).toBeTruthy();
+  });
+
+  it('responds with the list of commands by default without running the tool tour', async () => {
+    const builder = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();
+    await app.service('messages').create(
+      {
+        session_id: sessionId,
+        type: 'user',
+        message_json: JSON.stringify({
+          type: 'user',
+          message: { role: 'user', content: 'Hello mock agent' },
+        }),
+        ...sessionMessageIdentity(builder),
+      },
+      params({ id: userId })
+    );
+
+    await vi.waitFor(
+      async () => {
+        const builderRow = await db('agents')
+          .where({ session_id: sessionId, is_primary: 1 })
+          .first();
+        expect(builderRow.status).toBe('completed');
+      },
+      { timeout: 10_000 }
+    );
+
+    const rows = await db('session_messages').where({ session_id: sessionId }).orderBy('id');
+    expect(rows.filter((r) => r.type === 'tool_call')).toHaveLength(0);
+    const assistant = rows.find((r) => r.type === 'assistant');
+    expect(assistant).toBeTruthy();
+    const parsed = JSON.parse(assistant.message_json);
+    expect(parsed.blocks?.[0]?.text).toContain(MOCK_AGENT_COMMANDS_HEADING);
+    expect(parsed.blocks?.[0]?.text).toContain(MOCK_E2E_FULL_TURN_PROMPT);
   });
 
   it('records fake usage and cost for a completed mock turn', async () => {

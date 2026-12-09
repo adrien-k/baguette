@@ -10,7 +10,7 @@ import { registerSessionsService } from '../feathers/sessions.service.js';
 import { registerAgentsService } from '../feathers/agents.service.js';
 import { registerQueuedMessagesService } from '../feathers/queued-messages.service.js';
 import { useClaudeAgentStub } from '../../test-utils/agent-sdks.js';
-import { setAgentTurnTerminal } from '../agent-turn-patch.js';
+import { notifyAgentStopped, setAgentTurnTerminal } from '../agent-turn-patch.js';
 import { notifyAgentObservers } from '../agent-observers-notify.js';
 import { insertAgentObserver } from '../agents-db.js';
 import { registerReviewAgentTurn } from '../review-agent-turn.js';
@@ -65,6 +65,7 @@ async function insertSubagent(fields) {
     model: 'sonnet',
     current_turn_id: 0,
     parent_agent_id: fields.parent_agent_id ?? primaryId,
+    ...(fields.parent_turn_id != null ? { parent_turn_id: fields.parent_turn_id } : {}),
   });
   if (fields.observed) {
     await insertAgentObserver(db, { agentId: id, observerAgentId: fields.observed });
@@ -1095,7 +1096,435 @@ describe('agent_observers wake-ups', () => {
       const stamped = await db('session_messages')
         .where({ session_id: sessionId, type: 'user', turn_id: 1 })
         .first();
-      expect(stamped.notify_parent_agent_id).toBeNull();
+      expect(stamped.notify_parent_agent_id).toBe(watcherAgentId);
+      expect(Boolean(stamped.notify_parent_delivered)).toBe(true);
+
+      // A subsequent manual stop while idle must not re-deliver the consumed stamp.
+      await notifyAgentStopped(app, await agentRow(primaryId), userId);
+      const rowsAfterStop = await db('session_messages').where({
+        session_id: watcherSessionId,
+        type: 'user',
+      });
+      expect(rowsAfterStop).toHaveLength(1);
+    });
+
+    it('propagates per-turn notify_parent_agent_id when a subagent completes and wakes its parent', async () => {
+      const watcherSessionId = await insertTestSession(db, {
+        user_id: userId,
+        is_global: true,
+        repo_full_name: '',
+        base_branch: '',
+        short_id: 'nprop1',
+        label: 'Global Orchestrator',
+        initial_prompt: 'Watch',
+        status: 'stopped',
+      });
+      const watcherAgentId = await db('agents')
+        .where({ session_id: watcherSessionId, is_primary: 1 })
+        .first()
+        .then((r) => r.id);
+
+      // Turn 1 on primary builder was started by the global agent with per-turn notify_parent.
+      await db('session_messages').insert([
+        {
+          session_id: sessionId,
+          agent_id: primaryId,
+          turn_id: 1,
+          type: 'user',
+          notify_parent_agent_id: watcherAgentId,
+          message_json: JSON.stringify({
+            type: 'user',
+            message: { role: 'user', content: 'Investigate via subagent' },
+          }),
+          agent_sdk: 'claude',
+          model: 'sonnet',
+        },
+        {
+          session_id: sessionId,
+          agent_id: primaryId,
+          turn_id: 1,
+          type: 'assistant',
+          message_json: JSON.stringify({
+            type: 'assistant',
+            message: { role: 'assistant', content: 'Spawned Helper subagent.' },
+          }),
+          agent_sdk: 'claude',
+          model: 'sonnet',
+        },
+      ]);
+      await db('agents')
+        .where({ id: primaryId })
+        .update({ active_turn_id: 1, current_turn_id: 1, status: 'running' });
+
+      // Subagent spawned during turn 1 with notify_parent: true.
+      const subId = await insertSubagent({
+        ref: 2,
+        name: 'Helper',
+        parent_agent_id: primaryId,
+        parent_turn_id: 1,
+        observed: primaryId,
+      });
+
+      // Builder finishes turn 1 -> global agent receives turn 1's message.
+      await setAgentTurnTerminal(app, { id: primaryId, active_turn_id: 1 }, userId, 'completed');
+      let globalRows = await db('session_messages')
+        .where({ session_id: watcherSessionId, type: 'user' })
+        .orderBy('id', 'asc');
+      expect(globalRows).toHaveLength(1);
+      expect(parseUserPayload(globalRows[0]).content).toContain('Spawned Helper subagent.');
+
+      // Subagent finishes -> wakes builder; wake-up message inherits notify_parent_agent_id.
+      await db('agents')
+        .where({ id: subId })
+        .update({ active_turn_id: 1, current_turn_id: 1, status: 'running' });
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: subId,
+        turn_id: 1,
+        type: 'assistant',
+        message_json: JSON.stringify({
+          type: 'assistant',
+          message: { role: 'assistant', content: 'Found root cause in auth.js.' },
+        }),
+        agent_sdk: 'claude',
+        model: 'sonnet',
+      });
+      await setAgentTurnTerminal(app, { id: subId, active_turn_id: 1 }, userId, 'completed');
+
+      const wakeRow = await db('session_messages')
+        .where({ session_id: sessionId, agent_id: primaryId, type: 'user' })
+        .orderBy('id', 'desc')
+        .first();
+      expect(wakeRow.notify_parent_agent_id).toBe(watcherAgentId);
+      expect(Boolean(wakeRow.notify_parent_delivered)).toBe(false);
+
+      // Builder finishes its wake-up turn -> global agent is notified with builder's final answer.
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: primaryId,
+        turn_id: wakeRow.turn_id,
+        type: 'assistant',
+        message_json: JSON.stringify({
+          type: 'assistant',
+          message: { role: 'assistant', content: 'Fixed auth.js based on Helper findings.' },
+        }),
+        agent_sdk: 'claude',
+        model: 'sonnet',
+      });
+      await setAgentTurnTerminal(
+        app,
+        { id: primaryId, active_turn_id: wakeRow.turn_id },
+        userId,
+        'completed'
+      );
+
+      globalRows = await db('session_messages')
+        .where({ session_id: watcherSessionId, type: 'user' })
+        .orderBy('id', 'asc');
+      expect(globalRows).toHaveLength(2);
+      expect(parseUserPayload(globalRows[1]).content).toContain(
+        'Fixed auth.js based on Helper findings.'
+      );
+    });
+
+    it('skips propagation when the watcher already has a persistent observer row on the parent', async () => {
+      const watcherSessionId = await insertTestSession(db, {
+        user_id: userId,
+        is_global: true,
+        repo_full_name: '',
+        base_branch: '',
+        short_id: 'nprop2',
+        label: 'Persistent Global',
+        initial_prompt: 'Watch',
+        status: 'stopped',
+      });
+      const watcherAgentId = await db('agents')
+        .where({ session_id: watcherSessionId, is_primary: 1 })
+        .first()
+        .then((r) => r.id);
+
+      await insertAgentObserver(db, { agentId: primaryId, observerAgentId: watcherAgentId });
+
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: primaryId,
+        turn_id: 1,
+        type: 'user',
+        notify_parent_agent_id: watcherAgentId,
+        message_json: JSON.stringify({
+          type: 'user',
+          message: { role: 'user', content: 'Work' },
+        }),
+        agent_sdk: 'claude',
+        model: 'sonnet',
+      });
+
+      const subId = await insertSubagent({
+        ref: 2,
+        name: 'Helper',
+        parent_agent_id: primaryId,
+        parent_turn_id: 1,
+        observed: primaryId,
+      });
+      await db('agents').where({ id: subId }).update({ active_turn_id: 1, status: 'running' });
+      await setAgentTurnTerminal(app, { id: subId, active_turn_id: 1 }, userId, 'completed');
+
+      const wakeRow = await db('session_messages')
+        .where({ session_id: sessionId, agent_id: primaryId, type: 'user' })
+        .orderBy('id', 'desc')
+        .first();
+      expect(wakeRow.notify_parent_agent_id).toBeNull();
+    });
+
+    it('still wakes the parent when the originating turn watcher session was archived', async () => {
+      const watcherSessionId = await insertTestSession(db, {
+        user_id: userId,
+        is_global: true,
+        repo_full_name: '',
+        base_branch: '',
+        short_id: 'nprop3',
+        label: 'Archived Global',
+        initial_prompt: 'Watch',
+        status: 'stopped',
+      });
+      const watcherAgentId = await db('agents')
+        .where({ session_id: watcherSessionId, is_primary: 1 })
+        .first()
+        .then((r) => r.id);
+
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: primaryId,
+        turn_id: 1,
+        type: 'user',
+        notify_parent_agent_id: watcherAgentId,
+        message_json: JSON.stringify({
+          type: 'user',
+          message: { role: 'user', content: 'Work' },
+        }),
+        agent_sdk: 'claude',
+        model: 'sonnet',
+      });
+
+      const subId = await insertSubagent({
+        ref: 2,
+        name: 'Helper',
+        parent_agent_id: primaryId,
+        parent_turn_id: 1,
+        observed: primaryId,
+      });
+
+      await db('sessions')
+        .where({ id: watcherSessionId })
+        .update({ archived_at: new Date().toISOString() });
+
+      await db('agents').where({ id: subId }).update({ active_turn_id: 1, status: 'running' });
+      await setAgentTurnTerminal(app, { id: subId, active_turn_id: 1 }, userId, 'completed');
+
+      const wakeRow = await db('session_messages')
+        .where({ session_id: sessionId, agent_id: primaryId, type: 'user' })
+        .orderBy('id', 'desc')
+        .first();
+      expect(wakeRow).toBeTruthy();
+      expect(wakeRow.notify_parent_agent_id).toBeNull();
+    });
+
+    it('startSubagent records parent_turn_id from the parent agent active_turn_id', async () => {
+      const configId = await insertTestAgentConfig(db, userId, { sdk: 'claude' });
+      await db('agents').where({ id: primaryId }).update({
+        active_turn_id: 3,
+        current_turn_id: 3,
+        status: 'running',
+        agent_config_id: configId,
+        model: 'sonnet',
+      });
+
+      const result = await app.service('agents').startSubagent(
+        {
+          session_id: sessionId,
+          name: 'SubWithTurn',
+          initial_prompt: 'Do work',
+          parent_agent_id: primaryId,
+          notify_parent: true,
+          wait_for_completion: false,
+        },
+        { user: { id: userId } }
+      );
+
+      const subRow = await agentRow(result.agent_id);
+      expect(subRow.parent_agent_id).toBe(primaryId);
+      expect(subRow.parent_turn_id).toBe(3);
+      const initMsg = await db('session_messages')
+        .where({ session_id: sessionId, agent_id: result.agent_id, type: 'user' })
+        .first();
+      expect(initMsg.parent_turn_id).toBe(3);
+    });
+
+    it('uses follow-up message parent_turn_id over initial subagent parent_turn_id', async () => {
+      const watcherSessionId = await insertTestSession(db, {
+        user_id: userId,
+        is_global: true,
+        repo_full_name: '',
+        base_branch: '',
+        short_id: 'nprop4',
+        label: 'Followup Global',
+        initial_prompt: 'Watch',
+        status: 'stopped',
+      });
+      const watcherAgentId = await db('agents')
+        .where({ session_id: watcherSessionId, is_primary: 1 })
+        .first()
+        .then((r) => r.id);
+
+      // Turn 1 on builder had no watcher; turn 2 had watcherAgentId.
+      await db('session_messages').insert([
+        {
+          session_id: sessionId,
+          agent_id: primaryId,
+          turn_id: 1,
+          type: 'user',
+          message_json: JSON.stringify({
+            type: 'user',
+            message: { role: 'user', content: 'Initial local prompt' },
+          }),
+          agent_sdk: 'claude',
+          model: 'sonnet',
+        },
+        {
+          session_id: sessionId,
+          agent_id: primaryId,
+          turn_id: 2,
+          type: 'user',
+          notify_parent_agent_id: watcherAgentId,
+          message_json: JSON.stringify({
+            type: 'user',
+            message: { role: 'user', content: 'Follow up from global' },
+          }),
+          agent_sdk: 'claude',
+          model: 'sonnet',
+        },
+      ]);
+
+      // Subagent was spawned in turn 1, then received a follow-up from turn 2.
+      const subId = await insertSubagent({
+        ref: 2,
+        name: 'Helper',
+        parent_agent_id: primaryId,
+        parent_turn_id: 1,
+        observed: primaryId,
+      });
+      await db('session_messages').insert([
+        {
+          session_id: sessionId,
+          agent_id: subId,
+          turn_id: 2,
+          type: 'user',
+          parent_turn_id: 2,
+          message_json: JSON.stringify({
+            type: 'user',
+            message: { role: 'user', content: 'Also check Y' },
+          }),
+          agent_sdk: 'claude',
+          model: 'sonnet',
+        },
+        {
+          session_id: sessionId,
+          agent_id: subId,
+          turn_id: 2,
+          type: 'assistant',
+          message_json: JSON.stringify({
+            type: 'assistant',
+            message: { role: 'assistant', content: 'Checked Y.' },
+          }),
+          agent_sdk: 'claude',
+          model: 'sonnet',
+        },
+      ]);
+      await db('agents').where({ id: subId }).update({ active_turn_id: 2, status: 'running' });
+
+      await setAgentTurnTerminal(app, { id: subId, active_turn_id: 2 }, userId, 'completed');
+
+      const wakeRow = await db('session_messages')
+        .where({ session_id: sessionId, agent_id: primaryId, type: 'user' })
+        .orderBy('id', 'desc')
+        .first();
+      expect(wakeRow.notify_parent_agent_id).toBe(watcherAgentId);
+    });
+
+    it('propagates parent_turn_id watcher via notifyMessageParentAgents on one-shot subagent follow-ups', async () => {
+      const watcherSessionId = await insertTestSession(db, {
+        user_id: userId,
+        is_global: true,
+        repo_full_name: '',
+        base_branch: '',
+        short_id: 'nprop5',
+        label: 'OneShot Followup Global',
+        initial_prompt: 'Watch',
+        status: 'stopped',
+      });
+      const watcherAgentId = await db('agents')
+        .where({ session_id: watcherSessionId, is_primary: 1 })
+        .first()
+        .then((r) => r.id);
+
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: primaryId,
+        turn_id: 2,
+        type: 'user',
+        notify_parent_agent_id: watcherAgentId,
+        message_json: JSON.stringify({
+          type: 'user',
+          message: { role: 'user', content: 'Follow up from global' },
+        }),
+        agent_sdk: 'claude',
+        model: 'sonnet',
+      });
+
+      // Subagent without agent_observers; builder sent follow-up with notify_parent: true.
+      const subId = await insertSubagent({
+        ref: 2,
+        name: 'Helper',
+        parent_agent_id: primaryId,
+        parent_turn_id: 1,
+      });
+      await db('session_messages').insert([
+        {
+          session_id: sessionId,
+          agent_id: subId,
+          turn_id: 2,
+          type: 'user',
+          notify_parent_agent_id: primaryId,
+          parent_turn_id: 2,
+          message_json: JSON.stringify({
+            type: 'user',
+            message: { role: 'user', content: 'One-shot follow-up' },
+          }),
+          agent_sdk: 'claude',
+          model: 'sonnet',
+        },
+        {
+          session_id: sessionId,
+          agent_id: subId,
+          turn_id: 2,
+          type: 'assistant',
+          message_json: JSON.stringify({
+            type: 'assistant',
+            message: { role: 'assistant', content: 'One-shot done.' },
+          }),
+          agent_sdk: 'claude',
+          model: 'sonnet',
+        },
+      ]);
+      await db('agents').where({ id: subId }).update({ active_turn_id: 2, status: 'running' });
+
+      await setAgentTurnTerminal(app, { id: subId, active_turn_id: 2 }, userId, 'completed');
+
+      const wakeRow = await db('session_messages')
+        .where({ session_id: sessionId, agent_id: primaryId, type: 'user' })
+        .orderBy('id', 'desc')
+        .first();
+      expect(wakeRow.notify_parent_agent_id).toBe(watcherAgentId);
     });
   });
 });

@@ -818,6 +818,80 @@ describe('baguette session MCP tools', () => {
       expect(out.queued_message_id).toBeTruthy();
     });
 
+    it('CreateAgentMessage stamps parent_turn_id when parent builder messages its subagent', async () => {
+      const parentBuilder = await db('agents')
+        .where({ session_id: sessionId, is_primary: 1 })
+        .first();
+      await db('agents').where({ id: parentBuilder.id }).update({ active_turn_id: 5 });
+      const [subId] = await db('agents').insert({
+        session_id: sessionId,
+        ref: 2,
+        name: 'Sub',
+        agent_type: 'subagent',
+        is_primary: 0,
+        status: 'stopped',
+        agent_config_id: parentBuilder.agent_config_id,
+        agent_sdk: parentBuilder.agent_sdk,
+        model: parentBuilder.model,
+        parent_agent_id: parentBuilder.id,
+        parent_turn_id: 1,
+      });
+
+      const parentTools = buildBaguetteSessionMcpTools({ id: userId }, app, {
+        callerSession: { id: sessionId, is_global: false },
+        callerAgent: { ...parentBuilder, active_turn_id: 5 },
+      });
+      const create = parentTools.find((t) => t.name === 'CreateAgentMessage');
+      const out = parseOk(
+        await create.handler({
+          session_id: sessionId,
+          agent_ref: 2,
+          text: 'follow up',
+        })
+      );
+      expect(out.message_id).toBeTruthy();
+      const row = await db('session_messages').where({ id: out.message_id }).first();
+      expect(row.agent_id).toBe(subId);
+      expect(row.parent_turn_id).toBe(5);
+    });
+
+    it('CreateAgentMessage resolves parent_turn_id from DB when callerAgent snapshot has active_turn_id null', async () => {
+      const parentBuilder = await db('agents')
+        .where({ session_id: sessionId, is_primary: 1 })
+        .first();
+      await db('agents').where({ id: parentBuilder.id }).update({ active_turn_id: 7 });
+      const [subId] = await db('agents').insert({
+        session_id: sessionId,
+        ref: 2,
+        name: 'Sub',
+        agent_type: 'subagent',
+        is_primary: 0,
+        status: 'stopped',
+        agent_config_id: parentBuilder.agent_config_id,
+        agent_sdk: parentBuilder.agent_sdk,
+        model: parentBuilder.model,
+        parent_agent_id: parentBuilder.id,
+        parent_turn_id: 1,
+      });
+
+      const parentTools = buildBaguetteSessionMcpTools({ id: userId }, app, {
+        callerSession: { id: sessionId, is_global: false },
+        callerAgent: { ...parentBuilder, active_turn_id: null },
+      });
+      const create = parentTools.find((t) => t.name === 'CreateAgentMessage');
+      const out = parseOk(
+        await create.handler({
+          session_id: sessionId,
+          agent_ref: 2,
+          text: 'live follow up',
+        })
+      );
+      expect(out.message_id).toBeTruthy();
+      const row = await db('session_messages').where({ id: out.message_id }).first();
+      expect(row.agent_id).toBe(subId);
+      expect(row.parent_turn_id).toBe(7);
+    });
+
     it('rejects a repo-session caller — watching is global-only', async () => {
       const targetId = await insertTestSession(db, {
         user_id: userId,

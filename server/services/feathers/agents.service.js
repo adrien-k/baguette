@@ -36,6 +36,7 @@ import { waitForAgentTurnEnd } from '../wait-for-agent-turn.js';
 import {
   insertAgentObserver,
   isParentAncestorOf,
+  notifyAgentObserverRowChange,
   notifyParentAgentIds,
   upsertReviewNotifyObserver,
 } from '../agents-db.js';
@@ -54,9 +55,6 @@ import {
   killTasksUnderSubagentWorktrees,
   teardownIsolatedSubagentWorktree,
 } from '../subagent-worktree.js';
-
-/** Matches the Usage page "active agents" set: a turn in progress or waiting on the user. */
-const ACTIVE_WATCHED_AGENT_STATUSES = ['running', 'approval'];
 
 function normalizeListAgentTypes(raw) {
   if (raw == null) return [...SESSION_AGENT_TYPES];
@@ -85,6 +83,7 @@ function mapListedAgentRow(row, watching) {
     model: row.model ?? null,
     agent_config_id: row.agent_config_id ?? null,
     parent_agent_id: row.parent_agent_id ?? null,
+    parent_turn_id: row.parent_turn_id ?? null,
     active_turn_id: row.active_turn_id ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -343,6 +342,8 @@ class AgentsService extends KnexService {
       sessionId,
       data.parent_agent_id ?? null
     );
+    const parentAgent = parentAgentId != null ? await getAgentById(db, parentAgentId) : null;
+    const parentTurnId = parentAgent?.active_turn_id ?? null;
     const resolved = await resolveMcpStartSubagentModel(db, params.user.id, {
       session_id: sessionId,
       preset_model_id: data.preset_model_id ?? null,
@@ -365,6 +366,7 @@ class AgentsService extends KnexService {
         model_params: modelParamsStored,
         initial_prompt: initialPrompt,
         ...(parentAgentId != null ? { parent_agent_id: parentAgentId } : {}),
+        ...(parentTurnId != null ? { parent_turn_id: parentTurnId } : {}),
       },
       { ...params, provider: 'rest' }
     );
@@ -424,8 +426,13 @@ class AgentsService extends KnexService {
           model: resolved.model,
           ...(modelParamsStored != null ? { model_params: modelParamsStored } : {}),
           agent_config_id: resolved.agent_config_id,
+          ...(parentTurnId != null ? { parent_turn_id: parentTurnId } : {}),
         },
-        { user: params.user, provider: 'rest' }
+        {
+          user: params.user,
+          provider: 'rest',
+          ...(parentTurnId != null ? { _allowNotifyParentAgent: true } : {}),
+        }
       );
     } catch (err) {
       if (worktreeMeta) {
@@ -526,9 +533,9 @@ class AgentsService extends KnexService {
   }
 
   /**
-   * Agents this agent is subscribed to (`agent_observers.observer_agent_id`) that
-   * are still in a turn (`running` or `approval`) or waiting for a usage-limit
-   * reset on a non-archived session the caller can see.
+   * Agents this agent is subscribed to (`agent_observers.observer_agent_id`) on
+   * non-archived sessions the caller can see, ordered active (`running`,
+   * `approval`, or waiting for a usage-limit reset) first and terminal next.
    */
   async listActiveWatches(data, params) {
     const observerAgentId = Number(data?.observer_agent_id);
@@ -553,11 +560,6 @@ class AgentsService extends KnexService {
       .join('sessions as s', 's.id', 'observed.session_id')
       .leftJoin(pendingResumes, 'qm.agent_id', 'observed.id')
       .where('ao.observer_agent_id', observerAgentId)
-      .where(function activeOrWaitingReset() {
-        this.whereIn('observed.status', ACTIVE_WATCHED_AGENT_STATUSES).orWhereNotNull(
-          'qm.usage_limit_resume_at'
-        );
-      })
       .whereNull('s.archived_at')
       .where(function accessibleSession() {
         this.where('s.user_id', userId).orWhere('s.is_shared', 1);
@@ -574,6 +576,9 @@ class AgentsService extends KnexService {
         's.label as session_label',
         's.is_global as is_global',
         's.repo_id as repo_id'
+      )
+      .orderByRaw(
+        "CASE WHEN observed.status IN ('running', 'approval') OR qm.usage_limit_resume_at IS NOT NULL THEN 0 ELSE 1 END ASC"
       )
       .orderBy('s.label', 'asc')
       .orderBy('observed.ref', 'asc');
@@ -594,6 +599,46 @@ class AgentsService extends KnexService {
         repo_id: row.repo_id ?? null,
       })),
     };
+  }
+
+  /** Remove an `agent_observers` subscription for an owned observer session. */
+  async unwatch(data, params) {
+    const observerAgentId = Number(data?.observer_agent_id);
+    const agentId = Number(data?.agent_id);
+    if (!Number.isFinite(observerAgentId)) throw new BadRequest('observer_agent_id is required');
+    if (!Number.isFinite(agentId)) throw new BadRequest('agent_id is required');
+
+    const db = this.app.get('db');
+    const observer = await getAgentById(db, observerAgentId);
+    if (!observer) throw new NotFound('Agent not found');
+    const observerSession = await this.app
+      .service('sessions')
+      .get(observer.session_id, { user: params.user });
+    if (String(observerSession.user_id) !== String(params.user?.id)) {
+      throw new NotFound('Session not found');
+    }
+
+    const removedRows = await db('agent_observers')
+      .where({ agent_id: agentId, observer_agent_id: observerAgentId })
+      .select('id', 'agent_id', 'observer_agent_id');
+    if (removedRows.length) {
+      await db('agent_observers')
+        .whereIn(
+          'id',
+          removedRows.map((row) => row.id)
+        )
+        .delete();
+      for (const row of removedRows) {
+        notifyAgentObserverRowChange({
+          event: 'removed',
+          id: row.id,
+          agent_id: row.agent_id,
+          observer_agent_id: row.observer_agent_id,
+        });
+      }
+    }
+
+    return { ok: true, removed: removedRows.length };
   }
 
   async startReview(data, params) {
@@ -760,6 +805,7 @@ const CREATE_FIELDS = [
   'initial_prompt',
   'name',
   'parent_agent_id',
+  'parent_turn_id',
   // Naming-only hint for secondary builders; consumed by resolveSecondaryBuilderName.
   'naming_prompt',
 ];
@@ -979,8 +1025,17 @@ async function validateCreate(context) {
         context.data.parent_agent_id
       );
     }
+    if (context.data.parent_turn_id != null) {
+      const turnId = Number(context.data.parent_turn_id);
+      if (Number.isInteger(turnId) && turnId > 0) {
+        context.data.parent_turn_id = turnId;
+      } else {
+        delete context.data.parent_turn_id;
+      }
+    }
   } else {
     delete context.data.parent_agent_id;
+    delete context.data.parent_turn_id;
     delete context.data.notify_parent;
   }
   if (agent_type === 'builder') {
@@ -1171,6 +1226,7 @@ export function registerAgentsService(app, path = 'agents') {
       'awaitAgent',
       'listAgents',
       'listActiveWatches',
+      'unwatch',
       'startReview',
       'continueReview',
       'setPrimary',

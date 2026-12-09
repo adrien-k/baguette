@@ -63,7 +63,7 @@ beforeEach(async () => {
 });
 
 describe('agents.listActiveWatches', () => {
-  it('returns running and waiting agents this agent watches', async () => {
+  it('returns watched agents ordered with active first and terminal next', async () => {
     const configId = (await db('agents').where({ id: primaryId }).first()).agent_config_id;
     const [reviewerId] = await db('agents').insert({
       session_id: sessionId,
@@ -107,7 +107,7 @@ describe('agents.listActiveWatches', () => {
       .listActiveWatches({ observer_agent_id: primaryId }, params(user));
 
     expect(result.observer_agent_id).toBe(primaryId);
-    expect(result.watches.map((row) => row.agent_id).sort()).toEqual([reviewerId, workerId].sort());
+    expect(result.watches.map((row) => row.agent_id)).toEqual([reviewerId, workerId, idleId]);
     const worker = result.watches.find((row) => row.agent_id === workerId);
     expect(worker).toMatchObject({
       session_id: other.id,
@@ -119,6 +119,32 @@ describe('agents.listActiveWatches', () => {
     });
     const reviewer = result.watches.find((row) => row.agent_id === reviewerId);
     expect(reviewer).toMatchObject({ status: 'approval', session_id: sessionId });
+    const idle = result.watches.find((row) => row.agent_id === idleId);
+    expect(idle).toMatchObject({ status: 'stopped', session_id: other.id });
+  });
+
+  it('unwatch removes the observer row for the session owner', async () => {
+    const configId = (await db('agents').where({ id: primaryId }).first()).agent_config_id;
+    const other = await sessionWithBuilder({
+      user_id: user.id,
+      repo_id: (await db('sessions').where({ id: sessionId }).first()).repo_id,
+      short_id: 'wat5',
+      label: 'Watched',
+      status: 'completed',
+      agent_config_id: configId,
+    });
+    const workerId = (await db('agents').where({ session_id: other.id, is_primary: 1 }).first()).id;
+    await insertAgentObserver(db, { agentId: workerId, observerAgentId: primaryId });
+
+    const res = await app
+      .service('agents')
+      .unwatch({ observer_agent_id: primaryId, agent_id: workerId }, params(user));
+    expect(res).toEqual({ ok: true, removed: 1 });
+
+    const remaining = await app
+      .service('agents')
+      .listActiveWatches({ observer_agent_id: primaryId }, params(user));
+    expect(remaining.watches).toEqual([]);
   });
 
   it('includes stopped watched agents waiting on a scheduled usage-limit resume', async () => {

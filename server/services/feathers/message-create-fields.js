@@ -3,7 +3,7 @@ import { resolveTurnModel } from '../../../shared/turn-model.js';
 import { loadOwnedAgentConfig } from '../agent-config-resolver.js';
 import { getPrimaryBuilderAgent } from '../agents-db.js';
 import { getSdkPlugin } from '../../agent-sdks/registry.js';
-import { assertNotifyParentAgent } from '../message-notify-parent.js';
+import { assertNotifyParentAgent, sanitizeParentTurnId } from '../message-notify-parent.js';
 
 /** Row column value for an agent config id: integer, or null. */
 function coerceAgentConfigId(raw) {
@@ -158,12 +158,16 @@ export async function requireMessageIdentity(context) {
 
   if (context.params.provider && !context.params._allowNotifyParentAgent) {
     delete data.notify_parent_agent_id;
-  } else if (data.notify_parent_agent_id != null && userId) {
-    await assertNotifyParentAgent(db, {
-      parentAgentId: data.notify_parent_agent_id,
-      observedAgentId: data.agent_id,
-      userId,
-    });
+    delete data.parent_turn_id;
+  } else {
+    if (data.notify_parent_agent_id != null && userId) {
+      await assertNotifyParentAgent(db, {
+        parentAgentId: data.notify_parent_agent_id,
+        observedAgentId: data.agent_id,
+        userId,
+      });
+    }
+    sanitizeParentTurnId(data);
   }
   if (context.params.provider && !context.params._allowOriginQueuedMessage) {
     delete data.origin_queued_message_id;
@@ -206,12 +210,16 @@ export async function requireQueuedMessageIdentity(context) {
   const userId = context.params.user?.id;
   if (context.params.provider && !context.params._allowNotifyParentAgent) {
     delete data.notify_parent_agent_id;
-  } else if (data.notify_parent_agent_id != null && userId) {
-    await assertNotifyParentAgent(db, {
-      parentAgentId: data.notify_parent_agent_id,
-      observedAgentId: data.agent_id,
-      userId,
-    });
+    delete data.parent_turn_id;
+  } else {
+    if (data.notify_parent_agent_id != null && userId) {
+      await assertNotifyParentAgent(db, {
+        parentAgentId: data.notify_parent_agent_id,
+        observedAgentId: data.agent_id,
+        userId,
+      });
+    }
+    sanitizeParentTurnId(data);
   }
   if (context.params.provider && !context.params._allowOriginQueuedMessage) {
     delete data.origin_queued_message_id;

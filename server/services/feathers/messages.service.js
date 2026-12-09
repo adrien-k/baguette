@@ -18,7 +18,11 @@ import {
 } from '../agent-observers-notify.js';
 import { rejectNonMcpMessageToSubagentBuilder } from '../agent-subagent-messages.js';
 import { primeReviewerUserMessageCreate } from '../reviewer-turn-prime.js';
-import { copyNotifyParentAgentId, copyOriginQueuedMessageId } from '../message-notify-parent.js';
+import {
+  copyNotifyParentAgentId,
+  copyOriginQueuedMessageId,
+  copyParentTurnId,
+} from '../message-notify-parent.js';
 
 /**
  * Messages service (table: session_messages). Scoped by session; access restricted to sessions owned by params.user.
@@ -59,6 +63,7 @@ async function queueTurnMessage(context) {
         : {}),
       ...copyNotifyParentAgentId(context.data),
       ...copyOriginQueuedMessageId(context.data),
+      ...copyParentTurnId(context.data),
     },
     { user: context.params.user }
   );

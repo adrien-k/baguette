@@ -29,6 +29,7 @@ import {
 } from '../../shared/turn-model.js';
 import { sessionMessageIdentity } from './feathers/message-create-fields.js';
 import { lastPersistedAgentError, normalizeAgentErrorMessage } from './agent-error-message.js';
+import { isGlobalSession } from '../../shared/session-scope.js';
 
 function textFromBlocks(blocks) {
   if (!Array.isArray(blocks)) return null;
@@ -264,6 +265,100 @@ async function countQueuedTurnMessages(db, agentId) {
   return Number(row?.count ?? 0);
 }
 
+async function resolveSubagentParentTurnId(
+  db,
+  observedAgent,
+  { turnId = null, fallbackParentTurnId = null } = {}
+) {
+  if (turnId != null) {
+    const msg = await db('session_messages')
+      .where({
+        session_id: observedAgent.session_id,
+        agent_id: observedAgent.id,
+        turn_id: turnId,
+        type: 'user',
+      })
+      .whereNotNull('parent_turn_id')
+      .orderBy('id', 'desc')
+      .select('parent_turn_id')
+      .first();
+    if (msg?.parent_turn_id != null) return Number(msg.parent_turn_id);
+  }
+  const fallback = fallbackParentTurnId ?? observedAgent.parent_turn_id;
+  return fallback != null ? Number(fallback) : null;
+}
+
+/**
+ * When a subagent finishes and wakes its parent agent (`observer`), propagate any
+ * per-turn `notify_parent_agent_id` from the parent turn that spawned or messaged
+ * this subagent onto the wake-up message so the original watcher (e.g. a global
+ * orchestrator) receives the parent's end-of-turn response once it finishes
+ * handling the subagent.
+ */
+async function resolvePropagatedTurnParentAgentId(
+  db,
+  observedAgent,
+  observer,
+  userId,
+  { turnId = null, fallbackParentTurnId = null } = {}
+) {
+  if (
+    observedAgent.agent_type !== 'subagent' ||
+    observedAgent.parent_agent_id == null ||
+    Number(observer.id) !== Number(observedAgent.parent_agent_id)
+  ) {
+    return null;
+  }
+
+  const parentTurnId = await resolveSubagentParentTurnId(db, observedAgent, {
+    turnId,
+    fallbackParentTurnId,
+  });
+  if (parentTurnId == null) return null;
+
+  const turnMessages = await db('session_messages')
+    .where({
+      session_id: observedAgent.session_id,
+      agent_id: observer.id,
+      turn_id: parentTurnId,
+      type: 'user',
+    })
+    .whereNotNull('notify_parent_agent_id')
+    .orderBy('id', 'desc')
+    .select('notify_parent_agent_id');
+  if (!turnMessages.length) return null;
+
+  const existingObservers = await db('agent_observers')
+    .where({ agent_id: observer.id })
+    .select('observer_agent_id');
+  const existingObserverIds = new Set(existingObservers.map((r) => Number(r.observer_agent_id)));
+
+  const seen = new Set();
+  for (const row of turnMessages) {
+    const candidateId = Number(row.notify_parent_agent_id);
+    if (!Number.isFinite(candidateId) || seen.has(candidateId)) continue;
+    seen.add(candidateId);
+    if (candidateId === Number(observer.id) || candidateId === Number(observedAgent.id)) continue;
+    if (existingObserverIds.has(candidateId)) continue;
+
+    const target = await db('agents').where({ id: candidateId }).first();
+    if (!target) continue;
+    const targetSession = await db('sessions')
+      .where({ id: target.session_id, user_id: userId })
+      .whereNull('archived_at')
+      .first();
+    if (!targetSession) continue;
+    if (
+      Number(target.session_id) !== Number(observer.session_id) &&
+      !isGlobalSession(targetSession)
+    ) {
+      continue;
+    }
+    return candidateId;
+  }
+  return null;
+}
+
 /**
  * Inject a `baguette` user message into every observer session. Internal call —
  * bypasses subagent MCP-only guards (provider-less params) and starts/queues the
@@ -319,6 +414,12 @@ export async function notifyAgentObservers(
         message: { role: 'user', content },
       });
 
+      const propagatedParentId = !awaitingUser
+        ? await resolvePropagatedTurnParentAgentId(db, observedAgent, observer, userId, {
+            turnId: summaryTurnId,
+          })
+        : null;
+
       await app.service('messages').create(
         {
           session_id: observer.session_id,
@@ -326,6 +427,7 @@ export async function notifyAgentObservers(
           subtype: 'baguette',
           message_json: JSON.stringify(payload),
           ...sessionMessageIdentity(observer),
+          ...(propagatedParentId != null ? { notify_parent_agent_id: propagatedParentId } : {}),
         },
         { provider: undefined, user: { id: userId }, _skipObserverNotify: true }
       );
@@ -405,6 +507,7 @@ export async function notifyMessageParentAgents(
       session_id: observedAgent.session_id,
       agent_id: observedAgent.id,
       type: 'user',
+      notify_parent_delivered: false,
     })
     .whereNotNull('notify_parent_agent_id');
   if (summaryTurnId != null) sentQuery = sentQuery.andWhere({ turn_id: summaryTurnId });
@@ -462,6 +565,19 @@ export async function notifyMessageParentAgents(
     const parentSession = parent ? parentSessionById.get(Number(parent.session_id)) : null;
     if (!parent || !parentSession || parentSession.archived_at) continue;
     try {
+      const parentMessageRow = [...sentRows, ...queuedRows].find(
+        (row) => Number(row.notify_parent_agent_id) === parentId && row.parent_turn_id != null
+      );
+      const propagatedParentId = await resolvePropagatedTurnParentAgentId(
+        db,
+        observedAgent,
+        parent,
+        userId,
+        {
+          turnId: summaryTurnId,
+          fallbackParentTurnId: parentMessageRow?.parent_turn_id ?? null,
+        }
+      );
       const payload = normalizeUserPayloadForStorage({
         type: 'user',
         source: 'baguette',
@@ -476,6 +592,7 @@ export async function notifyMessageParentAgents(
           subtype: 'baguette',
           message_json: JSON.stringify(payload),
           ...sessionMessageIdentity(parent),
+          ...(propagatedParentId != null ? { notify_parent_agent_id: propagatedParentId } : {}),
         },
         { provider: undefined, user: { id: userId }, _skipObserverNotify: true }
       );
@@ -504,7 +621,7 @@ export async function notifyMessageParentAgents(
               .filter((row) => deliveredParentIds.has(Number(row.notify_parent_agent_id)))
               .map((row) => row.id)
           )
-          .update({ notify_parent_agent_id: null });
+          .update({ notify_parent_delivered: true });
       }
       if (queuedRows.length) {
         await db('queued_messages')

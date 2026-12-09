@@ -6,7 +6,11 @@ import { DEFAULT_PAGINATE } from '../../config.js';
 import logger from '../../logger.js';
 import { requireQueuedMessageIdentity } from './message-identity.js';
 import { getPrimaryBuilderAgent } from '../agents-db.js';
-import { copyNotifyParentAgentId, copyOriginQueuedMessageId } from '../message-notify-parent.js';
+import {
+  copyNotifyParentAgentId,
+  copyOriginQueuedMessageId,
+  copyParentTurnId,
+} from '../message-notify-parent.js';
 import { buildUserTurnMessageJson } from './message-create-fields.js';
 import { USAGE_LIMIT_RESUME_PROMPT } from '../../lib/usage-limit.js';
 
@@ -59,6 +63,7 @@ class QueuedMessagesService extends KnexService {
             ...(row.notify_parent_agent_id != null
               ? { notify_parent_agent_id: row.notify_parent_agent_id }
               : {}),
+            ...copyParentTurnId(row),
           },
           {
             provider: 'rest',
@@ -102,6 +107,7 @@ class QueuedMessagesService extends KnexService {
         ...(data.agent_config_id != null ? { agent_config_id: data.agent_config_id } : {}),
         ...copyNotifyParentAgentId(data),
         ...copyOriginQueuedMessageId(data),
+        ...copyParentTurnId(data),
       },
       { user: params.user }
     );
@@ -195,6 +201,7 @@ const queuedMessagesHooks = {
         'agent_config_id',
         'notify_parent_agent_id',
         'origin_queued_message_id',
+        'parent_turn_id',
       ]),
       validateSessionOwnership,
       normalizeInternalCreate,
@@ -213,6 +220,7 @@ const queuedMessagesHooks = {
         'agent_config_id',
         'notify_parent_agent_id',
         'origin_queued_message_id',
+        'parent_turn_id',
       ]),
       requireQueuedMessageIdentity,
       validateSessionOwnership,

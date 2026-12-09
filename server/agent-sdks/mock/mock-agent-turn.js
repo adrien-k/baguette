@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { resolveDataDirRelativePath } from '../../config.js';
 import { agentWorktreeCwd } from '../../services/subagent-worktree.js';
 import {
+  mockAgentCommandsMessage,
   mockAgentFullTurnClosingMessage,
   MOCK_E2E_QUICK_TURN_PROMPT,
   MOCK_E2E_QUICK_TURN_SUMMARY,
@@ -25,6 +26,15 @@ import {
   MOCK_E2E_TELEGRAM_INBOUND_REPLY,
   MOCK_E2E_TELEGRAM_OUTBOUND_SUMMARY,
   MOCK_E2E_TELEGRAM_OUTBOUND_TEXT,
+  MOCK_E2E_SUBAGENT_NOTIFY_PROMPT,
+  MOCK_E2E_SUBAGENT_NOTIFY_SUMMARY,
+  MOCK_E2E_GLOBAL_CREATE_SESSION_SUMMARY,
+  MOCK_E2E_GLOBAL_FOLLOWUP_SENT_SUMMARY,
+  MOCK_E2E_SUBAGENT_FOLLOWUP_PROMPT,
+  MOCK_E2E_SUBAGENT_FOLLOWUP_DISPATCHED_SUMMARY,
+  MOCK_E2E_SUBAGENT_FOLLOWUP_TURN_PROMPT,
+  MOCK_E2E_SUBAGENT_FOLLOWUP_TURN_SUMMARY,
+  MOCK_E2E_SUBAGENT_WAKEUP_SUMMARY,
   MOCK_E2E_SESSION_FILES_OUTPUT_NAME,
   MOCK_E2E_SESSION_FILES_SUMMARY,
   MOCK_REVIEW_ISSUES,
@@ -35,6 +45,8 @@ import { createGitPushTool } from '../../services/mcp/tools/git-push.js';
 import { createTelegramSendMessageTool } from '../../services/mcp/tools/telegram-send-message.js';
 import { createListReposTool } from '../../services/mcp/tools/list-repos.js';
 import { createCreateSessionTool } from '../../services/mcp/tools/create-session.js';
+import { createSearchSessionsTool } from '../../services/mcp/tools/search-sessions.js';
+import { createCreateAgentMessageTool } from '../../services/mcp/tools/create-agent-message.js';
 import {
   createListSessionFilesTool,
   createReadSessionFileTool,
@@ -61,12 +73,12 @@ function parseNonNegativeMs(raw, fallback) {
 
 function mockSleepMs() {
   const raw = process.env.MOCK_AGENT_SLEEP_MS ?? process.env.DUMMY_AGENT_SLEEP_MS;
-  return parseNonNegativeMs(raw, 5000);
+  return parseNonNegativeMs(raw, 2500);
 }
 
 /** Pause between tool completions and before the assistant message (UI pacing). */
 function mockStepDelayMs() {
-  return parseNonNegativeMs(process.env.MOCK_AGENT_STEP_DELAY_MS, 600);
+  return parseNonNegativeMs(process.env.MOCK_AGENT_STEP_DELAY_MS, 300);
 }
 
 function delay(ms, abortSignal) {
@@ -366,11 +378,35 @@ async function runMockGitPushE2eTurn({
   return {};
 }
 
+async function findMockPresetId(db, userId, { context = 'subagent' } = {}) {
+  const allowCol = context === 'new_session' ? 'p.for_new_sessions' : 'p.for_subagents';
+  const rows = await db('agent_model_presets as p')
+    .join('agent_configs as c', 'c.id', 'p.agent_config_id')
+    .where({ 'p.user_id': userId, 'p.enabled': 1, 'c.sdk': 'mock' })
+    .whereNull('c.deleted_at')
+    .where(allowCol, 1)
+    .orderBy('p.id', 'asc')
+    .select('p.id', 'p.description');
+  const e2e = rows.find((r) =>
+    String(r.description ?? '').includes(MOCK_E2E_SUBAGENT_PRESET_DESCRIPTION)
+  );
+  return (e2e ?? rows[0])?.id ?? null;
+}
+
 /**
  * Primary builder turn: real StartSubagent (MCP flag) for e2e session-agent coverage.
  * @param {import('../../shared/message-stream-writer.ts').MessageStreamWriter} writer
  */
-async function runMockSubagentE2eTurn({ app, session, userId, writer, abortSignal, turnId }) {
+async function runMockSubagentE2eTurn({
+  app,
+  session,
+  userId,
+  writer,
+  abortSignal,
+  turnId,
+  notifyParent = false,
+  summary = MOCK_E2E_SUBAGENT_SUMMARY,
+}) {
   await writer.appendThinking('Calling StartSubagent for e2e…');
   await delay(mockStepDelayMs(), abortSignal);
 
@@ -379,6 +415,7 @@ async function runMockSubagentE2eTurn({ app, session, userId, writer, abortSigna
   const toolArgs = {
     name: MOCK_E2E_SUBAGENT_NAME,
     initial_prompt: MOCK_E2E_QUICK_TURN_PROMPT,
+    ...(notifyParent ? { notify_parent: true, attach: false } : {}),
   };
   await writer.startTool(callId, 'mcp__baguette__StartSubagent', toolArgs);
   try {
@@ -387,15 +424,10 @@ async function runMockSubagentE2eTurn({ app, session, userId, writer, abortSigna
     const mode = normalizeSubagentDefaultMode(settings.mode);
     let preset_model_id;
     if (mode === SUBAGENT_DEFAULT_PRESET) {
-      const preset = await db('agent_model_presets')
-        .where({ user_id: userId })
-        .where('description', 'like', `%${MOCK_E2E_SUBAGENT_PRESET_DESCRIPTION}%`)
-        .orderBy('id', 'asc')
-        .first();
-      if (!preset) {
+      preset_model_id = await findMockPresetId(db, userId, { context: 'subagent' });
+      if (preset_model_id == null) {
         throw new Error('No e2e subagent preset configured');
       }
-      preset_model_id = preset.id;
     }
     const parentAgent = await db('agents').where({ session_id: session.id, is_primary: 1 }).first();
     const result = await app.service('agents').startSubagent(
@@ -404,6 +436,7 @@ async function runMockSubagentE2eTurn({ app, session, userId, writer, abortSigna
         name: MOCK_E2E_SUBAGENT_NAME,
         initial_prompt: MOCK_E2E_QUICK_TURN_PROMPT,
         wait_for_completion: false,
+        ...(notifyParent ? { notify_parent: true } : {}),
         ...(parentAgent?.id != null ? { parent_agent_id: parentAgent.id } : {}),
         ...(preset_model_id != null ? { preset_model_id } : {}),
       },
@@ -433,7 +466,174 @@ async function runMockSubagentE2eTurn({ app, session, userId, writer, abortSigna
   }
   await delay(mockStepDelayMs(), abortSignal);
 
-  await writer.appendAssistantText(MOCK_E2E_SUBAGENT_SUMMARY);
+  await writer.appendAssistantText(summary);
+  await writer.flushAssistant();
+  await persistMockTurnResult(writer);
+  return {};
+}
+
+async function runMockGlobalCreateSubagentSessionTurn({
+  app,
+  session,
+  agent,
+  userId,
+  writer,
+  abortSignal,
+  turnId,
+}) {
+  const user = await app.service('users').get(userId, {});
+  const accountCtx = createAccountContext(user, app, {
+    callerSession: session,
+    callerAgent: agent ? { ...agent, active_turn_id: turnId } : null,
+  });
+  const callSuffix = turnId != null ? String(turnId) : String(Date.now());
+
+  const listReposResult = await createListReposTool(accountCtx).handler({});
+  await runMockTool(writer, abortSignal, {
+    callId: `mock-global-list-repos-${callSuffix}`,
+    name: 'mcp__baguette__ListRepos',
+    args: {},
+    rawResult: unwrapMcpToolResultText(listReposResult),
+    isError: !baguetteMcpToolSucceeded(listReposResult),
+  });
+
+  const parsedRepos = JSON.parse(unwrapMcpToolResultText(listReposResult) || '{}');
+  const firstRepo = parsedRepos?.repos?.[0];
+  if (!firstRepo?.id) {
+    throw new Error('No repository available for global CreateSession e2e turn');
+  }
+
+  const db = app.get('db');
+  const settings = await resolveEffectiveSubagentDefaultSettings(db, userId);
+  const mode = normalizeSubagentDefaultMode(settings.mode);
+  let preset_model_id;
+  if (mode === SUBAGENT_DEFAULT_PRESET) {
+    preset_model_id = await findMockPresetId(db, userId, { context: 'new_session' });
+  }
+
+  const createArgs = {
+    repo_id: firstRepo.id,
+    base_branch: firstRepo.default_branch || 'main',
+    initial_prompt: MOCK_E2E_SUBAGENT_NOTIFY_PROMPT,
+    notify_parent: true,
+    ...(preset_model_id != null ? { preset_model_id } : {}),
+  };
+  const createResult = await createCreateSessionTool(accountCtx).handler(createArgs);
+  await runMockTool(writer, abortSignal, {
+    callId: `mock-global-create-session-${callSuffix}`,
+    name: 'mcp__baguette__CreateSession',
+    args: createArgs,
+    rawResult: unwrapMcpToolResultText(createResult),
+    isError: !baguetteMcpToolSucceeded(createResult),
+  });
+
+  await writer.appendAssistantText(MOCK_E2E_GLOBAL_CREATE_SESSION_SUMMARY);
+  await writer.flushAssistant();
+  await persistMockTurnResult(writer);
+  return {};
+}
+
+async function runMockGlobalFollowupSubagentTurn({
+  app,
+  session,
+  agent,
+  userId,
+  writer,
+  abortSignal,
+  turnId,
+}) {
+  const user = await app.service('users').get(userId, {});
+  const accountCtx = createAccountContext(user, app, {
+    callerSession: session,
+    callerAgent: agent ? { ...agent, active_turn_id: turnId } : null,
+  });
+  const callSuffix = turnId != null ? String(turnId) : String(Date.now());
+
+  const searchArgs = { is_global: false, limit: 10 };
+  const searchResult = await createSearchSessionsTool(accountCtx).handler(searchArgs);
+  await runMockTool(writer, abortSignal, {
+    callId: `mock-global-search-sessions-${callSuffix}`,
+    name: 'mcp__baguette__SearchSessions',
+    args: searchArgs,
+    rawResult: unwrapMcpToolResultText(searchResult),
+    isError: !baguetteMcpToolSucceeded(searchResult),
+  });
+
+  const parsedSearch = JSON.parse(unwrapMcpToolResultText(searchResult) || '{}');
+  const childSession = (parsedSearch?.sessions ?? [])[0];
+  if (!childSession?.id) {
+    throw new Error('No child repo session found for global follow-up e2e turn');
+  }
+
+  const msgArgs = {
+    session_id: childSession.id,
+    text: MOCK_E2E_SUBAGENT_FOLLOWUP_PROMPT,
+    notify_parent: true,
+  };
+  const msgResult = await createCreateAgentMessageTool(accountCtx).handler(msgArgs);
+  await runMockTool(writer, abortSignal, {
+    callId: `mock-global-followup-msg-${callSuffix}`,
+    name: 'mcp__baguette__CreateAgentMessage',
+    args: msgArgs,
+    rawResult: unwrapMcpToolResultText(msgResult),
+    isError: !baguetteMcpToolSucceeded(msgResult),
+  });
+
+  await writer.appendAssistantText(MOCK_E2E_GLOBAL_FOLLOWUP_SENT_SUMMARY);
+  await writer.flushAssistant();
+  await persistMockTurnResult(writer);
+  return {};
+}
+
+async function runMockSubagentFollowupTurn({
+  app,
+  session,
+  agent,
+  userId,
+  writer,
+  abortSignal,
+  turnId,
+}) {
+  const db = app.get('db');
+  const user = await app.service('users').get(userId, {});
+  const activeAgent = agent ? { ...agent, active_turn_id: turnId } : null;
+  const accountCtx = createAccountContext(user, app, {
+    callerSession: session,
+    callerAgent: activeAgent,
+  });
+  const callSuffix = turnId != null ? String(turnId) : String(Date.now());
+
+  const subagent = await db('agents')
+    .where({ session_id: session.id, agent_type: 'subagent', parent_agent_id: agent.id })
+    .orderBy('id', 'desc')
+    .first();
+  if (!subagent) {
+    throw new Error('No subagent found for follow-up e2e turn');
+  }
+
+  const msgArgs = {
+    session_id: session.id,
+    agent_ref: subagent.ref,
+    text: MOCK_E2E_SUBAGENT_FOLLOWUP_TURN_PROMPT,
+  };
+  const msgResult = await createCreateAgentMessageTool(accountCtx).handler(msgArgs);
+  await runMockTool(writer, abortSignal, {
+    callId: `mock-builder-followup-subagent-${callSuffix}`,
+    name: 'mcp__baguette__CreateAgentMessage',
+    args: msgArgs,
+    rawResult: unwrapMcpToolResultText(msgResult),
+    isError: !baguetteMcpToolSucceeded(msgResult),
+  });
+
+  await writer.appendAssistantText(MOCK_E2E_SUBAGENT_FOLLOWUP_DISPATCHED_SUMMARY);
+  await writer.flushAssistant();
+  await persistMockTurnResult(writer);
+  return {};
+}
+
+async function runMockSimpleTextTurn({ writer, abortSignal, text }) {
+  await delay(mockStepDelayMs(), abortSignal);
+  await writer.appendAssistantText(text);
   await writer.flushAssistant();
   await persistMockTurnResult(writer);
   return {};
@@ -632,6 +832,13 @@ export async function runMockAgentTurn({
   if (scenario === 'quick') {
     return runMockQuickTurn({ writer, abortSignal });
   }
+  if (scenario === 'commands') {
+    return runMockSimpleTextTurn({
+      writer,
+      abortSignal,
+      text: mockAgentCommandsMessage(),
+    });
+  }
   if (scenario === 'loop-context') {
     return runMockLoopContextTurn({ writer, abortSignal, modelPrompt, userPrompt });
   }
@@ -640,6 +847,68 @@ export async function runMockAgentTurn({
       throw new Error('subagent-e2e mock turn requires app and userId');
     }
     return runMockSubagentE2eTurn({ app, session, userId, writer, abortSignal, turnId });
+  }
+  if (scenario === 'subagent-notify-e2e') {
+    if (!app || userId == null) {
+      throw new Error('subagent-notify-e2e mock turn requires app and userId');
+    }
+    return runMockSubagentE2eTurn({
+      app,
+      session,
+      userId,
+      writer,
+      abortSignal,
+      turnId,
+      notifyParent: true,
+      summary: MOCK_E2E_SUBAGENT_NOTIFY_SUMMARY,
+    });
+  }
+  if (scenario === 'global-create-subagent-session-e2e') {
+    return runMockGlobalCreateSubagentSessionTurn({
+      app,
+      session,
+      agent,
+      userId,
+      writer,
+      abortSignal,
+      turnId,
+    });
+  }
+  if (scenario === 'global-followup-subagent-e2e') {
+    return runMockGlobalFollowupSubagentTurn({
+      app,
+      session,
+      agent,
+      userId,
+      writer,
+      abortSignal,
+      turnId,
+    });
+  }
+  if (scenario === 'subagent-followup-e2e') {
+    return runMockSubagentFollowupTurn({
+      app,
+      session,
+      agent,
+      userId,
+      writer,
+      abortSignal,
+      turnId,
+    });
+  }
+  if (scenario === 'subagent-followup-turn-e2e') {
+    return runMockSimpleTextTurn({
+      writer,
+      abortSignal,
+      text: MOCK_E2E_SUBAGENT_FOLLOWUP_TURN_SUMMARY,
+    });
+  }
+  if (scenario === 'subagent-wakeup-e2e') {
+    return runMockSimpleTextTurn({
+      writer,
+      abortSignal,
+      text: MOCK_E2E_SUBAGENT_WAKEUP_SUMMARY,
+    });
   }
   if (scenario === 'plan-create') {
     return runMockPlanCreateTurn({ writer, abortSignal });

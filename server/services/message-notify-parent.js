@@ -86,7 +86,7 @@ export async function stampNotifyParentAgent(
   if (resolved.sent) {
     await db('session_messages')
       .where({ id: resolved.sent.id })
-      .update({ notify_parent_agent_id: parentAgentId });
+      .update({ notify_parent_agent_id: parentAgentId, notify_parent_delivered: false });
   }
   return resolved;
 }
@@ -124,4 +124,19 @@ export function copyNotifyParentAgentId(row) {
 export function copyOriginQueuedMessageId(row) {
   if (row?.origin_queued_message_id == null) return {};
   return { origin_queued_message_id: row.origin_queued_message_id };
+}
+
+export function copyParentTurnId(row) {
+  if (row?.parent_turn_id == null) return {};
+  return { parent_turn_id: row.parent_turn_id };
+}
+
+export function sanitizeParentTurnId(data) {
+  if (data?.parent_turn_id == null) return;
+  const turnId = Number(data.parent_turn_id);
+  if (Number.isInteger(turnId) && turnId > 0) {
+    data.parent_turn_id = turnId;
+  } else {
+    delete data.parent_turn_id;
+  }
 }

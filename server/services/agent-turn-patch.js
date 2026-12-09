@@ -136,9 +136,11 @@ export async function notifyAgentStopped(app, agent, userId, { excludeObserverAg
 export async function setAgentActiveTurnId(app, agent, userId, turnId) {
   if (!agent?.id || turnId == null) return;
   await patchAgentInternal(app, agent.id, { active_turn_id: turnId }, userId);
+  agent.active_turn_id = turnId;
 }
 
 export async function clearAgentActiveTurnId(app, agent, userId) {
   if (!agent?.id) return;
   await patchAgentInternal(app, agent.id, { active_turn_id: null }, userId);
+  agent.active_turn_id = null;
 }

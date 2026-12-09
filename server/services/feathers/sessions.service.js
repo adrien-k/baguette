@@ -2481,6 +2481,7 @@ export class SessionsService extends KnexService {
         ...(queued.notify_parent_agent_id != null
           ? { notify_parent_agent_id: queued.notify_parent_agent_id }
           : {}),
+        ...(queued.parent_turn_id != null ? { parent_turn_id: queued.parent_turn_id } : {}),
       },
       params
     );

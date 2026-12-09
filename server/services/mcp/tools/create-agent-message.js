@@ -20,13 +20,20 @@ export async function executeCreateAgentMessageAction(app, userId, pendingAction
     agent_id,
     target_meta,
     notify_parent_agent_id,
+    parent_turn_id,
   } = pendingAction;
   const meta = target_meta ?? {
     session_id,
     ...(agent_id != null ? { agent_id } : {}),
   };
-  const parentFields = notify_parent_agent_id != null ? { notify_parent_agent_id } : {};
-  const allowParent = notify_parent_agent_id != null ? { _allowNotifyParentAgent: true } : {};
+  const parentFields = {
+    ...(notify_parent_agent_id != null ? { notify_parent_agent_id } : {}),
+    ...(parent_turn_id != null ? { parent_turn_id } : {}),
+  };
+  const allowParent =
+    notify_parent_agent_id != null || parent_turn_id != null
+      ? { _allowNotifyParentAgent: true }
+      : {};
 
   if (send_at) {
     const row = await app
@@ -183,6 +190,16 @@ export function createCreateAgentMessageTool(ctx, { toolName = 'CreateAgentMessa
         return fail('notify_parent requires an in-session caller agent');
       }
 
+      let parentTurnId = null;
+      if (
+        agent.agent_type === 'subagent' &&
+        ctx.callerAgent?.id != null &&
+        Number(agent.parent_agent_id) === Number(ctx.callerAgent.id)
+      ) {
+        const callerRow = await getAgentById(db, ctx.callerAgent.id);
+        parentTurnId = callerRow?.active_turn_id ?? ctx.callerAgent.active_turn_id ?? null;
+      }
+
       const pendingAction = {
         tool: toolName,
         session_id,
@@ -197,6 +214,7 @@ export function createCreateAgentMessageTool(ctx, { toolName = 'CreateAgentMessa
         ...(notify_parent === true && ctx.callerAgent?.id != null
           ? { notify_parent_agent_id: ctx.callerAgent.id }
           : {}),
+        ...(parentTurnId != null ? { parent_turn_id: parentTurnId } : {}),
       };
 
       if (isCrossSessionFromNonGlobal) {
