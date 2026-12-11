@@ -466,9 +466,9 @@ async function normalizeAgentConfigOnLoopWrite(context) {
         apiKey: 'cursor-test-key',
         apiKeyEnvVar: null,
       });
-    } else if (sdkHint === 'antigravity') {
+    } else if (sdkHint === 'antigravity' || sdkHint === 'codex') {
       configId = await insertTestAgentConfig(db, userId, {
-        sdk: 'antigravity',
+        sdk: sdkHint,
         apiKey: null,
         apiKeyEnvVar: null,
       });

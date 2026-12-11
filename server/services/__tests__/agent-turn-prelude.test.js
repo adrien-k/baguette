@@ -80,14 +80,14 @@ describe('assertAgentTurnCredentials', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('rejects non-owners starting a claude/cursor/pi/antigravity turn without an api_key', async () => {
+  it('rejects non-owners starting a claude/cursor/pi/antigravity/codex turn without an api_key', async () => {
     const [userId] = await db('users').insert({
       github_id: 3,
       username: 'non-owner',
       status: 'approved',
       owner: 0,
     });
-    for (const sdk of ['claude', 'cursor', 'pi', 'antigravity']) {
+    for (const sdk of ['claude', 'cursor', 'pi', 'antigravity', 'codex']) {
       const configId = await insertTestAgentConfig(db, userId, {
         sdk,
         label: `blank-${sdk}`,

@@ -28,7 +28,7 @@ function truthyFlag(value) {
 }
 
 /**
- * @param {'claude' | 'cursor' | 'pi' | 'antigravity' | 'mock'} sdk
+ * @param {'claude' | 'cursor' | 'pi' | 'antigravity' | 'codex' | 'mock'} sdk
  * @returns {{
  *   sdk: string,
  *   enabled: boolean,
@@ -55,17 +55,19 @@ export function readLiveSdkEnv(sdk) {
     };
   }
 
-  if (sdk === 'antigravity') {
-    const modelRaw = trimEnv('SDK_TESTS_ANTIGRAVITY_MODEL');
-    const apiKey = trimEnv('SDK_TESTS_ANTIGRAVITY_API_KEY');
-    const modelParams = trimEnv('SDK_TESTS_ANTIGRAVITY_MODEL_PARAMS');
+  if (sdk === 'antigravity' || sdk === 'codex') {
+    const prefix = `SDK_TESTS_${String(sdk).toUpperCase()}`;
+    const modelRaw = trimEnv(`${prefix}_MODEL`);
+    const apiKey = trimEnv(`${prefix}_API_KEY`);
+    const modelParams = trimEnv(`${prefix}_MODEL_PARAMS`);
+    const defaultModel = sdk === 'codex' ? 'gpt-5.3-codex' : 'gemini-3.8-flash';
     return {
       sdk,
-      enabled: Boolean(modelRaw) || truthyFlag(process.env.SDK_TESTS_ANTIGRAVITY),
+      enabled: Boolean(modelRaw) || truthyFlag(process.env[prefix]),
       apiKey: apiKey || null,
       apiKeyEnvVar: undefined,
       apiUrl: null,
-      model: modelRaw || 'gemini-3.8-flash',
+      model: modelRaw || defaultModel,
       modelParams: modelParams || null,
       timeoutMs,
     };

@@ -36,6 +36,7 @@ const AGENT_FIELDS_ON_SESSION = new Set([
   'cursor_agent_id',
   'pi_session_id',
   'antigravity_session_id',
+  'codex_session_id',
   'review_agent_config_id',
   'review_agent_sdk',
   'review_model',

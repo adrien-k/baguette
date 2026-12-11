@@ -11,6 +11,7 @@ import { claudeAgentSdkPlugin } from '../claude/index.js';
 import { cursorAgentSdkPlugin } from '../cursor/index.js';
 import { piAgentSdkPlugin } from '../pi/index.js';
 import { antigravityAgentSdkPlugin } from '../antigravity/index.js';
+import { codexAgentSdkPlugin } from '../codex/index.js';
 import { mockAgentSdkPlugin } from '../mock/index.js';
 import {
   ANTHROPIC_API_KEY_ENV,
@@ -147,6 +148,25 @@ describe('built-in SDK plugin contract', () => {
       hasApiUrl: false,
     });
 
+    expect(codexAgentSdkPlugin).toMatchObject({
+      key: 'codex',
+      label: 'Codex',
+      servicePath: 'codex-agent',
+      supportsModelParams: true,
+      requiresModelParamsOnTurn: false,
+      usesAgentPricingTable: true,
+      storedSessionIdColumn: 'codex_session_id',
+      requiresApiKey: false,
+    });
+    expect(codexAgentSdkPlugin.credentialSchema).toMatchObject({
+      envVarOptions: null,
+      defaultEnvVar: null,
+      hasApiUrl: false,
+    });
+    expect(codexAgentSdkPlugin.credentialSchema.credentialHelpBanner.markdown).toContain(
+      'codex-acp'
+    );
+
     expect(mockAgentSdkPlugin).toMatchObject({
       requiresApiKey: false,
       supportsModelParams: false,
@@ -181,6 +201,9 @@ describe('built-in SDK plugin contract', () => {
     expect(antigravityAgentSdkPlugin.normalizePickerModelId('gemini-3.8-flash')).toBe(
       'gemini-3.8-flash'
     );
+    expect(codexAgentSdkPlugin.hasStoredSession({ codex_session_id: 'cx-1' })).toBe(true);
+    expect(codexAgentSdkPlugin.hasStoredSession({})).toBe(false);
+    expect(codexAgentSdkPlugin.normalizePickerModelId('gpt-5.3-codex')).toBe('gpt-5.3-codex');
     expect(mockAgentSdkPlugin.hasStoredSession({ claude_session_id: 'sess' })).toBe(false);
     expect(mockAgentSdkPlugin.adaptTools([{ name: 'x' }])).toEqual([]);
   });

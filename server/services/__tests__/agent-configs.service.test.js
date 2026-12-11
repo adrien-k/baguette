@@ -36,6 +36,12 @@ function makeApp() {
     requiresApiKey: false,
   });
   app.service('agent-configs').registerSdk({
+    key: 'codex',
+    label: 'Codex',
+    service_path: 'codex-agent',
+    requiresApiKey: false,
+  });
+  app.service('agent-configs').registerSdk({
     key: 'mock',
     label: 'Mock',
     service_path: 'mock-agent',
@@ -275,7 +281,7 @@ describe('agent-configs provider cache', () => {
 });
 
 describe('agent-configs owner api_key enforcement', () => {
-  it('rejects non-owner creating claude, cursor, or antigravity config without an api_key', async () => {
+  it('rejects non-owner creating claude, cursor, antigravity, or codex config without an api_key', async () => {
     await expect(
       app
         .service('agent-configs')
@@ -292,6 +298,10 @@ describe('agent-configs owner api_key enforcement', () => {
       app
         .service('agent-configs')
         .create({ label: 'Blank Antigravity', sdk: 'antigravity' }, params(nonOwner))
+    ).rejects.toMatchObject({ name: 'Forbidden' });
+
+    await expect(
+      app.service('agent-configs').create({ label: 'Blank Codex', sdk: 'codex' }, params(nonOwner))
     ).rejects.toMatchObject({ name: 'Forbidden' });
   });
 

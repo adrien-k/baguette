@@ -63,6 +63,7 @@ export const SDK_DEFAULT_LOBE_ICON = {
   cursor: 'Cursor',
   pi: 'Pi',
   antigravity: 'Antigravity',
+  codex: 'OpenAI',
   mock: 'LobeHub',
 };
 

@@ -22,6 +22,10 @@ describe('readLiveSdkEnv', () => {
       'SDK_TESTS_ANTIGRAVITY_MODEL',
       'SDK_TESTS_ANTIGRAVITY_API_KEY',
       'SDK_TESTS_ANTIGRAVITY_MODEL_PARAMS',
+      'SDK_TESTS_CODEX',
+      'SDK_TESTS_CODEX_MODEL',
+      'SDK_TESTS_CODEX_API_KEY',
+      'SDK_TESTS_CODEX_MODEL_PARAMS',
     ]) {
       vi.stubEnv(key, '');
     }
@@ -106,6 +110,26 @@ describe('readLiveSdkEnv', () => {
     expect(byModel.model).toBe('gemini-4-neon');
     expect(byModel.apiKey).toBe('AIza-test');
     expect(byModel.modelParams).toBe('[{"id":"reasoning","value":"low"}]');
+  });
+
+  it('enables codex via flag or model without requiring an API key', () => {
+    expect(readLiveSdkEnv('codex').enabled).toBe(false);
+
+    vi.stubEnv('SDK_TESTS_CODEX', '1');
+    const byFlag = readLiveSdkEnv('codex');
+    expect(byFlag.enabled).toBe(true);
+    expect(byFlag.apiKey).toBeNull();
+    expect(byFlag.model).toBe('gpt-5.3-codex');
+
+    vi.stubEnv('SDK_TESTS_CODEX', '');
+    vi.stubEnv('SDK_TESTS_CODEX_MODEL', 'gpt-5.2-codex');
+    vi.stubEnv('SDK_TESTS_CODEX_API_KEY', 'sk-test');
+    vi.stubEnv('SDK_TESTS_CODEX_MODEL_PARAMS', '[{"id":"reasoning_effort","value":"high"}]');
+    const byModel = readLiveSdkEnv('codex');
+    expect(byModel.enabled).toBe(true);
+    expect(byModel.model).toBe('gpt-5.2-codex');
+    expect(byModel.apiKey).toBe('sk-test');
+    expect(byModel.modelParams).toBe('[{"id":"reasoning_effort","value":"high"}]');
   });
 
   it('parses SDK_TESTS_TIMEOUT_MS', () => {

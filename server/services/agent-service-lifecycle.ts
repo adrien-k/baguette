@@ -45,7 +45,11 @@ import type {
 } from './feathers/agent-service-types.ts';
 
 export type StoredSessionIdColumn =
-  'claude_session_id' | 'cursor_agent_id' | 'pi_session_id' | 'antigravity_session_id';
+  | 'claude_session_id'
+  | 'cursor_agent_id'
+  | 'pi_session_id'
+  | 'antigravity_session_id'
+  | 'codex_session_id';
 
 export type TurnModelContext = {
   model: string | null;

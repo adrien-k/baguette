@@ -6,6 +6,7 @@ describe('agent-config-logo', () => {
     expect(resolveAgentConfigLogoId(null, 'claude')).toBe('ClaudeCode');
     expect(resolveAgentConfigLogoId(null, 'cursor')).toBe('Cursor');
     expect(resolveAgentConfigLogoId('', 'pi')).toBe('Pi');
+    expect(resolveAgentConfigLogoId(null, 'codex')).toBe('OpenAI');
   });
 
   it('prefers explicit logo over sdk', () => {

@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { createTestQueryClient, makeQueryClientWrapper } from '../../../queries/testUtils.jsx';
 import ChatActiveWatches from '../ChatActiveWatches.tsx';
 
 const mockUseActiveWatchedAgents = vi.fn();
@@ -50,10 +51,13 @@ describe('ChatActiveWatches', () => {
       ],
     });
 
+    const QueryWrapper = makeQueryClientWrapper(createTestQueryClient());
     render(
-      <MemoryRouter>
-        <ChatActiveWatches observerAgentId={1} currentSessionId={5} />
-      </MemoryRouter>
+      <QueryWrapper>
+        <MemoryRouter>
+          <ChatActiveWatches observerAgentId={1} currentSessionId={5} />
+        </MemoryRouter>
+      </QueryWrapper>
     );
 
     expect(screen.getByLabelText('Waiting for reset')).toBeTruthy();

@@ -580,7 +580,7 @@ function restoreMockLiveEnv(prevMockEnv) {
 /**
  * Live checks: plugin listModels + testConnectivity, builder turn, reviewer turn.
  *
- * @param {'claude' | 'cursor' | 'pi' | 'antigravity' | 'mock'} sdk
+ * @param {'claude' | 'cursor' | 'pi' | 'antigravity' | 'codex' | 'mock'} sdk
  * @param {{ builder?: object, includeReviewer?: boolean }} [opts]
  */
 export async function runLiveSdkSuite(sdk, opts = {}) {
@@ -623,7 +623,7 @@ export async function runLiveSdkIntegration(sdk, assertOpts = {}) {
 /**
  * One builder turn that runs bash and asserts typed `result.stdout` is persisted.
  *
- * @param {'claude' | 'cursor' | 'pi' | 'antigravity' | 'mock'} sdk
+ * @param {'claude' | 'cursor' | 'pi' | 'antigravity' | 'codex' | 'mock'} sdk
  */
 export async function runLiveBashStdoutSuite(sdk) {
   const env = readLiveSdkEnv(sdk);

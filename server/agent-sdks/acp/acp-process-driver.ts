@@ -411,11 +411,26 @@ export class AcpProcessDriver implements AgentDriver {
     params.signal.addEventListener('abort', onAbort, { once: true });
     try {
       await client.initialize();
-      const created = await client.newSession({ cwd: params.cwd, mcpServers: [] });
+      const apiKey = this.resolveApiKey();
+      let created;
+      try {
+        created = await client.newSession({ cwd: params.cwd, mcpServers: [] });
+      } catch (err) {
+        if (isAuthRequiredError(err) && this.cfg.authMethod && apiKey) {
+          await client.authenticate(this.cfg.authMethod);
+          created = await client.newSession({ cwd: params.cwd, mcpServers: [] });
+        } else {
+          throw err;
+        }
+      }
       acpSessionId = created.sessionId ?? null;
       if (!acpSessionId) return '';
       if (params.model) {
-        await client.setModel(acpSessionId, params.model).catch(() => {});
+        if (this.cfg.modelSelection === 'configOption') {
+          await client.setConfigOption(acpSessionId, 'model', params.model).catch(() => {});
+        } else {
+          await client.setModel(acpSessionId, params.model).catch(() => {});
+        }
       }
       await client.prompt(
         { sessionId: acpSessionId, prompt: [{ type: 'text', text: params.prompt }] },

@@ -51,6 +51,7 @@ Persistent data (database, repo clones, worktrees) lives under **`~/.baguette`**
 
 - [Claude Code](https://claude.ai/install.sh) for Claude agent sessions: `curl -fsSL https://claude.ai/install.sh | bash`
 - Antigravity CLI (`agy`) for Antigravity agent sessions
+- Codex ACP adapter for Codex agent sessions: `npm install -g @agentclientprotocol/codex-acp` (the production image already includes it)
 - [code-server](https://coder.com/docs/code-server/install) for the **VS Code** button on sessions
 
 To set a public hostname, bootstrap password, custom data directory, or other server options, see **[Environment variables](#environment-variables)**.
@@ -68,6 +69,8 @@ Configure your agent(s) in **Settings → Agent**.
 **Pi:** Use Pi when you want models from providers other than Anthropic or Cursor — for example [OpenRouter](https://openrouter.ai/), [OpenCode Zen](https://opencode.ai/), [ZAI](https://z.ai/), Groq, or DeepSeek. Pi supports [many providers](https://pi.dev/docs/latest/providers); each maps to an API-key environment variable (e.g. `OPENROUTER_API_KEY`, `OPENCODE_API_KEY`, `ZAI_API_KEY`). In **Settings → Agent**, add a configuration, choose **Pi** as the agent type, select the matching **API key env var**, paste your provider API key, and run **Test connection** to load models. Set a default model for new sessions. You can add multiple Pi configurations for different providers. No extra CLI installation is required on the host.
 
 **Antigravity:** Runs the local `agy` CLI over the Agent Client Protocol (`agy acp`). Antigravity uses your local `agy` login by default — no API key is required, though you can optionally provide a Gemini API key or set `ANTIGRAVITY_BIN` in **Extra env**. Run **Test connection** to verify CLI availability, authentication, and available models.
+
+**Codex:** Runs the `codex-acp` adapter over the Agent Client Protocol. It uses a local `codex login` by default, or an OpenAI API key passed as `CODEX_API_KEY`. Set `CODEX_ACP_BIN` in **Extra env** when the binary is not on `PATH`. The production image installs `@agentclientprotocol/codex-acp`. Run **Test connection** to verify the adapter, authentication, and available models.
 
 ### GitHub App (optional)
 

@@ -1,6 +1,6 @@
 # Adding an agent SDK
 
-Agent runtimes (Claude, Cursor, Pi, Mock) are registered as **self-contained SDK plugins**.
+Agent runtimes (Claude, Cursor, Pi, Antigravity, Codex, Mock) are registered as **self-contained SDK plugins**.
 Each SDK owns one folder — `server/agent-sdks/<sdk>/` — that contains everything
 SDK-specific: the Feathers agent service, SDK helpers (models, connectivity, mapping,
 session paths, …), and the SDK's own tests.
@@ -22,7 +22,7 @@ server/
 │   │   ├── adapt-tools.js   plugin.adaptTools — Claude MCP server wrapping
 │   │   ├── connectivity.js, gateway-models.js, env.js, …
 │   │   └── __tests__/       ← claude tests live here
-│   ├── cursor/ … ├── pi/ … ├── antigravity/ … ├── mock/ …
+│   ├── cursor/ … ├── pi/ … ├── antigravity/ … ├── codex/ … ├── mock/ …
 └── services/            ← cross-SDK code only (agents, messages, sessions, agent-configs, …)
 ```
 
@@ -154,6 +154,7 @@ unless the matching env vars are set (see `.env.example`):
 | cursor      | `SDK_TESTS_CURSOR_API_KEY` + `SDK_TESTS_CURSOR_MODEL`                                                                |
 | pi          | `SDK_TESTS_PI_API_KEY` + `SDK_TESTS_PI_MODEL`; optional `SDK_TESTS_PI_API_KEY_ENV_VAR` (provider, default Anthropic) |
 | antigravity | `SDK_TESTS_ANTIGRAVITY_MODEL` (e.g. `gemini-3.8-flash`) or `SDK_TESTS_ANTIGRAVITY=1`; optional `_API_KEY`            |
+| codex       | `SDK_TESTS_CODEX_MODEL` (e.g. `gpt-5.3-codex`) or `SDK_TESTS_CODEX=1`; optional `_API_KEY`. Requires `codex-acp`.    |
 | mock        | `SDK_TESTS_MOCK=1` (no LLM; optional)                                                                                |
 
 ```bash

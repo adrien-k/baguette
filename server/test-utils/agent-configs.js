@@ -8,7 +8,7 @@ import { DEFAULT_PI_API_KEY_ENV_VAR } from '../../shared/pi-api-key-env-vars.js'
 
 function defaultTestApiKeyEnvVar(sdk, apiKey, apiKeyEnvVar) {
   if (apiKeyEnvVar !== undefined) return apiKeyEnvVar;
-  if (sdk === 'cursor' || sdk === 'mock' || sdk === 'antigravity') return null;
+  if (sdk === 'cursor' || sdk === 'mock' || sdk === 'antigravity' || sdk === 'codex') return null;
   if (apiKey?.startsWith('tok')) return ANTHROPIC_AUTH_TOKEN_ENV;
   if (sdk === 'pi') return DEFAULT_PI_API_KEY_ENV_VAR;
   return ANTHROPIC_API_KEY_ENV;
