@@ -43,6 +43,24 @@ describe('waitForAgentTurnEnd', () => {
     await assertion;
   });
 
+  it('aborts immediately when signal is aborted while waiting', async () => {
+    getAgentById.mockResolvedValue({ id: 7, ref: 3, status: 'running' });
+    const controller = new AbortController();
+
+    const promise = waitForAgentTurnEnd({}, 7, {
+      timeoutMs: 60_000,
+      intervalMs: 10_000,
+      signal: controller.signal,
+    });
+    const assertion = expect(promise).rejects.toMatchObject({
+      name: 'AbortError',
+      isTurnWaitAborted: true,
+    });
+    await Promise.resolve();
+    controller.abort();
+    await assertion;
+  });
+
   it('defaults to the MCP await timeout cap (30 minutes)', () => {
     expect(MCP_AWAIT_TIMEOUT_MS).toBe(1_800_000);
   });

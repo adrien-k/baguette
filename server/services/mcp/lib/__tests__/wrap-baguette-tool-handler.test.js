@@ -407,4 +407,41 @@ describe('wrapBaguetteToolList', () => {
     expect(sessionState.endTurnAwaitingUser).toBe(false);
     expect(patchAgentInternal).not.toHaveBeenCalled();
   });
+
+  it('passes the active turn abortController signal to the wrapped handler', async () => {
+    const controller = new AbortController();
+    const sessionState = { abortController: controller };
+    const agent = {
+      id: 5,
+      agent_sdk: 'claude',
+      agent_type: 'builder',
+      is_primary: 1,
+      session_id: 1,
+    };
+    const app = {
+      get: (key) => (key === 'db' ? makeDb({ sessionRow: { id: 1 }, builder: agent }) : undefined),
+      service: () => ({ getActiveSession: () => sessionState }),
+    };
+    let receivedSignal = null;
+    const tools = wrapBaguetteToolList(
+      { id: 1, user_id: 2 },
+      app,
+      [
+        {
+          name: 'WatchAgent',
+          description: 'watch',
+          schema: {},
+          handler: async (_args, extra) => {
+            receivedSignal = extra?.signal ?? null;
+            return ok({});
+          },
+        },
+      ],
+      { agent }
+    );
+
+    await tools[0].handler({ sync: true });
+
+    expect(receivedSignal).toBe(controller.signal);
+  });
 });

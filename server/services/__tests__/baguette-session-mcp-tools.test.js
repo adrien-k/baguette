@@ -645,6 +645,21 @@ describe('baguette session MCP tools', () => {
     }
   });
 
+  it('WatchAgent sync aborts immediately when signal aborts (e.g. Stop button)', async () => {
+    const primaryAgentId = await getPrimaryBuilderAgentId(db, sessionId);
+    await db('agents').where({ id: primaryAgentId }).update({ status: 'running' });
+    const tool = tools.find((t) => t.name === 'WatchAgent');
+    const controller = new AbortController();
+    const pending = tool
+      .handler({ session_id: sessionId, sync: true }, { signal: controller.signal })
+      .then(parseResult);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    controller.abort();
+    const out = await pending;
+    expect(out.ok).toBe(false);
+    expect(out.error).toMatch(/stopped|cancelled/i);
+  });
+
   it('WatchAgent sync rejects another user’s session', async () => {
     const [otherUserId] = await db('users').insert({
       github_id: 1001,

@@ -111,7 +111,7 @@ export function createCreateAgentMessageTool(ctx, { toolName = 'CreateAgentMessa
       'You may post to any of your sessions (session_id must belong to your account). ' +
       'Omit agent_id and agent_ref to message that session’s primary builder. ' +
       'Immediate sends while the agent is running are queued for the next turn, like the UI Send button — the result includes queued_message_id. ' +
-      'A sent message returns message_id. Set notify_parent true so you receive the child’s last assistant message when this message’s turn ends. ' +
+      'A sent message returns message_id. Set notify_parent true for global sessions or in-session subagents when you want the child’s last assistant message when this message’s turn ends; when a per-repo session messages another session, it generally does not need notify_parent or WatchAgent. ' +
       'Set force to deliver into the active turn now (steering), same as force-send in chat. ' +
       'Uses that agent’s stored configuration and model (no preset_model_id or other model overrides).',
     schema: {
@@ -144,7 +144,7 @@ export function createCreateAgentMessageTool(ctx, { toolName = 'CreateAgentMessa
         .boolean()
         .optional()
         .describe(
-          'When true, you receive the child’s last assistant message when this message’s turn ends (sent, queued while busy, or send_at scheduled). Prefer this over WatchAgent for follow-ups you send.'
+          'When true, you receive the child’s last assistant message when this message’s turn ends (sent, queued while busy, or send_at scheduled). Prefer this over WatchAgent for follow-ups you send; per-repo sessions messaging another session generally do not need notify_parent or WatchAgent.'
         ),
     },
     handler: async (args) => {

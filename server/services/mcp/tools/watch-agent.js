@@ -83,6 +83,7 @@ export function createWatchAgentTool(ctx) {
       'Omit sync (or sync false) to keep watching every turn until UnwatchAgent. ' +
       'sync true waits inline for the current turn of a busy agent and does not register a persistent watcher. ' +
       'On timeout the turn is not cancelled. Only global sessions can subscribe to other sessions; a repo session waits with sync. ' +
+      'When a per-repo session creates a session or messages another session, it generally does not need WatchAgent (unless the user explicitly asks to wait for the result). ' +
       'The subscribe result includes the agent’s current status, because notifications fire only on later transitions. ' +
       'You cannot watch yourself, and wake-up cycles are rejected.',
     schema: {
@@ -119,7 +120,7 @@ export function createWatchAgentTool(ctx) {
           'Wait inline for the current turn and do not register a persistent watcher. Prefer this when the agent is already busy and you need this turn’s outcome.'
         ),
     },
-    handler: async ({ session_id, agent_id, agent_ref, end_of_message_turn, sync }) => {
+    handler: async ({ session_id, agent_id, agent_ref, end_of_message_turn, sync }, extra) => {
       const resolvedSession = await resolveWatchSession(app, userId, callerSession, session_id);
       if (resolvedSession.error) return fail(resolvedSession.error);
       const session = resolvedSession.session;
@@ -198,6 +199,7 @@ export function createWatchAgentTool(ctx) {
             await waitForAgentTurnEnd(db, agent.id, {
               timeoutMs: MCP_AWAIT_TIMEOUT_MS,
               timeoutMessage: (fresh) => turnWaitTimeoutMessage(session, fresh),
+              signal: extra?.signal,
               ...(messageId != null
                 ? {
                     isDone: () =>
@@ -210,6 +212,9 @@ export function createWatchAgentTool(ctx) {
                 : {}),
             });
           } catch (err) {
+            if (err.isTurnWaitAborted) {
+              return fail('WatchAgent cancelled: agent turn was stopped.');
+            }
             if (!err.isTurnWaitTimeout) return fail(err.message);
             timedOut = true;
           }

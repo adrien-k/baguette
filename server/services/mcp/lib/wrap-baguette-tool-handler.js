@@ -64,9 +64,25 @@ async function markAwaitingUserAfterTurnEndingBaguetteTool(app, session, callerA
   await markAwaitingUserAfterTurnEndingTool(app, sessionId, userId, sessionState);
 }
 
+function combineAbortSignals(a, b) {
+  if (a && b) return AbortSignal.any([a, b]);
+  return a || b || undefined;
+}
+
 function wrapBaguetteToolHandler(session, app, name, handler, callerAgent = null) {
-  return async (args) => {
-    const result = await handler(args);
+  return async (args, extra) => {
+    let toolExtra = extra;
+    if (name === 'WatchAgent') {
+      const sessionState = await resolveActiveSessionState(app, session.id, callerAgent);
+      const signal = combineAbortSignals(
+        sessionState?.abortController?.signal ?? null,
+        extra?.signal ?? null
+      );
+      if (signal) {
+        toolExtra = { ...(extra && typeof extra === 'object' ? extra : {}), signal };
+      }
+    }
+    const result = await handler(args, toolExtra);
     const sessionPath = resolveDataDirRelativePath(session.session_path) || session.session_path;
     const guarded = sessionPath
       ? await spillOversizedToolResult(result, {
