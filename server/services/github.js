@@ -1720,14 +1720,19 @@ export async function addReactionToComment(
  * Posts an issue comment on a PR.
  * @returns {{ id, url, body }}
  */
+function escapePrCommentBody(body) {
+  return escapeGithubHashRefs(body);
+}
+
 export async function createPRComment(token, repoFullName, prNumber, body) {
+  const escapedBody = escapePrCommentBody(body);
   const res = await githubFetch(
     `https://api.github.com/repos/${repoFullName}/issues/${prNumber}/comments`,
     {
       method: 'POST',
       token,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ body }),
+      body: JSON.stringify({ body: escapedBody }),
     }
   );
   if (!res.ok) {
@@ -1764,11 +1769,12 @@ export async function editPRComment(token, repoFullName, commentId, commentType,
   if (existing.user?.id == null || existing.user.id !== me.id) {
     throw new Error('Only comments posted by the authenticated user can be edited.');
   }
+  const escapedBody = escapePrCommentBody(body);
   const res = await githubFetch(base, {
     method: 'PATCH',
     token,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ body }),
+    body: JSON.stringify({ body: escapedBody }),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => '');
@@ -1788,13 +1794,14 @@ export async function createPRLineComment(
   prNumber,
   { body, path, line, commitId, side = 'RIGHT' }
 ) {
+  const escapedBody = escapePrCommentBody(body);
   const res = await githubFetch(
     `https://api.github.com/repos/${repoFullName}/pulls/${prNumber}/comments`,
     {
       method: 'POST',
       token,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ body, path, line, commit_id: commitId, side }),
+      body: JSON.stringify({ body: escapedBody, path, line, commit_id: commitId, side }),
     }
   );
   if (!res.ok) {
@@ -1821,12 +1828,12 @@ export async function createPRReview(
   comments = [],
   commitId = null
 ) {
-  const payload = { body, event };
+  const payload = { body: escapePrCommentBody(body), event };
   if (comments.length > 0) {
     payload.comments = comments.map((c) => ({
       path: c.path,
       line: c.line,
-      body: c.body,
+      body: escapePrCommentBody(c.body),
       side: c.side || 'RIGHT',
     }));
     if (commitId) payload.commit_id = commitId;

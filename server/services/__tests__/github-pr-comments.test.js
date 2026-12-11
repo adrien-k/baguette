@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { getPRComments, editPRComment } from '../github.js';
+import {
+  createPRComment,
+  createPRLineComment,
+  createPRReview,
+  getPRComments,
+  editPRComment,
+} from '../github.js';
+import { GITHUB_REF_WORD_JOINER } from '../../../shared/agent-display-title.js';
 
 vi.mock('../github-api.js', () => ({
   githubFetch: vi.fn(),
@@ -199,5 +206,79 @@ describe('editPRComment', () => {
       'Only comments posted by the authenticated user can be edited.'
     );
     expect(vi.mocked(githubFetch).mock.calls.some(([, o]) => o?.method === 'PATCH')).toBe(false);
+  });
+
+  it('escapes issue-reference hashes in the patched body', async () => {
+    mockGithub(ownComment(20), { id: 20, html_url: 'u', body: 'x' });
+
+    await editPRComment('tok', 'o/r', 20, 'issue', 'See review issue #12');
+
+    const patch = vi.mocked(githubFetch).mock.calls.find(([, o]) => o?.method === 'PATCH');
+    expect(JSON.parse(patch[1].body).body).toBe(`See review issue #${GITHUB_REF_WORD_JOINER}12`);
+  });
+});
+
+describe('createPRComment hash escaping', () => {
+  afterEach(() => {
+    vi.mocked(githubFetch).mockReset();
+  });
+
+  it('inserts word joiners for #N refs in the posted body', async () => {
+    vi.mocked(githubFetch).mockResolvedValue(jsonResponse({ id: 1, html_url: 'u', body: 'x' }));
+    await createPRComment('tok', 'o/r', 5, 'Fixes #12\n\n## Notes');
+    const post = vi.mocked(githubFetch).mock.calls[0];
+    expect(JSON.parse(post[1].body).body).toBe(`Fixes #${GITHUB_REF_WORD_JOINER}12\n\n## Notes`);
+  });
+
+  it('leaves fenced and inline code untouched', async () => {
+    vi.mocked(githubFetch).mockResolvedValue(jsonResponse({ id: 2, html_url: 'u', body: 'x' }));
+    const body = 'PR `#34` and block:\n```\n#56\n```';
+    await createPRComment('tok', 'o/r', 5, body);
+    expect(JSON.parse(vi.mocked(githubFetch).mock.calls[0][1].body).body).toBe(body);
+  });
+});
+
+describe('createPRLineComment hash escaping', () => {
+  afterEach(() => {
+    vi.mocked(githubFetch).mockReset();
+  });
+
+  it('escapes hash refs in inline comment bodies', async () => {
+    vi.mocked(githubFetch).mockResolvedValue(
+      jsonResponse({ id: 3, html_url: 'u', body: 'x', path: 'a.js', line: 1 })
+    );
+    await createPRLineComment('tok', 'o/r', 5, {
+      body: 'Related to #99',
+      path: 'a.js',
+      line: 1,
+      commitId: 'sha',
+    });
+    expect(JSON.parse(vi.mocked(githubFetch).mock.calls[0][1].body).body).toBe(
+      `Related to #${GITHUB_REF_WORD_JOINER}99`
+    );
+  });
+});
+
+describe('createPRReview hash escaping', () => {
+  afterEach(() => {
+    vi.mocked(githubFetch).mockReset();
+  });
+
+  it('escapes review summary and inline comment bodies', async () => {
+    vi.mocked(githubFetch).mockResolvedValue(
+      jsonResponse({ id: 4, state: 'COMMENTED', body: 'x' })
+    );
+    await createPRReview(
+      'tok',
+      'o/r',
+      5,
+      'COMMENT',
+      'Summary for #7',
+      [{ body: 'nit on #8', path: 'b.js', line: 2 }],
+      'sha'
+    );
+    const payload = JSON.parse(vi.mocked(githubFetch).mock.calls[0][1].body);
+    expect(payload.body).toBe(`Summary for #${GITHUB_REF_WORD_JOINER}7`);
+    expect(payload.comments[0].body).toBe(`nit on #${GITHUB_REF_WORD_JOINER}8`);
   });
 });

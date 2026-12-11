@@ -28,10 +28,37 @@ export const GITHUB_REF_WORD_JOINER = '\u2060';
 const GITHUB_HASH_REF_RE = /#(?!\u2060)(\d+)/g;
 const GITHUB_ESCAPED_HASH_REF_RE = new RegExp(`#${GITHUB_REF_WORD_JOINER}(\\d+)`, 'g');
 
-/** Insert a word joiner after `#` before digits so `#N` refs are not autolinked (GitHub, Telegram). */
+function escapeGithubHashRefsOutsideCode(text) {
+  return text.replace(GITHUB_HASH_REF_RE, `#${GITHUB_REF_WORD_JOINER}$1`);
+}
+
+/**
+ * Insert a word joiner after `#` before digits so `#N` refs are not autolinked (GitHub, Telegram).
+ * Skips fenced code blocks and inline code spans.
+ */
 export function escapeGithubHashRefs(text) {
   if (text == null || text === '') return text ?? '';
-  return String(text).replace(GITHUB_HASH_REF_RE, `#${GITHUB_REF_WORD_JOINER}$1`);
+  let s = String(text);
+  const codeSlots = [];
+  let tokenPrefix = '\uE000GH_SLOT_';
+  while (s.includes(tokenPrefix)) {
+    tokenPrefix = `${tokenPrefix}X_`;
+  }
+  const stashCode = (segment) => {
+    const idx = codeSlots.length;
+    codeSlots.push(segment);
+    return `${tokenPrefix}${idx}@@`;
+  };
+
+  s = s.replace(/```[^\n]*\n([\s\S]*?)```/g, (whole) => stashCode(whole));
+  s = s.replace(/`([^`\n]+)`/g, (whole) => stashCode(whole));
+  s = escapeGithubHashRefsOutsideCode(s);
+  for (let i = 0; i < codeSlots.length; i++) {
+    const token = `${tokenPrefix}${i}@@`;
+    const slot = codeSlots[i];
+    s = s.replaceAll(token, () => slot);
+  }
+  return s;
 }
 
 /** Strip word joiners GitHub footers and descriptions use for escaped `#N` refs. */

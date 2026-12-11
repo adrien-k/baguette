@@ -22,6 +22,42 @@ describe('escapeGithubHashRefs', () => {
     expect(escapeGithubHashRefs('')).toBe('');
     expect(escapeGithubHashRefs(null)).toBe('');
   });
+
+  it('does not escape hash refs inside fenced or inline code', () => {
+    expect(escapeGithubHashRefs('Use `#12` for the id')).toBe('Use `#12` for the id');
+    expect(escapeGithubHashRefs('```js\nconst x = 1; // #99\n```')).toBe(
+      '```js\nconst x = 1; // #99\n```'
+    );
+  });
+
+  it('escapes refs outside code while leaving headings and code alone', () => {
+    const input = [
+      '## Why',
+      '',
+      'Session issue #12 is unrelated to PR `#34`.',
+      '',
+      '```',
+      '#56',
+      '```',
+    ].join('\n');
+    const expected = [
+      '## Why',
+      '',
+      `Session issue #${GITHUB_REF_WORD_JOINER}12 is unrelated to PR \`#34\`.`,
+      '',
+      '```',
+      '#56',
+      '```',
+    ].join('\n');
+    expect(escapeGithubHashRefs(input)).toBe(expected);
+  });
+
+  it('preserves replace substitution markers inside stashed code', () => {
+    expect(escapeGithubHashRefs('```\nfoo.$&bar\n```')).toBe('```\nfoo.$&bar\n```');
+    expect(escapeGithubHashRefs('```\ncost = $$amount\n```')).toBe('```\ncost = $$amount\n```');
+    expect(escapeGithubHashRefs('```\na$`b\n```')).toBe('```\na$`b\n```');
+    expect(escapeGithubHashRefs('Code: `$&` and `$$`')).toBe('Code: `$&` and `$$`');
+  });
 });
 
 describe('unescapeGithubHashRefs', () => {
