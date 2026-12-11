@@ -1733,7 +1733,6 @@ export default function Session() {
         {addBuilderOpen && gitSession?.id ? (
           <StartSubagentModal
             key={addBuilderModalKey}
-            sessionId={gitSession.id}
             initialPrompt={addBuilderInitialPrompt}
             initialFiles={addBuilderInitialFiles}
             defaultLabel={addBuilderInitialLabel}

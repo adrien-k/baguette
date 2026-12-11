@@ -1,5 +1,4 @@
 import { useState, useCallback, useRef } from 'react';
-import { titleFromPrompt } from '@baguette/shared/agent-naming.js';
 import { agentsService, messagesService } from '../feathers.js';
 import { toastFeathersError } from '../utils/toastError.jsx';
 import { builderMessageCreateFields } from '../utils/messageCreateFields.js';
@@ -44,7 +43,6 @@ export function useAddBuilderFlow({ session, modelAgent, onSelectAgent }) {
     async ({ name, prompt, agent_config_id, model, model_params, files: modalFiles = [] }) => {
       if (!session?.id || adding) return;
       const label = typeof name === 'string' ? name.trim() : '';
-      if (!label) return;
       const text = typeof prompt === 'string' ? prompt.trim() : '';
       const files = Array.isArray(modalFiles) ? modalFiles : [];
 
@@ -68,8 +66,12 @@ export function useAddBuilderFlow({ session, modelAgent, onSelectAgent }) {
         const payload = {
           session_id: session.id,
           agent_type: 'builder',
-          name: label,
         };
+        if (label) {
+          payload.name = label;
+        } else if (text) {
+          payload.naming_prompt = text;
+        }
         if (agent_config_id != null) payload.agent_config_id = agent_config_id;
         if (model) payload.model = model;
         if (model_params !== undefined) payload.model_params = model_params;
@@ -123,7 +125,7 @@ export function useAddBuilderFlow({ session, modelAgent, onSelectAgent }) {
     modalKey,
     initialPrompt,
     initialFiles,
-    initialLabel: titleFromPrompt(initialPrompt),
+    initialLabel: '',
     adding,
     composerClearNonce,
     recipes,

@@ -278,41 +278,6 @@ class AgentsService extends KnexService {
     }
   }
 
-  /**
-   * Generate a short agent label from a prompt. Prefers the account utility model;
-   * otherwise uses the session's primary builder. Throws when nothing usable comes back
-   * so the client can keep the heuristic prefill.
-   */
-  async generateName(data, params) {
-    const prompt = String(data?.prompt ?? '').trim();
-    const sessionId = Number(data?.session_id);
-    if (!prompt) throw new BadRequest('prompt is required');
-    if (!Number.isFinite(sessionId)) throw new BadRequest('session_id is required');
-    const session = await this.app.service('sessions').get(sessionId, { user: params.user });
-
-    let name = await completeUtilityAgentName(this.app, params.user, prompt);
-    if (!name) {
-      try {
-        const builderService = await getAgentServiceForSession(this.app, session);
-        const builder = await this.app
-          .get('db')('agents')
-          .where({ session_id: sessionId, is_primary: 1 })
-          .first();
-        name = await labelFromMetadataService(builderService, {
-          taskPrompt: prompt,
-          userId: params.user?.id ?? null,
-          agentConfigId: builder?.agent_config_id ?? session.agent_config_id ?? null,
-          model: builder?.model ?? session.model ?? null,
-          modelParams: builder?.model_params ?? session.model_params ?? null,
-        });
-      } catch (err) {
-        logger.warn({ err: err?.message }, 'Session builder name generation failed');
-      }
-    }
-    if (!name) throw new BadRequest('Could not generate a label');
-    return { name };
-  }
-
   async startSubagent(data, params) {
     const sessionId = Number(data?.session_id);
     const name = data?.name != null ? String(data.name).trim() : '';
@@ -841,9 +806,34 @@ async function completeUtilityAgentName(app, user, prompt) {
 }
 
 /**
+ * Ask the session's primary builder model for a short agent name when no utility model
+ * is configured. Returns '' when unavailable or unusable.
+ */
+async function completeSessionBuilderAgentName(app, user, sessionId, primary, prompt) {
+  const trimmed = String(prompt ?? '').trim();
+  if (!trimmed) return '';
+  try {
+    const session = await app.get('db')('sessions').where({ id: sessionId }).first();
+    if (!session) return '';
+    const builderService = await getAgentServiceForSession(app, session);
+    return await labelFromMetadataService(builderService, {
+      taskPrompt: trimmed,
+      userId: user?.id ?? null,
+      agentConfigId: primary?.agent_config_id ?? session.agent_config_id ?? null,
+      model: primary?.model ?? session.model ?? null,
+      modelParams: primary?.model_params ?? session.model_params ?? null,
+    });
+  } catch (err) {
+    logger.warn({ err: err?.message }, 'Session builder name generation failed');
+    return '';
+  }
+}
+
+/**
  * Name a manually started secondary builder when the caller does not pass a name:
- * the user's utility model (Settings → Agent) summarizes `naming_prompt`, falling back
- * to the prompt's first words, then 'Builder'. The hint is never persisted.
+ * the user's utility model (Settings → Agent) or, when unset, the session's primary
+ * builder summarizes `naming_prompt`, falling back to the prompt's first words, then
+ * 'Builder'. The hint is never persisted.
  */
 async function resolveSecondaryBuilderName(context) {
   if (context.method !== 'create') return context;
@@ -860,9 +850,16 @@ async function resolveSecondaryBuilderName(context) {
     .first();
   if (!primary) return context; // first builder keeps the default naming
   const prompt = namingPrompt.trim();
-  const name = prompt
-    ? await completeUtilityAgentName(context.app, context.params.user, prompt)
-    : '';
+  let name = prompt ? await completeUtilityAgentName(context.app, context.params.user, prompt) : '';
+  if (!name && prompt) {
+    name = await completeSessionBuilderAgentName(
+      context.app,
+      context.params.user,
+      sessionId,
+      primary,
+      prompt
+    );
+  }
   context.data.name = name || titleFromPrompt(prompt);
   return context;
 }
@@ -1221,7 +1218,6 @@ export function registerAgentsService(app, path = 'agents') {
       'patch',
       'remove',
       'stop',
-      'generateName',
       'startSubagent',
       'awaitAgent',
       'listAgents',
