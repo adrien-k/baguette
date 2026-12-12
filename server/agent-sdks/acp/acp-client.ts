@@ -7,6 +7,8 @@ import {
   PROTOCOL_VERSION,
   type AuthenticateResponse,
   type ClientConnection,
+  type CreateElicitationRequest,
+  type CreateElicitationResponse,
   type InitializeResponse,
   type McpServer as AcpMcpServer,
   type NewSessionResponse,
@@ -49,6 +51,20 @@ export type AcpSpawnOptions = {
   systemPromptMetaKey?: string;
   /** When false, built-in file and shell tools are denied and permissions are not skipped. */
   filesystemAccess?: boolean;
+  /**
+   * Advertise URL elicitation support in `initialize` (`clientCapabilities.elicitation.url`)
+   * and answer the agent's `elicitation/create` requests through `onElicitation`.
+   * Required for flows like Codex ChatGPT device-code login.
+   */
+  urlElicitation?: boolean;
+  /**
+   * Answer an `elicitation/create` request. `accept` tells the agent to continue
+   * (e.g. keep polling a device-code login); `decline`/`cancel` abort it.
+   */
+  onElicitation?: (
+    params: CreateElicitationRequest,
+    signal: AbortSignal
+  ) => Promise<CreateElicitationResponse> | CreateElicitationResponse;
 };
 
 type AcpPermissionToolCall = {
@@ -89,7 +105,10 @@ export interface AcpClientLike {
   readonly stderrTail: string;
   onSessionUpdate(listener: (notification: SessionNotification) => void): () => void;
   initialize(): Promise<InitializeResponse>;
-  authenticate(methodId: string): Promise<AuthenticateResponse | void>;
+  authenticate(
+    methodId: string,
+    options?: SendRequestOptions
+  ): Promise<AuthenticateResponse | void>;
   newSession(params: {
     cwd: string;
     mcpServers?: AcpMcpServer[];
@@ -160,6 +179,8 @@ export class AcpProcessClient implements AcpClientLike {
   private readonly sessionUpdateListeners = new Set<(notification: SessionNotification) => void>();
   private readonly systemPromptMetaKey: string;
   private readonly filesystemAccess: boolean;
+  private readonly urlElicitation: boolean;
+  private readonly onElicitation: AcpSpawnOptions['onElicitation'] | null;
   private stderrBuffer = '';
   private exited = false;
   private spawnError: Error | null = null;
@@ -169,11 +190,15 @@ export class AcpProcessClient implements AcpClientLike {
   private constructor(
     child: ChildProcessWithoutNullStreams,
     systemPromptMetaKey = 'antigravity',
-    filesystemAccess = true
+    filesystemAccess = true,
+    urlElicitation = false,
+    onElicitation: AcpSpawnOptions['onElicitation'] | null = null
   ) {
     this.child = child;
     this.systemPromptMetaKey = systemPromptMetaKey;
     this.filesystemAccess = filesystemAccess;
+    this.urlElicitation = urlElicitation;
+    this.onElicitation = onElicitation;
 
     child.stderr.on('data', (chunk: Buffer | string) => {
       const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
@@ -228,6 +253,18 @@ export class AcpProcessClient implements AcpClientLike {
         }
       );
 
+    if (this.onElicitation) {
+      app.onRequest(
+        methods.client.elicitation.create,
+        async ({ params, signal }): Promise<CreateElicitationResponse> => {
+          if (this.closed || signal.aborted) {
+            return { action: 'cancel' };
+          }
+          return await this.onElicitation!(params as CreateElicitationRequest, signal);
+        }
+      );
+    }
+
     this.connection = app.connect(stream);
   }
 
@@ -240,7 +277,13 @@ export class AcpProcessClient implements AcpClientLike {
       env: options.env ?? process.env,
       stdio: ['pipe', 'pipe', 'pipe'],
     }) as ChildProcessWithoutNullStreams;
-    return new AcpProcessClient(child, options.systemPromptMetaKey, filesystemAccess);
+    return new AcpProcessClient(
+      child,
+      options.systemPromptMetaKey,
+      filesystemAccess,
+      options.urlElicitation === true,
+      options.onElicitation ?? null
+    );
   }
 
   get stderrTail(): string {
@@ -288,14 +331,17 @@ export class AcpProcessClient implements AcpClientLike {
       this.connection.agent.request(methods.agent.initialize, {
         protocolVersion: PROTOCOL_VERSION,
         clientInfo: { name: 'baguette', version: '1.0.0' },
-        clientCapabilities: {},
+        clientCapabilities: this.urlElicitation ? { elicitation: { url: {} } } : {},
       })
     );
   }
 
-  async authenticate(methodId: string): Promise<AuthenticateResponse | void> {
+  async authenticate(
+    methodId: string,
+    options?: SendRequestOptions
+  ): Promise<AuthenticateResponse | void> {
     return this.requestWithContext(() =>
-      this.connection.agent.request(methods.agent.authenticate, { methodId })
+      this.connection.agent.request(methods.agent.authenticate, { methodId }, options)
     );
   }
 

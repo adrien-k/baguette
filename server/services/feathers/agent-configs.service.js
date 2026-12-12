@@ -66,13 +66,16 @@ export async function listModelsForOwnedConfig(
  * @param {import('feathers').Application} app
  * @param {{ sdk: string, refresh?: boolean, credentialOverrides?: Record<string, string> }} opts
  */
-async function listModelsForDraftConfig(app, { sdk, refresh = false, credentialOverrides = {} }) {
+async function listModelsForDraftConfig(
+  app,
+  { sdk, refresh = false, credentialOverrides = {}, user = null }
+) {
   const configs = app.service('agent-configs');
   if (!isKnownAgentSdk(configs, sdk)) {
     throw unknownSdkError(sdk);
   }
   const config = draftAgentConfigForConnectivityTest(sdk, credentialOverrides);
-  return listModelsForAgentConfigShape(app, { config, refresh, user: null });
+  return listModelsForAgentConfigShape(app, { config, refresh, user });
 }
 
 async function listModelsForAgentConfigShape(app, { config, refresh, user = null }) {
@@ -221,6 +224,7 @@ class AgentConfigsService extends KnexService {
         sdk: String(sdk),
         refresh,
         credentialOverrides,
+        user: params.user ?? null,
       });
       models = result.models;
       rejected_models = result.rejected_models;
@@ -261,7 +265,7 @@ class AgentConfigsService extends KnexService {
       config = draftAgentConfigForConnectivityTest(sdk, overrides);
     }
 
-    return testFromAgentConfig(config);
+    return testFromAgentConfig(config, { user: params.user ?? null });
   }
 }
 

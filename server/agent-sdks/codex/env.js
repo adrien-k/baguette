@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DATA_DIR } from '../../config.js';
 import { gitAuthorEnvFromUser } from '../../services/git-identity.js';
 import { stripServerEnv } from '../../services/session-env.js';
 
@@ -83,6 +84,35 @@ export function resolveCodexAcpBinary(extraEnv = {}, opts = {}) {
 }
 
 /**
+ * Per-user Codex auth state directory (`CODEX_HOME`). Returns `null` when no
+ * user context is available, leaving the CLI default (`~/.codex`) in place.
+ * @param {number | string | null | undefined} userId
+ * @param {{ dataDir?: string }} [opts]
+ * @returns {string | null}
+ */
+export function codexHomeForUser(userId, { dataDir = DATA_DIR } = {}) {
+  if (userId == null) return null;
+  const id = Number(userId);
+  if (!Number.isFinite(id) || id <= 0) return null;
+  return path.join(dataDir, 'codex-homes', String(id));
+}
+
+/**
+ * Per-session env overrides for codex-acp when the user is known (turn turns
+ * and `completeText`). Isolates Codex login state per Baguette user; an
+ * explicit `CODEX_HOME` in Extra env keeps its override (empty result).
+ * @param {object | null | undefined} config
+ * @param {number | null | undefined} userId
+ * @returns {Record<string, string> | {}}
+ */
+export function codexSessionEnv(config, userId) {
+  const extraEnv = extraEnvFromConfig(config);
+  if (extraEnv.CODEX_HOME != null) return {};
+  const home = codexHomeForUser(userId);
+  return home ? { CODEX_HOME: home } : {};
+}
+
+/**
  * Extra env from a decrypted agent config (`extra_env_json`) or a driver config
  * that already renamed the field.
  * @param {object | null | undefined} config
@@ -95,7 +125,9 @@ export function extraEnvFromConfig(config) {
  * Build the subprocess environment for `codex-acp`.
  * A stored API key is passed as `CODEX_API_KEY` (the adapter prefers it over
  * `OPENAI_API_KEY`). Host keys are stripped so only the saved credential is used.
- * ChatGPT login in `~/.codex` still applies when no key is stored.
+ * With a user context, `CODEX_HOME` points at a per-user directory so each
+ * Baguette user has isolated Codex login state; an explicit `CODEX_HOME` in
+ * Extra env still wins. No user context keeps the CLI default (`~/.codex`).
  * `NO_BROWSER=1` hides the adapter's browser login on a headless server unless
  * Extra env sets `NO_BROWSER` explicitly.
  *
@@ -104,9 +136,10 @@ export function extraEnvFromConfig(config) {
  * @returns {Record<string, string | undefined>}
  */
 export function buildCodexEnv(config, user = null) {
+  const extraEnv = extraEnvFromConfig(config);
   const env = {
     ...stripServerEnv(process.env),
-    ...extraEnvFromConfig(config),
+    ...extraEnv,
   };
   delete env.CODEX_API_KEY;
   delete env.OPENAI_API_KEY;
@@ -116,6 +149,10 @@ export function buildCodexEnv(config, user = null) {
   }
   if (env.NO_BROWSER == null || env.NO_BROWSER === '') {
     env.NO_BROWSER = '1';
+  }
+  const home = codexHomeForUser(user?.id);
+  if (home && extraEnv.CODEX_HOME == null) {
+    env.CODEX_HOME = home;
   }
   if (user) {
     Object.assign(env, gitAuthorEnvFromUser(user));

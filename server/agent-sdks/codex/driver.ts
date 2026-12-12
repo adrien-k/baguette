@@ -1,7 +1,12 @@
 import type { AgentApp } from '../../services/feathers/agent-service-types.ts';
 import type { AcpClientLike } from '../acp/acp-client.ts';
 import { AcpProcessDriver, type AcpProcessDriverConfig } from '../acp/acp-process-driver.ts';
-import { extraEnvFromConfig, resolveCodexAcpBinary, buildCodexEnv } from './env.js';
+import {
+  codexSessionEnv,
+  extraEnvFromConfig,
+  resolveCodexAcpBinary,
+  buildCodexEnv,
+} from './env.js';
 import { codexReasoningEffortFromModelParams } from './model-params.js';
 import { CODEX_ACP_AUTH_METHOD } from './meta.js';
 import { recordCodexTurnUsage } from './record-turn-usage.js';
@@ -43,6 +48,7 @@ export function createCodexDriver(
       binary: (cfg) => resolveCodexAcpBinary(extraEnvFromConfig(cfg)),
       args: [],
       env: (cfg) => buildCodexEnv(cfg),
+      sessionEnv: ({ userId }) => codexSessionEnv(config, userId),
       authMethod: CODEX_ACP_AUTH_METHOD,
       modelSelection: 'configOption',
       systemPromptMetaKey: 'codex',

@@ -107,6 +107,12 @@ export type AcpProcessDriverConfig = {
   env?:
     | Record<string, string | undefined>
     | ((config: Record<string, unknown> | null) => Record<string, string | undefined>);
+  /**
+   * Per-session env overrides merged over `env` when a user context is known
+   * (session turn or `completeText`), e.g. SDKs with per-user auth state.
+   * Returning `undefined`/`null` applies no override.
+   */
+  sessionEnv?: (ctx: { userId: number }) => Record<string, string | undefined> | undefined | null;
   authMethod?: string | null;
   apiKey?: string | null | ((config: Record<string, unknown> | null) => string | null);
   modelSelection?: 'setModel' | 'configOption';
@@ -147,9 +153,15 @@ export class AcpProcessDriver implements AgentDriver {
     return typeof this.cfg.binary === 'function' ? this.cfg.binary(this.config) : this.cfg.binary;
   }
 
-  private resolveEnv(): Record<string, string | undefined> {
-    if (typeof this.cfg.env === 'function') return this.cfg.env(this.config);
-    return this.cfg.env ?? process.env;
+  private resolveEnv(
+    sessionEnvOverride?: Record<string, string | undefined> | undefined | null
+  ): Record<string, string | undefined> {
+    const base =
+      typeof this.cfg.env === 'function'
+        ? this.cfg.env(this.config)
+        : (this.cfg.env ?? process.env);
+    if (sessionEnvOverride) return { ...base, ...sessionEnvOverride };
+    return base;
   }
 
   private resolveApiKey(): string | null {
@@ -159,13 +171,16 @@ export class AcpProcessDriver implements AgentDriver {
     return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
   }
 
-  private spawnClient(cwd: string): AcpClientLike {
+  private spawnClient(
+    cwd: string,
+    sessionEnvOverride?: Record<string, string | undefined> | undefined | null
+  ): AcpClientLike {
     const spawnFn = this.cfg.spawnClient ?? AcpProcessClient.spawn;
     return spawnFn({
       binary: this.resolveBinary(),
       args: this.cfg.args,
       cwd,
-      env: this.resolveEnv(),
+      env: this.resolveEnv(sessionEnvOverride),
       systemPromptMetaKey: this.cfg.systemPromptMetaKey,
       filesystemAccess: !isGlobalSession(this.session),
     });
@@ -220,7 +235,7 @@ export class AcpProcessDriver implements AgentDriver {
       });
     }
 
-    this.acpClient = this.spawnClient(ctx.cwd);
+    this.acpClient = this.spawnClient(ctx.cwd, this.resolveSessionEnv(ctx.userId));
     this.unsubClientUpdate = this.acpClient.onSessionUpdate((n) =>
       this.handleIncomingNotification(n)
     );
@@ -395,8 +410,14 @@ export class AcpProcessDriver implements AgentDriver {
     }
   }
 
+  /** Session env override for a known user, or `null` when the hook is unset/rejects. */
+  private resolveSessionEnv(userId: number): Record<string, string | undefined> | null {
+    const override = this.cfg.sessionEnv?.({ userId });
+    return override ?? null;
+  }
+
   async completeText(params: DriverCompleteTextParams): Promise<string> {
-    const client = this.spawnClient(params.cwd);
+    const client = this.spawnClient(params.cwd, this.resolveSessionEnv(params.userId));
     let acpSessionId: string | null = null;
     const chunks: string[] = [];
     const unsub = client.onSessionUpdate((n) => {

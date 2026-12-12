@@ -67,6 +67,8 @@ export function sdkPluginPublicMeta(plugin) {
     storedSessionIdColumn: plugin.storedSessionIdColumn ?? null,
     requiresApiKey: plugin.requiresApiKey !== false,
     ownerOnlySystemAuth: plugin.ownerOnlySystemAuth !== false,
+    /** Settings UI offers a ChatGPT device-code sign-in (codex-login service). */
+    chatGptLogin: plugin.chatGptLogin === true,
     credentialSchema: plugin.credentialSchema ?? null,
   };
 }

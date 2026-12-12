@@ -2,18 +2,24 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import * as cache from '../../lib/cache.js';
 import { AcpProcessClient } from '../acp/acp-client.ts';
-import { buildCodexEnv, extraEnvFromConfig, resolveCodexAcpBinary } from './env.js';
+import {
+  buildCodexEnv,
+  codexHomeForUser,
+  extraEnvFromConfig,
+  resolveCodexAcpBinary,
+} from './env.js';
 import { CODEX_ACP_AUTH_METHOD } from './meta.js';
 
 const MODELS_CACHE_TTL = 60 * 60;
 
 const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
-function modelsCacheKey(config) {
+function modelsCacheKey(config, user = null) {
   const extraEnv = extraEnvFromConfig(config);
   const binary = resolveCodexAcpBinary(extraEnv);
   const secret = typeof config?.api_key === 'string' ? config.api_key.trim() : '';
-  const tagSource = `${binary}|${secret}|${JSON.stringify(extraEnv)}`;
+  const home = codexHomeForUser(user?.id) ?? '';
+  const tagSource = `${binary}|${secret}|${home}|${JSON.stringify(extraEnv)}`;
   const hash = crypto.createHash('sha256').update(tagSource).digest('hex').slice(0, 12);
   return `codex-models:${hash}`;
 }
@@ -164,14 +170,14 @@ export async function openEphemeralCodexSession(client, { apiKey = null, cwd = o
  * @param {object | null | undefined} config
  * @param {{ refresh?: boolean, spawnClient?: Function }} [opts]
  */
-export async function listCodexModels(config, { refresh = false, spawnClient } = {}) {
-  const key = modelsCacheKey(config);
+export async function listCodexModels(config, { refresh = false, spawnClient, user = null } = {}) {
+  const key = modelsCacheKey(config, user);
   if (refresh) await cache.clear(key);
 
   return cache.fetch(key, MODELS_CACHE_TTL, async () => {
     const extraEnv = extraEnvFromConfig(config);
     const binary = resolveCodexAcpBinary(extraEnv);
-    const env = buildCodexEnv(config);
+    const env = buildCodexEnv(config, user);
     const client = spawnClient
       ? spawnClient({ binary, args: [], cwd: os.tmpdir(), env })
       : AcpProcessClient.spawn({ binary, args: [], cwd: os.tmpdir(), env });

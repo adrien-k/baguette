@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createCodexDriver } from '../driver.ts';
+import { codexHomeForUser } from '../env.js';
 
 function makeFakeAcpClient(overrides = {}) {
   const listeners = new Set();
@@ -128,6 +129,62 @@ describe('codex driver', () => {
     expect(client.setConfigOption).toHaveBeenCalledWith('acp-new-1', 'model', 'gpt-5.3-codex');
     expect(client.setModel).not.toHaveBeenCalled();
     expect(client.close).toHaveBeenCalled();
+  });
+
+  it('spawns sessions with a per-user CODEX_HOME and honors extra-env overrides', async () => {
+    const spawnCalls = [];
+    const client = makeFakeAcpClient();
+    const driver = createCodexDriver(
+      { app: { get: () => undefined }, config: null },
+      {
+        spawnClient: (opts) => {
+          spawnCalls.push(opts);
+          return client;
+        },
+      }
+    );
+
+    await driver.start(startCtx);
+    expect(spawnCalls[0].env.CODEX_HOME).toBe(codexHomeForUser(startCtx.userId));
+    await driver.close();
+
+    const overrideDriver = createCodexDriver(
+      { app: { get: () => undefined }, config: null },
+      {
+        spawnClient: (opts) => {
+          spawnCalls.push(opts);
+          return client;
+        },
+        sessionEnv: () => ({ CODEX_HOME: '/custom/home' }),
+      }
+    );
+    await overrideDriver.start(startCtx);
+    const lastCall = spawnCalls[spawnCalls.length - 1];
+    expect(lastCall.env.CODEX_HOME).toBe('/custom/home');
+    await overrideDriver.close();
+  });
+
+  it('completeText spawns with the per-user CODEX_HOME for the calling user', async () => {
+    const spawnCalls = [];
+    const client = makeFakeAcpClient();
+    const driver = createCodexDriver(
+      { app: { get: () => undefined }, config: null },
+      {
+        spawnClient: (opts) => {
+          spawnCalls.push(opts);
+          return client;
+        },
+      }
+    );
+    const ac = new AbortController();
+    await driver.completeText({
+      app: { get: () => undefined },
+      userId: 5,
+      cwd: '/tmp/wt',
+      prompt: 'Reply OK',
+      signal: ac.signal,
+    });
+    expect(spawnCalls[0].env.CODEX_HOME).toBe(codexHomeForUser(5));
   });
 
   it('completeText authenticates and retries newSession when the API key is required', async () => {

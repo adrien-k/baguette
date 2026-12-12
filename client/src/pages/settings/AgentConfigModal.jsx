@@ -8,6 +8,7 @@ import SearchableSelect from '../../components/SearchableSelect';
 import AgentTestButton from '../../components/AgentTestButton.jsx';
 import AgentConfigDefaultModelPicker from './AgentConfigDefaultModelPicker.jsx';
 import AgentConfigCredentialHelpTooltip from './AgentConfigCredentialHelpTooltip.jsx';
+import CodexChatGptLogin from './CodexChatGptLogin.jsx';
 import AgentConfigLogoPicker from './AgentConfigLogoPicker.jsx';
 import AgentConfigLogo from '../../components/AgentConfigLogo.jsx';
 import { agentConfigsService } from '../../feathers.js';
@@ -295,6 +296,14 @@ export default function AgentConfigModal({ onClose, config, onSaved, onConfigUpd
           }}
         />
       </Field>
+      {getMeta(sdk)?.chatGptLogin ? (
+        <Field
+          label="ChatGPT sign-in"
+          hint="Runs the device-code OAuth flow in your browser. Login state is stored per Baguette account."
+        >
+          <CodexChatGptLogin configId={isEdit ? config.id : null} sdk={sdk} disabled={saving} />
+        </Field>
+      ) : null}
       <Field label="Connection">
         <AgentTestButton sdk={sdk} testRequest={connectivityRequest} />
       </Field>

@@ -34,11 +34,11 @@ function modelsCheckDetail(count) {
  */
 export async function runCodexConnectivityTest(
   config,
-  { spawnClient, timeoutMs = CODEX_TEST_TIMEOUT_MS } = {}
+  { spawnClient, timeoutMs = CODEX_TEST_TIMEOUT_MS, user = null } = {}
 ) {
   const extraEnv = extraEnvFromConfig(config);
   const binary = resolveCodexAcpBinary(extraEnv);
-  const env = buildCodexEnv(config);
+  const env = buildCodexEnv(config, user);
   const apiKey = typeof config?.api_key === 'string' ? config.api_key.trim() : '';
 
   const client = spawnClient

@@ -81,6 +81,7 @@ describe('agent SDK plugin registry', () => {
       storedSessionIdColumn: null,
       requiresApiKey: true,
       ownerOnlySystemAuth: true,
+      chatGptLogin: false,
       credentialSchema: null,
     });
   });

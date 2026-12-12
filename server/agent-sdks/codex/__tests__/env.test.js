@@ -2,7 +2,12 @@ import { describe, it, expect } from 'vitest';
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
-import { buildCodexEnv, parseExtraEnvJson, resolveCodexAcpBinary } from '../env.js';
+import {
+  buildCodexEnv,
+  codexHomeForUser,
+  parseExtraEnvJson,
+  resolveCodexAcpBinary,
+} from '../env.js';
 
 describe('codex env helpers', () => {
   it('parseExtraEnvJson handles objects, JSON strings, invalid JSON, and nullish values', () => {
@@ -65,14 +70,35 @@ describe('codex env helpers', () => {
         api_key: '  sk-secret  ',
         extra_env_json: JSON.stringify({ CODEX_PATH: '/custom/codex' }),
       },
-      { username: 'ada', email: 'ada@example.com' }
+      { id: 7, username: 'ada', email: 'ada@example.com' }
     );
     expect(env.CODEX_PATH).toBe('/custom/codex');
     expect(env.CODEX_API_KEY).toBe('sk-secret');
     expect(env.OPENAI_API_KEY).toBeUndefined();
     expect(env.NO_BROWSER).toBe('1');
+    expect(env.CODEX_HOME).toBe(codexHomeForUser(7));
     expect(env.GIT_AUTHOR_NAME).toBe('ada');
     expect(env.GIT_AUTHOR_EMAIL).toBe('ada@example.com');
+  });
+
+  it('codexHomeForUser resolves a per-user dir and rejects invalid ids', () => {
+    expect(codexHomeForUser(42)).toMatch(/codex-homes[\\/]42$/);
+    expect(codexHomeForUser('17')).toMatch(/codex-homes[\\/]17$/);
+    expect(codexHomeForUser(null)).toBeNull();
+    expect(codexHomeForUser(undefined)).toBeNull();
+    expect(codexHomeForUser(0)).toBeNull();
+    expect(codexHomeForUser('not-a-number')).toBeNull();
+  });
+
+  it('buildCodexEnv keeps the CLI default without a user and lets extra env override CODEX_HOME', () => {
+    expect(buildCodexEnv({}).CODEX_HOME).toBeUndefined();
+    expect(buildCodexEnv({}, { id: 9 }).CODEX_HOME).toBe(codexHomeForUser(9));
+
+    const custom = buildCodexEnv(
+      { extra_env_json: JSON.stringify({ CODEX_HOME: '/custom/home' }) },
+      { id: 9 }
+    );
+    expect(custom.CODEX_HOME).toBe('/custom/home');
   });
 
   it('buildCodexEnv strips host API keys and keeps an explicit NO_BROWSER override', () => {

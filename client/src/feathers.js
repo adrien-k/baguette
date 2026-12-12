@@ -94,6 +94,7 @@ export const sessionImagesService = createService('session-images');
 export const sessionFilesService = createService('session-files');
 export const agentModelPresetsService = createService('agent-model-presets');
 export const agentConfigsService = createService('agent-configs');
+export const codexLoginService = createService('codex-login');
 export const mcpServersService = createService('mcp-servers');
 export const integrationsService = createService('integrations');
 export const userTelegramSettingsService = createService('user-telegram-settings');
