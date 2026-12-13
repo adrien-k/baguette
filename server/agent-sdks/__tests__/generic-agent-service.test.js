@@ -30,6 +30,15 @@ function makeFakeApp({
         state.conds = conds;
         return builder;
       },
+      whereNot() {
+        return builder;
+      },
+      whereNotIn() {
+        return builder;
+      },
+      whereIn() {
+        return builder;
+      },
       whereNotNull() {
         return builder;
       },
@@ -113,6 +122,7 @@ function makeFakeApp({
     emit: (event, payload) => emitted.push({ event, payload }),
     onTurnStart: async () => {},
     onTurnComplete: async () => {},
+    flushNextQueuedTurn: async () => {},
     insertUsageRow: async (_session, row) => {
       usageCreated.push(row);
       return 1;
@@ -457,5 +467,169 @@ describe('GenericAgentService', () => {
     expect(promptText).toContain('I updated the lockfile.');
     expect(promptText).not.toContain('hidden');
     expect(promptText).toContain('Check the dependencies');
+  });
+
+  it('watchdog force-fails stalled turn, flushes next turn, and ignores late writes', async () => {
+    vi.useFakeTimers();
+    const prevTimeout = process.env.AGENT_TURN_START_TIMEOUT_MS;
+    process.env.AGENT_TURN_START_TIMEOUT_MS = '1000';
+    try {
+      const { app, messagesCreated, agentsPatched, emitted } = makeFakeApp();
+      let resolveFirstPrompt;
+      let resolveSecondPrompt;
+      let promptCalls = 0;
+      let firstPromptSignal;
+      fakeDriver.prompt = vi.fn(async (_sid, _text, opts) => {
+        promptCalls += 1;
+        if (promptCalls === 1) {
+          firstPromptSignal = opts.signal;
+          return new Promise((resolve) => {
+            resolveFirstPrompt = resolve;
+          });
+        }
+        // Second turn stays active briefly so we can verify the first turn's late exit
+        // does not delete the second turn's activeSessions entry.
+        return new Promise((resolve) => {
+          resolveSecondPrompt = resolve;
+        });
+      });
+
+      const service = new GenericAgentService({
+        key: 'fake',
+        label: 'Fake',
+        servicePath: 'fake-agent',
+        createDriver: () => fakeDriver,
+      });
+      service.setup(app);
+
+      // When the watchdog flushes via flushNextQueuedTurn, immediately start a second turn
+      // without invoking onTurnComplete (which would auto-push).
+      let secondTurnStarted = false;
+      let secondTurnPromise;
+      const onTurnCompleteSpy = vi.fn(async () => {});
+      app.service('sessions').onTurnComplete = onTurnCompleteSpy;
+      app.service('sessions').flushNextQueuedTurn = vi.fn().mockImplementationOnce(async () => {
+        secondTurnStarted = true;
+        secondTurnPromise = service.handleMessageCreated({
+          id: 56,
+          session_id: 1,
+          agent_id: 2,
+          turn_id: 56,
+          type: 'user',
+          agent_sdk: 'fake',
+          agent_config_id: 5,
+          model: 'fake-model',
+          message_json: JSON.stringify({ type: 'user', message: { content: 'Queued' } }),
+        });
+      });
+
+      const firstTurnPromise = service.handleMessageCreated({
+        id: 55,
+        session_id: 1,
+        agent_id: 2,
+        turn_id: 55,
+        type: 'user',
+        agent_sdk: 'fake',
+        agent_config_id: 5,
+        model: 'fake-model',
+        message_json: JSON.stringify({ type: 'user', message: { content: 'Stuck' } }),
+      });
+
+      await vi.waitFor(() => {
+        expect(fakeDriver.prompt).toHaveBeenCalledTimes(1);
+      });
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(secondTurnStarted).toBe(true);
+      expect(onTurnCompleteSpy).not.toHaveBeenCalled();
+      expect(firstPromptSignal?.aborted).toBe(true);
+      expect(fakeDriver.cancel).toHaveBeenCalledWith('drv-1');
+      expect(agentsPatched.some((p) => p.patch.status === 'failed')).toBe(true);
+      expect(emitted.some((e) => e.event === 'app:error')).toBe(true);
+
+      // Wait for the second turn to register in _activeSessions.
+      await vi.advanceTimersByTimeAsync(50);
+      const secondActive = service.getActiveSession(1);
+      expect(secondActive?.turnId).toBe(56);
+
+      // Late update and late resolution from the first turn must be ignored and must not
+      // clobber the second turn's activeSessions entry.
+      const msgCountBeforeLate = messagesCreated.length;
+      updateListener?.({
+        sessionId: 'drv-1',
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: 'Late ghost output' },
+        },
+      });
+      resolveFirstPrompt({ stopReason: 'end_turn' });
+      await firstTurnPromise;
+
+      expect(messagesCreated.length).toBe(msgCountBeforeLate);
+      expect(service.getActiveSession(1)).toBe(secondActive);
+
+      await vi.waitFor(() => {
+        expect(promptCalls).toBe(2);
+      });
+      resolveSecondPrompt({ stopReason: 'end_turn' });
+      await secondTurnPromise;
+    } finally {
+      if (prevTimeout === undefined) delete process.env.AGENT_TURN_START_TIMEOUT_MS;
+      else process.env.AGENT_TURN_START_TIMEOUT_MS = prevTimeout;
+      vi.useRealTimers();
+    }
+  });
+
+  it('watchdog closes driver when spawn/newSession hangs before driverSessionId exists', async () => {
+    vi.useFakeTimers();
+    const prevTimeout = process.env.AGENT_TURN_START_TIMEOUT_MS;
+    process.env.AGENT_TURN_START_TIMEOUT_MS = '1000';
+    try {
+      const { app } = makeFakeApp();
+      let resolveNewSession;
+      fakeDriver.newSession = vi.fn(
+        () =>
+          new Promise((resolve) => {
+            resolveNewSession = resolve;
+          })
+      );
+
+      const service = new GenericAgentService({
+        key: 'fake',
+        label: 'Fake',
+        servicePath: 'fake-agent',
+        createDriver: () => fakeDriver,
+      });
+      service.setup(app);
+
+      void service.handleMessageCreated({
+        id: 57,
+        session_id: 1,
+        agent_id: 2,
+        turn_id: 57,
+        type: 'user',
+        agent_sdk: 'fake',
+        agent_config_id: 5,
+        model: 'fake-model',
+        message_json: JSON.stringify({ type: 'user', message: { content: 'Hang spawn' } }),
+      });
+
+      await vi.waitFor(() => {
+        expect(fakeDriver.newSession).toHaveBeenCalledTimes(1);
+      });
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(fakeDriver.cancel).not.toHaveBeenCalled();
+      expect(fakeDriver.close).toHaveBeenCalled();
+
+      // If newSession resolves late, prompt() must not be called.
+      resolveNewSession({ sessionId: 'drv-late', storedSessionId: 'stored-late' });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(fakeDriver.prompt).not.toHaveBeenCalled();
+    } finally {
+      if (prevTimeout === undefined) delete process.env.AGENT_TURN_START_TIMEOUT_MS;
+      else process.env.AGENT_TURN_START_TIMEOUT_MS = prevTimeout;
+      vi.useRealTimers();
+    }
   });
 });

@@ -473,6 +473,7 @@ export class GenericAgentService {
         };
 
         const unsubscribe = driver.onUpdate((notification) => {
+          if (sessionState.watchdogFired || controller.signal.aborted) return;
           void writer.log(notification);
           const update = notification?.update;
           if (!update) return;
@@ -506,7 +507,13 @@ export class GenericAgentService {
           driverSessionId = opened.sessionId;
           sessionState.driverSessionId = driverSessionId;
 
-          if (storedCol && opened.storedSessionId && opened.storedSessionId !== storedId) {
+          if (
+            !sessionState.watchdogFired &&
+            !controller.signal.aborted &&
+            storedCol &&
+            opened.storedSessionId &&
+            opened.storedSessionId !== storedId
+          ) {
             await patchAgentInternal(
               this.app,
               agent.id,
@@ -535,6 +542,9 @@ export class GenericAgentService {
             userText = hinted.userText;
             turnPayload = hinted.payload;
           }
+          if (sessionState.watchdogFired || controller.signal.aborted) {
+            return { outcome: 'stopped', turnUsage: emptyDriverUsage() };
+          }
           const promptResult = await driver.prompt(driverSessionId, userText, {
             signal: controller.signal,
             payload: turnPayload,
@@ -544,7 +554,11 @@ export class GenericAgentService {
             sessionState.endTurnAwaitingUser = true;
           }
 
-          if (controller.signal.aborted || promptResult.stopReason === 'aborted') {
+          if (
+            sessionState.watchdogFired ||
+            controller.signal.aborted ||
+            promptResult.stopReason === 'aborted'
+          ) {
             await applyChain;
             return {
               outcome: 'stopped',
@@ -577,7 +591,11 @@ export class GenericAgentService {
             applyOps(acpTurnResultOps('ok', null, cost));
           }
           await applyChain;
-          if (shouldClearSdkWipedHint) {
+          if (
+            shouldClearSdkWipedHint &&
+            !sessionState.watchdogFired &&
+            !controller.signal.aborted
+          ) {
             const latestAgent = await db('agents')
               .where({ id: agent.id })
               .first()
@@ -597,7 +615,11 @@ export class GenericAgentService {
             reviewExtra: promptResult.reviewExtra,
           };
         } catch (err) {
-          if ((err as Error).name === 'AbortError' || controller.signal.aborted) {
+          if (
+            sessionState.watchdogFired ||
+            (err as Error).name === 'AbortError' ||
+            controller.signal.aborted
+          ) {
             return { outcome: 'stopped', turnUsage: emptyDriverUsage() };
           }
           const classified = driver.classifyTurnError?.(err);

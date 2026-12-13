@@ -4703,6 +4703,12 @@ describe('Sessions service - restartInterruptedSessions', () => {
     expect((await db('sessions').where({ id: sessId }).first()).status).toBe('stopped');
     expect(userDispatches(claudeHandleMessageCreated)).toHaveLength(0);
 
+    // The primary's stale in-turn status is cleared too — a leftover `running` agent would
+    // make tied-session loops skip forever and block queued-message dispatch.
+    const builder = await db('agents').where({ session_id: sessId, is_primary: 1 }).first();
+    expect(builder.status).toBe('stopped');
+    expect(builder.active_turn_id).toBeNull();
+
     const [status] = await messagesFor(sessId);
     const parsed = JSON.parse(status.message_json);
     expect(parsed.status).toBe('Server restarted — session was stopped');
@@ -4744,6 +4750,9 @@ describe('Sessions service - restartInterruptedSessions', () => {
       'Server restarted — resuming session',
       'Server restarted — could not resume session (worktree is gone)',
     ]);
+    const builder = await db('agents').where({ session_id: sessId, is_primary: 1 }).first();
+    expect(builder.status).toBe('stopped');
+    expect(builder.active_turn_id).toBeNull();
   });
 
   it('leaves sessions waiting on user approval alone on restart', async () => {

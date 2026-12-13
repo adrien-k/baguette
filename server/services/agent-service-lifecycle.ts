@@ -32,6 +32,7 @@ import {
 import { disableExternal } from './feathers/hooks.js';
 import { sessionMessageIdentity } from './feathers/message-create-fields.js';
 import { createMessageStreamWriter } from './message-writer-factory.ts';
+import { watchTurnStart, turnStartTimeoutMs } from './agent-turn-watchdog.js';
 import { getReviewAgentTurn, reviewTurnKey } from './review-agent-turn.js';
 import { handleTelegramAssistantMessage } from './telegram-turn-fallback.js';
 import { emptyTurnUsage } from './turn-usage.js';
@@ -261,6 +262,9 @@ export type BaseTurnSessionState = {
   channel: MessageChannel;
   turnAgentConfigId: number | null;
   endTurnAwaitingUser?: boolean;
+  /** Set when the turn-start watchdog force-failed this turn. */
+  watchdogFired?: boolean;
+  abortController?: AbortController;
 };
 
 export type AgentTurnExecutionContext<TState extends BaseTurnSessionState> = {
@@ -367,6 +371,7 @@ export async function runAgentTurnLifecycle<TState extends BaseTurnSessionState,
   if (!agent) return;
 
   let turnFinishedOk = false;
+  let stopTurnStartWatchdog: (() => void) | null = null;
 
   if (turnId != null) {
     await setAgentActiveTurnId(app, agent, userId, turnId);
@@ -439,6 +444,26 @@ export async function runAgentTurnLifecycle<TState extends BaseTurnSessionState,
       await app.service('sessions').onTurnStart(sessionId);
     }
 
+    // Guard against a turn that never produces any output (SDK spawn hang): without this the
+    // agent stays `running` forever, tied-session loops skip every occurrence, and the session
+    // looks live with no agent behind it.
+    stopTurnStartWatchdog = watchTurnStart(app, {
+      session,
+      agent,
+      turnId,
+      onStall: () =>
+        forceFailStalledTurn(app, {
+          sdk,
+          session,
+          agent,
+          userId,
+          channel,
+          sessionState,
+          activeSessions,
+          activeKey,
+        }),
+    });
+
     const result = await execute({
       session,
       agent,
@@ -455,7 +480,10 @@ export async function runAgentTurnLifecycle<TState extends BaseTurnSessionState,
     const { outcome, turnUsage, error_message, reviewExtra } = result;
     awaitingUser = Boolean(sessionState.endTurnAwaitingUser);
 
-    if (outcome === 'completed') {
+    if (sessionState.watchdogFired) {
+      // The watchdog already terminalized this turn; the stalled runtime woke up late.
+      turnFinishedOk = false;
+    } else if (outcome === 'completed') {
       turnFinishedOk = true;
       await recordTurnUsage((turnUsage ?? emptyTurnUsage()) as TUsage, {
         turnModel,
@@ -499,10 +527,11 @@ export async function runAgentTurnLifecycle<TState extends BaseTurnSessionState,
     }
   } catch (err) {
     awaitingUser = Boolean(sessionState.endTurnAwaitingUser);
-    const handled = onError
-      ? await onError(err, { session, agent, userId, channel, sessionState })
-      : false;
-    if (!handled) {
+    const handled =
+      !sessionState.watchdogFired && onError
+        ? await onError(err, { session, agent, userId, channel, sessionState })
+        : false;
+    if (!sessionState.watchdogFired && !handled) {
       if ((err as Error).name !== 'AbortError') {
         handleAppError(app, err, { userId, sessionId });
         logger.error(
@@ -545,11 +574,16 @@ export async function runAgentTurnLifecycle<TState extends BaseTurnSessionState,
       }
     }
   } finally {
+    stopTurnStartWatchdog?.();
     if (registerCompactionHook) {
       unregisterBaguetteToolMessageCompactionHook(sessionId);
     }
-    await clearAgentActiveTurnId(app, agent, userId).catch(() => {});
-    activeSessions.delete(activeKey);
+    if (!sessionState.watchdogFired) {
+      await clearAgentActiveTurnId(app, agent, userId).catch(() => {});
+    }
+    if (activeSessions.get(activeKey) === sessionState) {
+      activeSessions.delete(activeKey);
+    }
   }
 
   if (awaitingUser && channel === 'review' && agent?.id != null) {
@@ -572,6 +606,107 @@ export async function runAgentTurnLifecycle<TState extends BaseTurnSessionState,
         `${logPrefix}: failed to send queued message`
       );
     }
+  }
+}
+
+/**
+ * Force-fail a turn whose runtime never produced any output (turn-start watchdog fired).
+ *
+ * Terminalizes the agent first (so loops and the UI unblock even if the hung runtime never
+ * wakes), then best-effort cancels the driver in the background. Late writes from the stalled
+ * runtime are ignored: every normal terminal transition is guarded on `sessionState.watchdogFired`.
+ */
+async function forceFailStalledTurn<TState extends BaseTurnSessionState>(
+  app: AgentApp,
+  {
+    sdk,
+    session,
+    agent,
+    userId,
+    channel,
+    sessionState,
+    activeSessions,
+    activeKey,
+  }: {
+    sdk: string;
+    session: AgentSessionRow;
+    agent: AgentRow;
+    userId: number;
+    channel: MessageChannel;
+    sessionState: TState;
+    activeSessions: Map<string | number, TState>;
+    activeKey: string | number;
+  }
+): Promise<void> {
+  const timeoutMinutes = Math.round(turnStartTimeoutMs() / 60000);
+  const message =
+    `Turn produced no output within ${timeoutMinutes} min — the ${sdk} agent runtime ` +
+    'may have failed to start. Marking the turn failed.';
+  logger.error(
+    { sessionId: session.id, agentId: agent.id, turnId: sessionState.turnId, sdk },
+    'Agent turn start watchdog fired'
+  );
+  // Terminalize the agent first. Only after that succeeds do we mark watchdogFired, abort the
+  // runtime, and drop activeSessions — if terminalization fails, watchTurnStart retries and the
+  // normal lifecycle terminal path stays enabled as a fallback.
+  try {
+    if (channel === 'review') {
+      await getReviewAgentTurn(app).onAgentTurnComplete(session, 'failed', {
+        sdk,
+        error_message: message,
+      });
+    } else {
+      await setAgentTurnTerminal(app, agent, userId, 'failed', { error_message: message });
+    }
+  } catch (err) {
+    logger.error(
+      { err: (err as Error).message, sessionId: session.id },
+      'Failed to fail stalled turn'
+    );
+    throw err;
+  }
+  sessionState.watchdogFired = true;
+  sessionState.abortController?.abort();
+  // Remove our entry before flushing a queued turn onto the same activeKey;
+  // finally only deletes activeKey if its entry still matches this sessionState.
+  if (activeSessions.get(activeKey) === sessionState) {
+    activeSessions.delete(activeKey);
+  }
+  if (channel !== 'review') {
+    app.service('sessions').emit('app:error', { sessionId: session.id, message, user_id: userId });
+    // Flush messages queued while the turn looked live without running auto-push or
+    // emitting turn:complete (normal failed turns do not auto-push).
+    await app
+      .service('sessions')
+      .flushNextQueuedTurn(session.id, agent.id)
+      .catch((err: Error) => {
+        logger.warn(
+          { sessionId: session.id, err: err.message },
+          'Failed to flush queued messages after stalled turn'
+        );
+      });
+  }
+  // Cancel or close the (possibly hung) runtime after the DB state is settled; never block on it.
+  const driver = (
+    sessionState as {
+      driver?: { cancel?: (id: string) => Promise<void>; close?: () => Promise<void> };
+    }
+  ).driver;
+  const driverSessionId = (sessionState as { driverSessionId?: string | null }).driverSessionId;
+  if (driver?.cancel && driverSessionId) {
+    void driver.cancel(driverSessionId).catch((err: Error) => {
+      logger.warn(
+        { err: err.message, sessionId: session.id },
+        'Failed to cancel stalled agent turn'
+      );
+    });
+  } else if (driver?.close) {
+    void driver.close().catch((err: Error) => {
+      logger.warn(
+        { err: err.message, sessionId: session.id },
+        'Failed to close stalled agent driver'
+      );
+    });
   }
 }
 

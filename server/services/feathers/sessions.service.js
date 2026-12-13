@@ -340,11 +340,21 @@ export class SessionsService extends KnexService {
     for (const session of interrupted) {
       try {
         if (await this._restartInterruptedSession(session, { staleChildren })) counts.restarted++;
-        else counts.stopped++;
+        else {
+          // Not resumable — also clear the primary's stale `running` status so tied-session
+          // loops and queued messages are not blocked by a turn that no process is running.
+          await this._forceStopPrimaryBuilder(session.id, session.user_id);
+          counts.stopped++;
+        }
       } catch (err) {
         // Recovery is best-effort per session — one bad session must not strand the others.
         counts.failed++;
         logger.error({ err, sessionId: session.id }, 'Failed to recover interrupted session');
+        await this.app
+          .service('sessions')
+          .patch(session.id, { status: 'stopped' }, { user: { id: session.user_id } })
+          .catch(() => {});
+        await this._forceStopPrimaryBuilder(session.id, session.user_id).catch(() => {});
       }
     }
     await this._settleStaleChildAgents(staleChildren, counts);
@@ -633,6 +643,24 @@ export class SessionsService extends KnexService {
       can_continue: true,
     });
     await this.app.service('sessions').patch(sessionId, { status: 'stopped' }, userParams);
+    await this._forceStopPrimaryBuilder(sessionId, userParams.user?.id);
+  }
+
+  /**
+   * Clear a primary builder's stale in-turn status left behind by a restart. Without this the
+   * agent row stays `running` forever: tied-session loops skip every occurrence ("Previous run
+   * was still in progress"), and queued messages never dispatch. No-ops unless the builder is
+   * actually marked in-turn, so freshly resumed turns are untouched.
+   */
+  async _forceStopPrimaryBuilder(sessionId, userId) {
+    const builder = await getPrimaryBuilderAgent(this.app.get('db'), sessionId);
+    if (!builder || (builder.status !== 'running' && builder.status !== 'approval')) return;
+    await patchAgentInternal(
+      this.app,
+      builder.id,
+      { status: 'stopped', active_turn_id: null },
+      userId
+    );
   }
 
   async _postStatusMessage(sessionId, userParams, status, extra = {}, agentOverride = null) {
