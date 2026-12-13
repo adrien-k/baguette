@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import {
   buildCodexEnv,
   codexHomeForUser,
+  codexSessionEnv,
   parseExtraEnvJson,
   resolveCodexAcpBinary,
 } from '../env.js';
@@ -77,6 +78,7 @@ describe('codex env helpers', () => {
     expect(env.OPENAI_API_KEY).toBeUndefined();
     expect(env.NO_BROWSER).toBe('1');
     expect(env.CODEX_HOME).toBe(codexHomeForUser(7));
+    expect(fs.existsSync(env.CODEX_HOME)).toBe(true);
     expect(env.GIT_AUTHOR_NAME).toBe('ada');
     expect(env.GIT_AUTHOR_EMAIL).toBe('ada@example.com');
   });
@@ -92,13 +94,32 @@ describe('codex env helpers', () => {
 
   it('buildCodexEnv keeps the CLI default without a user and lets extra env override CODEX_HOME', () => {
     expect(buildCodexEnv({}).CODEX_HOME).toBeUndefined();
-    expect(buildCodexEnv({}, { id: 9 }).CODEX_HOME).toBe(codexHomeForUser(9));
+    const managed = buildCodexEnv({}, { id: 9 });
+    expect(managed.CODEX_HOME).toBe(codexHomeForUser(9));
+    expect(fs.existsSync(managed.CODEX_HOME)).toBe(true);
 
-    const custom = buildCodexEnv(
-      { extra_env_json: JSON.stringify({ CODEX_HOME: '/custom/home' }) },
-      { id: 9 }
+    const customHome = path.join(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'baguette-codex-home-')),
+      'override'
     );
-    expect(custom.CODEX_HOME).toBe('/custom/home');
+    try {
+      const custom = buildCodexEnv(
+        { extra_env_json: JSON.stringify({ CODEX_HOME: customHome }) },
+        { id: 9 }
+      );
+      expect(custom.CODEX_HOME).toBe(customHome);
+      expect(fs.existsSync(customHome)).toBe(true);
+    } finally {
+      fs.rmSync(path.dirname(customHome), { recursive: true, force: true });
+    }
+  });
+
+  it('codexSessionEnv creates CODEX_HOME for agent session spawns', () => {
+    const home = codexHomeForUser(3);
+    if (fs.existsSync(home)) fs.rmSync(home, { recursive: true, force: true });
+    const sessionEnv = codexSessionEnv(null, 3);
+    expect(sessionEnv).toEqual({ CODEX_HOME: home });
+    expect(fs.existsSync(home)).toBe(true);
   });
 
   it('buildCodexEnv strips host API keys and keeps an explicit NO_BROWSER override', () => {

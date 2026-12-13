@@ -98,6 +98,18 @@ export function codexHomeForUser(userId, { dataDir = DATA_DIR } = {}) {
 }
 
 /**
+ * Create `CODEX_HOME` when Baguette assigns it. The Codex adapter exits if the
+ * path is missing.
+ * @param {string | null | undefined} codexHome
+ * @param {{ fsImpl?: typeof fs }} [opts]
+ */
+export function ensureCodexHomeDir(codexHome, { fsImpl = fs } = {}) {
+  const dir = typeof codexHome === 'string' ? codexHome.trim() : '';
+  if (!dir) return;
+  fsImpl.mkdirSync(dir, { recursive: true });
+}
+
+/**
  * Per-session env overrides for codex-acp when the user is known (turn turns
  * and `completeText`). Isolates Codex login state per Baguette user; an
  * explicit `CODEX_HOME` in Extra env keeps its override (empty result).
@@ -109,7 +121,9 @@ export function codexSessionEnv(config, userId) {
   const extraEnv = extraEnvFromConfig(config);
   if (extraEnv.CODEX_HOME != null) return {};
   const home = codexHomeForUser(userId);
-  return home ? { CODEX_HOME: home } : {};
+  if (!home) return {};
+  ensureCodexHomeDir(home);
+  return { CODEX_HOME: home };
 }
 
 /**
@@ -156,6 +170,9 @@ export function buildCodexEnv(config, user = null) {
   }
   if (user) {
     Object.assign(env, gitAuthorEnvFromUser(user));
+  }
+  if (env.CODEX_HOME) {
+    ensureCodexHomeDir(env.CODEX_HOME);
   }
   return env;
 }

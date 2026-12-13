@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { createTestDb } from '../../test-utils/db.js';
 import { insertTestAgentConfig } from '../../test-utils/agent-configs.js';
 import { registerCodexLoginService, extractUserCode } from '../feathers/codex-login.service.js';
+import { requirePublicService } from '../feathers/public-services.js';
 import { codexHomeForUser } from '../../agent-sdks/codex/env.js';
 
 const spawnMock = vi.fn();
@@ -73,6 +74,11 @@ beforeEach(async () => {
 });
 
 describe('codex-login service', () => {
+  it('is declared in PUBLIC_SERVICES', () => {
+    const context = { params: { provider: 'rest' }, path: 'codex-login' };
+    expect(requirePublicService(context)).toBe(context);
+  });
+
   it('extractUserCode reads the device code from the elicitation message', () => {
     expect(extractUserCode(ELICITATION.message)).toBe('XLV8-U8N7O');
     expect(extractUserCode('no code here')).toBeNull();

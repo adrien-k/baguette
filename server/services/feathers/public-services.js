@@ -18,6 +18,7 @@ const PUBLIC_SERVICES = [
   'agent-configs',
   'agent-model-presets',
   'agents',
+  'codex-login',
   'instance-settings',
   'integrations',
   'loops',

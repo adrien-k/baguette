@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import os from 'node:os';
 import { BadRequest, NotFound } from 'feathers/errors';
 import { requireUser } from './hooks.js';
@@ -149,7 +148,6 @@ export class CodexLoginService {
     const extraEnv = extraEnvFromConfig(config);
     const binary = resolveCodexAcpBinary(extraEnv);
     const env = buildCodexEnv(config, user);
-    if (env.CODEX_HOME) fs.mkdirSync(env.CODEX_HOME, { recursive: true });
 
     const record = {
       id: crypto.randomUUID(),
