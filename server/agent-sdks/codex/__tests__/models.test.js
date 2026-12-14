@@ -133,4 +133,48 @@ describe('codex models', () => {
     expect(fakeClient.closeSession).toHaveBeenCalledWith('ephemeral-1');
     expect(fakeClient.close).toHaveBeenCalledTimes(2);
   });
+
+  it('returns [] without caching when unauthenticated on non-refresh, and throws on refresh', async () => {
+    await clearCodexModelsCache({});
+    const authErr = Object.assign(new Error('Authentication required'), { code: -32000 });
+    const newSession = vi
+      .fn()
+      .mockRejectedValueOnce(authErr)
+      .mockResolvedValueOnce({
+        sessionId: 'ephemeral-2',
+        configOptions: [
+          {
+            id: 'model',
+            type: 'select',
+            options: [{ value: 'gpt-5.3-codex', name: 'GPT-5.3 Codex' }],
+          },
+        ],
+      })
+      .mockRejectedValueOnce(authErr);
+
+    const fakeClient = {
+      initialize: vi.fn().mockResolvedValue({}),
+      authenticate: vi.fn().mockResolvedValue(undefined),
+      newSession,
+      closeSession: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+    };
+    const spawnClient = vi.fn(() => fakeClient);
+
+    // Initial unauthenticated load returns [] and does not poison the cache.
+    const initial = await listCodexModels({}, { spawnClient });
+    expect(initial).toEqual([]);
+
+    // After authentication succeeds, the next non-refresh load queries again.
+    const afterAuth = await listCodexModels({}, { spawnClient });
+    expect(afterAuth).toHaveLength(1);
+    expect(afterAuth[0].id).toBe('gpt-5.3-codex');
+    expect(spawnClient).toHaveBeenCalledTimes(2);
+
+    // Explicit refresh surfaces auth errors instead of swallowing them.
+    await expect(listCodexModels({}, { refresh: true, spawnClient })).rejects.toThrow(
+      'Authentication required'
+    );
+    expect(fakeClient.close).toHaveBeenCalledTimes(3);
+  });
 });

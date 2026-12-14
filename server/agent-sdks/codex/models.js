@@ -174,28 +174,38 @@ export async function listCodexModels(config, { refresh = false, spawnClient, us
   const key = modelsCacheKey(config, user);
   if (refresh) await cache.clear(key);
 
-  return cache.fetch(key, MODELS_CACHE_TTL, async () => {
-    const extraEnv = extraEnvFromConfig(config);
-    const binary = resolveCodexAcpBinary(extraEnv);
-    const env = buildCodexEnv(config, user);
-    const client = spawnClient
-      ? spawnClient({ binary, args: [], cwd: os.tmpdir(), env })
-      : AcpProcessClient.spawn({ binary, args: [], cwd: os.tmpdir(), env });
-    const apiKey = typeof config?.api_key === 'string' ? config.api_key.trim() : '';
+  try {
+    return await cache.fetch(key, MODELS_CACHE_TTL, async () => {
+      const extraEnv = extraEnvFromConfig(config);
+      const binary = resolveCodexAcpBinary(extraEnv);
+      const env = buildCodexEnv(config, user);
+      const client = spawnClient
+        ? spawnClient({ binary, args: [], cwd: os.tmpdir(), env })
+        : AcpProcessClient.spawn({ binary, args: [], cwd: os.tmpdir(), env });
+      const apiKey = typeof config?.api_key === 'string' ? config.api_key.trim() : '';
 
-    try {
-      const { sessionResult } = await openEphemeralCodexSession(client, {
-        apiKey: apiKey || null,
-        cwd: os.tmpdir(),
-      });
-      if (sessionResult?.sessionId) {
-        await client.closeSession(sessionResult.sessionId);
+      try {
+        const { sessionResult } = await openEphemeralCodexSession(client, {
+          apiKey: apiKey || null,
+          cwd: os.tmpdir(),
+        });
+        if (sessionResult?.sessionId) {
+          await client.closeSession(sessionResult.sessionId);
+        }
+        return mapCodexSessionModels(sessionResult);
+      } finally {
+        await client.close();
       }
-      return mapCodexSessionModels(sessionResult);
-    } finally {
-      await client.close();
+    });
+  } catch (err) {
+    // Draft or unauthenticated Codex configs have no credentials yet on initial
+    // modal load; return empty without caching so subsequent loads after login
+    // still query the adapter. Explicit refresh still surfaces the error.
+    if (!refresh && isAuthRequiredError(err)) {
+      return [];
     }
-  });
+    throw err;
+  }
 }
 
 /**

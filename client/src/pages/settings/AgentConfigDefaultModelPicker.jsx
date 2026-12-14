@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import SessionModelSelect from '../../components/SessionModelSelect.jsx';
 import { agentConfigsService } from '../../feathers.js';
@@ -19,6 +19,7 @@ export default function AgentConfigDefaultModelPicker({
   onConfigChange,
   onDraftDefaultModelChange,
   disabled = false,
+  reloadKey = 0,
 }) {
   const { cursorModelPrefs, setCursorModelPref } = useCursorModelPrefs();
   const [models, setModels] = useState([]);
@@ -71,9 +72,19 @@ export default function AgentConfigDefaultModelPicker({
     [agentConfigId, sdk]
   );
 
+  const credentialFieldsRef = useRef(credentialFields);
+  useEffect(() => {
+    credentialFieldsRef.current = credentialFields;
+  }, [credentialFields]);
+
   useEffect(() => {
     void loadModels(false, {});
   }, [loadModels]);
+
+  useEffect(() => {
+    if (!reloadKey) return;
+    void loadModels(false, credentialFieldsRef.current);
+  }, [reloadKey, loadModels]);
 
   const handleModelChange = async (modelId, nextParamsJson) => {
     if (isDraft) {

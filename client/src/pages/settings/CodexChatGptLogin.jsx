@@ -21,7 +21,12 @@ function statusMessage(login, waiting) {
  * Runs the codex-acp OAuth flow via the `codex-login` service: start, show the
  * one-time code + link, then poll until the adapter confirms the login.
  */
-export default function CodexChatGptLogin({ configId = null, sdk, disabled = false }) {
+export default function CodexChatGptLogin({
+  configId = null,
+  sdk,
+  disabled = false,
+  onAuthenticated,
+}) {
   const [login, setLogin] = useState(null); // { login_id, status, verification_url, user_code, message, error }
   const [starting, setStarting] = useState(false);
   const pollTimerRef = useRef(null);
@@ -56,6 +61,7 @@ export default function CodexChatGptLogin({ configId = null, sdk, disabled = fal
         if (next.status === 'completed' || next.status === 'already_authenticated') {
           finishPolling();
           toast.success('Codex is signed in with ChatGPT');
+          onAuthenticated?.();
         } else if (next.status === 'failed') {
           finishPolling();
           toastError('ChatGPT sign-in failed', new Error(next.error || 'Sign-in failed'));
@@ -80,6 +86,7 @@ export default function CodexChatGptLogin({ configId = null, sdk, disabled = fal
       setLogin(result);
       if (result.status === 'completed' || result.status === 'already_authenticated') {
         toast.success('Codex is signed in with ChatGPT');
+        onAuthenticated?.();
         return;
       }
       if (result.verification_url) {

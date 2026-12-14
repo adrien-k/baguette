@@ -55,6 +55,7 @@ export default function AgentConfigModal({ onClose, config, onSaved, onConfigUpd
   const [saving, setSaving] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [draftDefaultModel, setDraftDefaultModel] = useState(null);
+  const [modelsReloadKey, setModelsReloadKey] = useState(0);
   /** Previous SDK when syncing default label on SDK change (create flow only). */
   const prevSdkForLabelRef = useRef(null);
 
@@ -301,7 +302,12 @@ export default function AgentConfigModal({ onClose, config, onSaved, onConfigUpd
           label="ChatGPT sign-in"
           hint="Runs the device-code OAuth flow in your browser. Login state is stored per Baguette account."
         >
-          <CodexChatGptLogin configId={isEdit ? config.id : null} sdk={sdk} disabled={saving} />
+          <CodexChatGptLogin
+            configId={isEdit ? config.id : null}
+            sdk={sdk}
+            disabled={saving}
+            onAuthenticated={() => setModelsReloadKey((k) => k + 1)}
+          />
         </Field>
       ) : null}
       <Field label="Connection">
@@ -319,6 +325,7 @@ export default function AgentConfigModal({ onClose, config, onSaved, onConfigUpd
           onConfigChange={handleConfigPatched}
           onDraftDefaultModelChange={setDraftDefaultModel}
           disabled={saving}
+          reloadKey={modelsReloadKey}
         />
       </Field>
       <div className="pt-1">
