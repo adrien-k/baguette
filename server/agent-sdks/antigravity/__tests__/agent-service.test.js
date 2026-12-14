@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { acpBuildToolCallStart, mapAcpUpdate } from '../../acp-mapping.ts';
 import { GenericAgentService } from '../../generic-agent-service.ts';
 import { toAcpMcpServers } from '../../acp/acp-process-driver.ts';
 import { createAntigravityDriver } from '../driver.ts';
@@ -352,5 +353,93 @@ describe('Antigravity on AcpProcessDriver + GenericAgentService', () => {
     await expect(
       service.isInterruptedSessionResumable({ id: 1, user_id: 2 }, { agent: {} })
     ).resolves.toBe(false);
+  });
+
+  it('unwraps call_mcp_tool targeting baguette to mcp__baguette__<Tool> and backfills rawOutput', async () => {
+    const client = makeFakeAcpClient();
+    const bridge = makeFakeBridge();
+    bridge.consumeToolResult.mockReturnValue({
+      raw: [{ type: 'text', text: '{"ok":true}' }],
+      isError: false,
+    });
+    const app = makeApp();
+    const driver = createAntigravityDriver(
+      { app, config: null },
+      {
+        spawnClient: () => client,
+        startMcpBridge: vi.fn(async () => bridge),
+      }
+    );
+
+    const updates = [];
+    driver.onUpdate((n) => updates.push(n));
+
+    await driver.start({
+      app,
+      sdk: 'antigravity',
+      session: { id: 1, user_id: 2 },
+      agent: {
+        id: 11,
+        session_id: 1,
+        name: 'builder',
+        agent_type: 'builder',
+        is_primary: 1,
+        status: 'idle',
+      },
+      channel: 'chat',
+      userId: 2,
+      turnId: 1,
+      turnModel: { model: 'gemini-3.8-flash', modelParams: null },
+      turnAgentConfigId: 5,
+      cwd: '/tmp/wt',
+      baguetteTools: [{ name: 'GitPush', description: '', schema: {}, handler: vi.fn() }],
+    });
+
+    const emit = (notification) => {
+      for (const [cb] of client.onSessionUpdate.mock.calls) {
+        cb(notification);
+      }
+    };
+
+    emit({
+      sessionId: 'acp-new-1',
+      update: {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'tc-mcp-1',
+        name: 'call_mcp_tool',
+        rawInput: {
+          ServerName: 'baguette',
+          ToolName: 'GitPush',
+          Arguments: { branch: 'main', reason: 'ship' },
+        },
+      },
+    });
+    emit({
+      sessionId: 'acp-new-1',
+      update: {
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'tc-mcp-1',
+        status: 'completed',
+      },
+    });
+
+    await driver.close();
+
+    expect(bridge.consumeToolResult).toHaveBeenCalledWith('GitPush');
+    expect(updates[0].update.name).toBe('mcp__baguette__GitPush');
+    expect(updates[1].update.name).toBe('mcp__baguette__GitPush');
+    expect(updates[1].update.rawOutput).toEqual([{ type: 'text', text: '{"ok":true}' }]);
+
+    const [startOp] = mapAcpUpdate(updates[0].update);
+    expect(startOp).toMatchObject({
+      op: 'tool_start',
+      name: 'mcp__baguette__GitPush',
+      input: { branch: 'main', reason: 'ship' },
+    });
+    expect(acpBuildToolCallStart(startOp.call_id, startOp.name, startOp.input)).toMatchObject({
+      kind: 'mcp',
+      name: 'mcp__baguette__GitPush',
+      args: { tool: 'GitPush', branch: 'main', reason: 'ship' },
+    });
   });
 });

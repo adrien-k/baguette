@@ -39,6 +39,29 @@ describe('ACP filesystem permission policy', () => {
     expect(acpPermissionDeniesFilesystem(undefined, false)).toBe(true);
   });
 
+  it('allows MCP tool calls (including call_mcp_tool) on global sessions', () => {
+    expect(acpPermissionDeniesFilesystem({ name: 'call_mcp_tool' }, false)).toBe(false);
+    expect(
+      acpPermissionDeniesFilesystem({ name: 'call_mcp_tool', title: 'Search Sessions' }, false)
+    ).toBe(false);
+    expect(acpPermissionDeniesFilesystem({ toolCallId: 'call_mcp_tool_123' }, false)).toBe(false);
+    expect(
+      acpPermissionDeniesFilesystem(
+        { rawInput: { ServerName: 'baguette', ToolName: 'SearchSessions', Arguments: {} } },
+        false
+      )
+    ).toBe(false);
+    expect(acpPermissionDeniesFilesystem({ name: 'mcp__baguette__SearchSessions' }, false)).toBe(
+      false
+    );
+    expect(acpPermissionDeniesFilesystem({ name: 'mcp_baguette_SearchSessions' }, false)).toBe(
+      false
+    );
+    expect(acpPermissionDeniesFilesystem({ kind: 'edit', name: 'call_mcp_tool' }, false)).toBe(
+      true
+    );
+  });
+
   it('selects reject when filesystem access is denied', () => {
     const options = [
       { optionId: 'allow', kind: 'allow_always', name: 'Allow' },

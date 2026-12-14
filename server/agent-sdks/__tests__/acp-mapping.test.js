@@ -280,6 +280,20 @@ describe('unified acp-mapping', () => {
       },
     });
 
+    const callMcpStart = builders.buildToolCallStart(
+      'tc-call-mcp',
+      'call_mcp_tool',
+      { ServerName: 'github', ToolName: 'get_issue', Arguments: { number: 42 } },
+      '2026-11-22T00:00:00.000Z'
+    );
+    expect(callMcpStart).toMatchObject({
+      type: 'tool_call',
+      id: 'tc-call-mcp',
+      kind: 'mcp',
+      name: 'call_mcp_tool',
+      args: { tool: 'get_issue', number: 42 },
+    });
+
     expect(acpTurnResultOps('error', 'boom')).toEqual([
       {
         op: 'turn_result',

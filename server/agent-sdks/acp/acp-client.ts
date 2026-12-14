@@ -68,10 +68,27 @@ export type AcpSpawnOptions = {
 };
 
 type AcpPermissionToolCall = {
+  toolCallId?: string;
   kind?: string;
   title?: string;
   name?: string;
+  rawInput?: unknown;
 };
+
+function isMcpToolPermissionCall(toolCall: AcpPermissionToolCall | null | undefined): boolean {
+  if (!toolCall) return false;
+  for (const field of [toolCall.name, toolCall.title, toolCall.toolCallId]) {
+    if (typeof field !== 'string') continue;
+    const trimmed = field.trim();
+    if (/^(call_mcp_tool|mcp__|mcp_)/i.test(trimmed)) return true;
+  }
+  const input = toolCall.rawInput;
+  if (input && typeof input === 'object' && !Array.isArray(input)) {
+    const rec = input as Record<string, unknown>;
+    if (typeof rec.ServerName === 'string' && typeof rec.ToolName === 'string') return true;
+  }
+  return false;
+}
 
 export function acpProcessArgs({
   filesystemAccess = true,
@@ -94,6 +111,7 @@ export function acpPermissionDeniesFilesystem(
   const kind = typeof toolCall?.kind === 'string' ? toolCall.kind : '';
   if (FILESYSTEM_WRITE_OR_SHELL_KINDS.has(kind)) return true;
   if (ALLOWED_GLOBAL_TOOL_KINDS.has(kind)) return false;
+  if (isMcpToolPermissionCall(toolCall)) return false;
   const label = [toolCall?.title, toolCall?.name]
     .filter((part) => typeof part === 'string' && part.trim())
     .join(' ');

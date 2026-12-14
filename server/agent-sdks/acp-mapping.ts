@@ -115,9 +115,10 @@ export function canonicalizeAcpToolName(name: string): string {
 }
 
 function mcpWrappedToolName(canonicalName: string, args?: unknown): string {
-  if (canonicalName !== 'mcp' || !isDict(args)) return '';
+  if ((canonicalName !== 'mcp' && canonicalName !== 'call_mcp_tool') || !isDict(args)) return '';
   if (typeof args.tool === 'string' && args.tool) return args.tool;
   if (typeof args.toolName === 'string' && args.toolName) return args.toolName;
+  if (typeof args.ToolName === 'string' && args.ToolName) return args.ToolName;
   if (isDict(args.args) && typeof args.args.tool === 'string' && args.args.tool) {
     return args.args.tool;
   }
@@ -128,8 +129,20 @@ function mcpWrappedToolName(canonicalName: string, args?: unknown): string {
 }
 
 function unwrapMetaToolInput(canonicalName: string, inp: Dict): Dict {
-  if (canonicalName !== 'mcp') return inp;
+  if (canonicalName !== 'mcp' && canonicalName !== 'call_mcp_tool') return inp;
   if (!mcpWrappedToolName(canonicalName, inp)) return inp;
+  if (canonicalName === 'call_mcp_tool') {
+    const nested = isDict(inp.Arguments) ? inp.Arguments : isDict(inp.args) ? inp.args : {};
+    const {
+      ServerName: _sn,
+      ToolName: _tn,
+      toolName: _tn2,
+      Arguments: _args1,
+      args: _args2,
+      ...rest
+    } = inp;
+    return { ...nested, ...rest };
+  }
   const nested = isDict(inp.args) ? inp.args : {};
   const { tool: _tool, toolName: _toolName, args: _args, ...rest } = inp;
   const { tool: _nestedTool, toolName: _nestedToolName, ...fields } = nested;
@@ -152,6 +165,7 @@ export function acpToolKindFromName(
   }
   if (
     canonicalName === 'mcp' ||
+    canonicalName === 'call_mcp_tool' ||
     isBaguetteMcpToolName(canonicalName) ||
     isBaguetteMcpToolName(short) ||
     canonicalName.startsWith('mcp__') ||
@@ -298,18 +312,22 @@ export function mapAcpToolArgs<K extends ToolCallKind>(
     case 'exit_plan':
       return { plan: str(inp.plan ?? inp.planContent) } as ToolArgsByKind[K];
     case 'mcp': {
-      if (canonical === 'mcp') {
-        const nested = isDict(inp.args) ? inp.args : {};
+      if (canonical === 'mcp' || canonical === 'call_mcp_tool') {
+        const nested = isDict(inp.Arguments) ? inp.Arguments : isDict(inp.args) ? inp.args : {};
         const {
           toolName: toolNameField,
+          ToolName: pascalToolName,
+          ServerName: _serverName,
           tool: topTool,
           args: _args,
+          Arguments: _arguments,
           toolSummary: _ts,
           ...rest
         } = inp;
         const { tool: nestedTool, toolName: nestedToolName, toolSummary: _nts, ...fields } = nested;
         const resolved =
-          strOrNull(toolNameField ?? topTool ?? nestedTool ?? nestedToolName) ?? 'mcp';
+          strOrNull(toolNameField ?? pascalToolName ?? topTool ?? nestedTool ?? nestedToolName) ??
+          'mcp';
         return {
           tool: resolved,
           ...fields,

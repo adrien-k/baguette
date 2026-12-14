@@ -138,6 +138,7 @@ export class AcpProcessDriver implements AgentDriver {
   private userMcpServers: AcpMcpServer[] = [];
   private unsubClientUpdate: (() => void) | null = null;
   private readonly toolNameById = new Map<string, string>();
+  private readonly baguetteToolNameById = new Map<string, string>();
   private apiKey: string | null = null;
   private session: AgentSessionRow | null = null;
 
@@ -186,33 +187,96 @@ export class AcpProcessDriver implements AgentDriver {
     });
   }
 
+  private extractBaguetteToolName(name: string, rawInput: unknown): string | null {
+    const normalizedName = name.startsWith('mcp_baguette_')
+      ? `mcp__baguette__${name.slice('mcp_baguette_'.length)}`
+      : name;
+    if (isBaguetteMcpToolName(normalizedName)) {
+      return baguetteMcpShortName(normalizedName);
+    }
+    if (
+      (name === 'call_mcp_tool' || !name) &&
+      rawInput &&
+      typeof rawInput === 'object' &&
+      !Array.isArray(rawInput)
+    ) {
+      const rec = rawInput as Record<string, unknown>;
+      if (rec.ServerName === 'baguette' && typeof rec.ToolName === 'string' && rec.ToolName) {
+        return rec.ToolName;
+      }
+    }
+    return null;
+  }
+
+  private unwrapBaguetteCallMcpInput(rawInput: unknown): Record<string, unknown> | null {
+    if (!rawInput || typeof rawInput !== 'object' || Array.isArray(rawInput)) return null;
+    const rec = rawInput as Record<string, unknown>;
+    if (rec.ServerName !== 'baguette' || typeof rec.ToolName !== 'string') return null;
+    const args = rec.Arguments;
+    if (args && typeof args === 'object' && !Array.isArray(args)) {
+      return args as Record<string, unknown>;
+    }
+    return {};
+  }
+
   private handleIncomingNotification(notification: SessionNotification): void {
     const update = notification?.update;
     let effective = notification;
     if (update && typeof update === 'object') {
       const toolCallId = (update as { toolCallId?: unknown }).toolCallId;
       if (update.sessionUpdate === 'tool_call' && typeof toolCallId === 'string') {
-        const name = (update as { name?: string }).name;
+        const name = (update as { name?: string }).name ?? '';
         if (name) this.toolNameById.set(toolCallId, name);
-      } else if (update.sessionUpdate === 'tool_call_update' && typeof toolCallId === 'string') {
-        const name = (update as { name?: string }).name ?? this.toolNameById.get(toolCallId) ?? '';
-        const normalizedName = name.startsWith('mcp_baguette_')
-          ? `mcp__baguette__${name.slice('mcp_baguette_'.length)}`
-          : name;
-        if (
-          this.mcpBridge &&
-          isBaguetteMcpToolName(normalizedName) &&
-          (update as { rawOutput?: unknown }).rawOutput == null
-        ) {
-          const captured = this.mcpBridge.consumeToolResult(baguetteMcpShortName(normalizedName));
-          if (captured) {
+        const rawInput =
+          (update as { rawInput?: unknown; args?: unknown }).rawInput ??
+          (update as { args?: unknown }).args;
+        const baguetteTool = this.extractBaguetteToolName(name, rawInput);
+        if (baguetteTool) {
+          this.baguetteToolNameById.set(toolCallId, baguetteTool);
+          if (name === 'call_mcp_tool') {
+            const unwrapped = this.unwrapBaguetteCallMcpInput(rawInput);
             effective = {
               ...notification,
               update: {
                 ...update,
-                rawOutput: captured.raw,
-                ...(captured.isError ? { status: 'failed' } : {}),
-              },
+                name: `mcp__baguette__${baguetteTool}`,
+                ...(unwrapped ? { rawInput: unwrapped } : {}),
+              } as SessionNotification['update'],
+            };
+          }
+        }
+      } else if (update.sessionUpdate === 'tool_call_update' && typeof toolCallId === 'string') {
+        const origName = (update as { name?: string }).name;
+        const name = origName ?? this.toolNameById.get(toolCallId) ?? '';
+        const rawInput =
+          (update as { rawInput?: unknown; args?: unknown }).rawInput ??
+          (update as { args?: unknown }).args;
+        const baguetteTool =
+          this.baguetteToolNameById.get(toolCallId) ?? this.extractBaguetteToolName(name, rawInput);
+        if (baguetteTool) {
+          const patch: Record<string, unknown> = {};
+          if (
+            origName === 'call_mcp_tool' ||
+            this.toolNameById.get(toolCallId) === 'call_mcp_tool'
+          ) {
+            patch.name = `mcp__baguette__${baguetteTool}`;
+            const unwrapped = this.unwrapBaguetteCallMcpInput(rawInput);
+            if (unwrapped) patch.rawInput = unwrapped;
+          }
+          if (this.mcpBridge && (update as { rawOutput?: unknown }).rawOutput == null) {
+            const captured = this.mcpBridge.consumeToolResult(baguetteTool);
+            if (captured) {
+              patch.rawOutput = captured.raw;
+              if (captured.isError) patch.status = 'failed';
+            }
+          }
+          if (Object.keys(patch).length > 0) {
+            effective = {
+              ...notification,
+              update: {
+                ...update,
+                ...patch,
+              } as SessionNotification['update'],
             };
           }
         }
