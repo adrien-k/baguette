@@ -6,7 +6,7 @@ export function createListPresetModelsTool(ctx) {
   return {
     name: 'ListPresetModels',
     description:
-      'List your enabled preset models from Settings → Agent (id, description, agent_sdk, model, model_params, plus which contexts they are enabled for). Pass context to filter to presets usable for subagents or for new sessions and loops.',
+      'List your enabled preset models from Settings → Agent (id, description, model, model_params, agent_config_id, agent_config_label, agent_sdk, plus which contexts they are enabled for). agent_config_label is the provider configuration name the preset routes through. Pass context to filter to presets usable for subagents or for new sessions and loops.',
     schema: {
       context: z
         .enum(['subagent', 'new_session'])

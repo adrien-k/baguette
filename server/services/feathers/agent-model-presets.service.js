@@ -72,6 +72,7 @@ async function attachAgentSdkToResult(context) {
     return {
       ...row,
       agent_sdk: config?.sdk ?? null,
+      agent_config_label: config?.label ?? null,
       model_params: coerceModelParams(row.model_params),
       enabled: Boolean(row.enabled),
       for_subagents: Boolean(row.for_subagents),
