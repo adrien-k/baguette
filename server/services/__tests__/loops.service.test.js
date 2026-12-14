@@ -932,6 +932,219 @@ describe('Loops service', () => {
       });
     });
 
+    it('reposts the final assistant message from the last loop run, ignoring an in-between conversation', async () => {
+      const sessionId = await seedSession();
+      const builder = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: builder.id,
+        type: 'user',
+        subtype: 'loop',
+        turn_id: 1,
+        agent_sdk: 'claude',
+        model: 'sonnet',
+        message_json: JSON.stringify({
+          type: 'user',
+          source: 'loop',
+          subtype: 'loop',
+          content: 'Check the dependencies',
+        }),
+      });
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: builder.id,
+        type: 'assistant',
+        turn_id: 1,
+        agent_sdk: 'claude',
+        model: 'sonnet',
+        message_json: JSON.stringify({
+          type: 'assistant',
+          blocks: [{ type: 'text', text: 'First loop reply.' }],
+        }),
+      });
+      const [lastLoopReplyId] = await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: builder.id,
+        type: 'assistant',
+        turn_id: 1,
+        agent_sdk: 'claude',
+        model: 'sonnet',
+        message_json: JSON.stringify({
+          type: 'assistant',
+          blocks: [{ type: 'text', text: 'Final loop reply.' }],
+        }),
+      });
+      // In-between human conversation after the loop run.
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: builder.id,
+        type: 'user',
+        turn_id: 2,
+        agent_sdk: 'claude',
+        model: 'sonnet',
+        message_json: JSON.stringify({
+          type: 'user',
+          message: { role: 'user', content: 'Quick side question' },
+        }),
+      });
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: builder.id,
+        type: 'assistant',
+        turn_id: 2,
+        agent_sdk: 'claude',
+        model: 'sonnet',
+        message_json: JSON.stringify({
+          type: 'assistant',
+          blocks: [{ type: 'text', text: 'Side conversation reply.' }],
+        }),
+      });
+
+      const loop = await makeDueSingleSessionLoop({
+        clear_context: true,
+        limit_context_to_last_message: true,
+      });
+      await db('loops').where({ id: loop.id }).update({ session_id: sessionId });
+
+      await app.service('loops').runDue();
+
+      expect(messagesCreate).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(messagesCreate.mock.calls[0][0].message_json)).toMatchObject({
+        type: 'system',
+        subtype: 'carried_assistant',
+        source_message_id: lastLoopReplyId,
+      });
+      expect(JSON.parse(messagesCreate.mock.calls[1][0].message_json)).toMatchObject({
+        type: 'user',
+        subtype: 'loop',
+        carried_message_id: lastLoopReplyId,
+      });
+    });
+
+    it('reposts the final assistant message from the last loop run when turn_id is null', async () => {
+      const sessionId = await seedSession();
+      const builder = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: builder.id,
+        type: 'user',
+        subtype: 'loop',
+        agent_sdk: 'claude',
+        model: 'sonnet',
+        message_json: JSON.stringify({
+          type: 'user',
+          source: 'loop',
+          subtype: 'loop',
+          content: 'Check the dependencies',
+        }),
+      });
+      const [lastLoopReplyId] = await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: builder.id,
+        type: 'assistant',
+        agent_sdk: 'claude',
+        model: 'sonnet',
+        message_json: JSON.stringify({
+          type: 'assistant',
+          blocks: [{ type: 'text', text: 'Final loop reply without turn_id.' }],
+        }),
+      });
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: builder.id,
+        type: 'user',
+        agent_sdk: 'claude',
+        model: 'sonnet',
+        message_json: JSON.stringify({
+          type: 'user',
+          message: { role: 'user', content: 'Side question' },
+        }),
+      });
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: builder.id,
+        type: 'assistant',
+        agent_sdk: 'claude',
+        model: 'sonnet',
+        message_json: JSON.stringify({
+          type: 'assistant',
+          blocks: [{ type: 'text', text: 'Side reply.' }],
+        }),
+      });
+
+      const loop = await makeDueSingleSessionLoop({
+        clear_context: true,
+        limit_context_to_last_message: true,
+      });
+      await db('loops').where({ id: loop.id }).update({ session_id: sessionId });
+
+      await app.service('loops').runDue();
+
+      expect(messagesCreate).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(messagesCreate.mock.calls[0][0].message_json)).toMatchObject({
+        type: 'system',
+        subtype: 'carried_assistant',
+        source_message_id: lastLoopReplyId,
+      });
+    });
+
+    it('does not repost an in-between reply when the last loop run had no assistant message', async () => {
+      const sessionId = await seedSession();
+      const builder = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: builder.id,
+        type: 'user',
+        subtype: 'loop',
+        turn_id: 1,
+        agent_sdk: 'claude',
+        model: 'sonnet',
+        message_json: JSON.stringify({
+          type: 'user',
+          source: 'loop',
+          subtype: 'loop',
+          content: 'Check the dependencies',
+        }),
+      });
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: builder.id,
+        type: 'user',
+        turn_id: 2,
+        agent_sdk: 'claude',
+        model: 'sonnet',
+        message_json: JSON.stringify({
+          type: 'user',
+          message: { role: 'user', content: 'Side question' },
+        }),
+      });
+      await db('session_messages').insert({
+        session_id: sessionId,
+        agent_id: builder.id,
+        type: 'assistant',
+        turn_id: 2,
+        agent_sdk: 'claude',
+        model: 'sonnet',
+        message_json: JSON.stringify({
+          type: 'assistant',
+          blocks: [{ type: 'text', text: 'Side reply.' }],
+        }),
+      });
+
+      const loop = await makeDueSingleSessionLoop({
+        clear_context: true,
+        limit_context_to_last_message: true,
+      });
+      await db('loops').where({ id: loop.id }).update({ session_id: sessionId });
+
+      await app.service('loops').runDue();
+
+      expect(messagesCreate).toHaveBeenCalledOnce();
+      expect(
+        JSON.parse(messagesCreate.mock.calls[0][0].message_json).carried_message_id
+      ).toBeUndefined();
+    });
+
     it('clears context and sends only the prompt when the tied session has no assistant message', async () => {
       const sessionId = await seedSession();
       const builder = await db('agents').where({ session_id: sessionId, is_primary: 1 }).first();
