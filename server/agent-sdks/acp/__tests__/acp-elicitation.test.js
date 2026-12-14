@@ -90,6 +90,9 @@ describe('AcpProcessClient URL elicitation', () => {
       const init = await client.initialize();
       expect(init.agentInfo?.name).toBe('loopback-acp');
       expect(seen.initParams?.clientCapabilities?.elicitation?.url).toEqual({});
+      // Baguette can present live notices, so agents must use the structured
+      // `notice` session update instead of leaking warnings into agent messages.
+      expect(seen.initParams?.clientCapabilities?.session?.notices).toEqual({});
 
       const result = await client.authenticate('chat-gpt-device-code');
       expect(result).toEqual({ authenticated: true });

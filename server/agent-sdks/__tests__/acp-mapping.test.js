@@ -208,6 +208,48 @@ describe('unified acp-mapping', () => {
     ).toBeNull();
   });
 
+  it('maps ACP notice updates to system status messages, not chat text', () => {
+    expect(
+      mapAcpUpdate({
+        sessionUpdate: 'notice',
+        severity: 'warning',
+        title:
+          'This session was recorded with model `gpt-5.6-luna` but is resuming with `gpt-6.2-sol`.',
+      })
+    ).toEqual([
+      {
+        op: 'system',
+        payload: {
+          type: 'system',
+          subtype: 'status',
+          status:
+            'This session was recorded with model `gpt-5.6-luna` but is resuming with `gpt-6.2-sol`.',
+        },
+      },
+    ]);
+
+    expect(
+      mapAcpUpdate({
+        sessionUpdate: 'notice',
+        severity: 'error',
+        title: 'Model rerouted',
+        description: 'gpt-6.2-sol is unavailable; using gpt-6.2-astra.',
+      })
+    ).toEqual([
+      {
+        op: 'system',
+        payload: {
+          type: 'system',
+          subtype: 'status',
+          status: '⚠ Model rerouted: gpt-6.2-sol is unavailable; using gpt-6.2-astra.',
+        },
+      },
+    ]);
+
+    // Empty-title notices are dropped.
+    expect(mapAcpUpdate({ sessionUpdate: 'notice', severity: 'info', title: '  ' })).toBeNull();
+  });
+
   it('builds running and completed ToolCallPayload rows and turn_result ops', () => {
     const builders = acpToolCallBuilders();
     const start = builders.buildToolCallStart(

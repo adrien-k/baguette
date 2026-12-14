@@ -331,7 +331,13 @@ export class AcpProcessClient implements AcpClientLike {
       this.connection.agent.request(methods.agent.initialize, {
         protocolVersion: PROTOCOL_VERSION,
         clientInfo: { name: 'baguette', version: '1.0.0' },
-        clientCapabilities: this.urlElicitation ? { elicitation: { url: {} } } : {},
+        clientCapabilities: {
+          ...(this.urlElicitation ? { elicitation: { url: {} } } : {}),
+          // Advertise live `notice` session updates so agents (e.g. codex-acp)
+          // send warnings as structured notices instead of leaking them into
+          // the transcript as agent message chunks.
+          session: { notices: {} },
+        },
       })
     );
   }

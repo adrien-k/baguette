@@ -785,6 +785,25 @@ export function mapAcpUpdate(
       return null;
     }
 
+    case 'notice': {
+      const notice = update as { severity?: unknown; title?: unknown; description?: unknown };
+      const title = str(notice.title).trim();
+      if (!title) return null;
+      const description = strOrNull(notice.description);
+      const severity = str(notice.severity, 'info').toLowerCase();
+      const status = description ? `${title}: ${description}` : title;
+      return [
+        {
+          op: 'system',
+          payload: {
+            type: 'system',
+            subtype: 'status',
+            status: severity === 'error' ? `⚠ ${status}` : status,
+          },
+        },
+      ];
+    }
+
     case 'usage_update':
     default:
       return null;
