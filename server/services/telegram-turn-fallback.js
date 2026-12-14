@@ -7,7 +7,7 @@
  * - Forwards assistant messages to Telegram as they are finalized during the
  *   turn (`handleTelegramAssistantMessage`), and falls back at turn end
  *   (`handleTelegramTurnTerminal`) for any unsent final reply, question prompt,
- *   or failure notice.
+ *   failure notice, or interactive approval cards (see `shared/telegram-interactive-approvals.js`).
  */
 import logger from '../logger.js';
 import { PUBLIC_HOST } from '../config.js';
@@ -21,7 +21,6 @@ import {
 import { markdownToPlainText } from './telegram-format.js';
 import { lastPersistedAgentError, normalizeAgentErrorMessage } from './agent-error-message.js';
 import { baguetteMcpShortName } from '../../shared/baguette-mcp-tool-names.js';
-import { parseMcpJsonResult } from '../../shared/parse-mcp-json-result.js';
 import {
   resetTelegramAskUserStateForTests,
   sendAskUserQuestionsToTelegram,
@@ -30,6 +29,22 @@ import {
   resetTelegramCreateSessionApprovalStateForTests,
   sendCreateSessionApprovalToTelegram,
 } from './telegram-create-session-approval.js';
+import {
+  extractPendingMcpToolApproval,
+  extractPendingSessionActionApproval,
+} from '../../shared/telegram-interactive-approvals.js';
+import {
+  resetTelegramGitPushApprovalStateForTests,
+  sendGitPushApprovalToTelegram,
+} from './telegram-git-push-approval.js';
+import {
+  resetTelegramRequestMcpServerApprovalStateForTests,
+  sendRequestMcpServerApprovalToTelegram,
+} from './telegram-request-mcp-server-approval.js';
+import {
+  resetTelegramSessionActionApprovalStateForTests,
+  sendSessionActionApprovalToTelegram,
+} from './telegram-session-action-approval.js';
 import {
   isTelegramMcpSendMode,
   resolveTelegramOutboundSendMode,
@@ -68,6 +83,9 @@ export function resetTelegramDeliveryStateForTests() {
   activeTypingSessions.clear();
   resetTelegramAskUserStateForTests();
   resetTelegramCreateSessionApprovalStateForTests();
+  resetTelegramRequestMcpServerApprovalStateForTests();
+  resetTelegramGitPushApprovalStateForTests();
+  resetTelegramSessionActionApprovalStateForTests();
 }
 
 function integrationSessionUrl(integrationId, sessionId) {
@@ -204,26 +222,7 @@ function extractAskUserQuestionsPayload(messages) {
 }
 
 function extractCreateSessionApprovalPayload(messages) {
-  if (!Array.isArray(messages)) return null;
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const row = messages[i];
-    const parsed = parseJsonObject(row?.message_json);
-    if (!parsed) continue;
-    const isToolCall = row?.type === 'tool_call' || parsed.type === 'tool_call';
-    if (!isToolCall || parsed.kind !== 'mcp') continue;
-    const shortName = baguetteMcpShortName(parsed.name);
-    if (shortName !== 'CreateSession' && parsed.args?.tool !== 'CreateSession') continue;
-
-    const data = parseMcpJsonResult(parsed.result);
-    if (
-      data?.approval_requested === true &&
-      typeof data.request_id === 'string' &&
-      data.request_id
-    ) {
-      return { rowId: row?.id ?? null, data };
-    }
-  }
-  return null;
+  return extractPendingMcpToolApproval(messages, 'CreateSession');
 }
 
 async function loadTurnMessages(db, sessionId, agentId, turnId) {
@@ -400,6 +399,40 @@ export async function handleTelegramTurnTerminal(
         sessionUrl,
       });
       if (sentApproval) return;
+    }
+    const requestMcpPayload = extractPendingMcpToolApproval(messages, 'RequestMcpServer');
+    if (requestMcpPayload) {
+      const sentMcpApproval = await sendRequestMcpServerApprovalToTelegram(target, {
+        sessionId: session.id,
+        userId: session.user_id,
+        toolCallRowId: requestMcpPayload.rowId,
+        data: requestMcpPayload.data,
+        sessionUrl,
+      });
+      if (sentMcpApproval) return;
+    }
+    const gitPushPayload = extractPendingMcpToolApproval(messages, 'GitPush');
+    if (gitPushPayload) {
+      const sentPushApproval = await sendGitPushApprovalToTelegram(target, {
+        sessionId: session.id,
+        userId: session.user_id,
+        toolCallRowId: gitPushPayload.rowId,
+        data: gitPushPayload.data,
+        sessionUrl,
+      });
+      if (sentPushApproval) return;
+    }
+    const sessionActionPayload = extractPendingSessionActionApproval(messages);
+    if (sessionActionPayload) {
+      const sentActionApproval = await sendSessionActionApprovalToTelegram(target, {
+        sessionId: session.id,
+        userId: session.user_id,
+        toolCallRowId: sessionActionPayload.rowId,
+        data: sessionActionPayload.data,
+        tool: sessionActionPayload.tool,
+        sessionUrl,
+      });
+      if (sentActionApproval) return;
     }
     const body = !mcpSend && !lastAlreadySent ? lastAssistant?.text : null;
     if (body) {

@@ -39,8 +39,17 @@ export function findGitPushToolMessageRow(rows, requestId) {
     }
     if (!isGitPushToolPayload(payload)) continue;
     const parsed = parseMcpJsonResult(payload.result);
-    if (parsed?.request_id === requestId) return { row, payload };
+    if (parsed?.request_id === requestId) return { row, payload, parsed };
   }
+  return null;
+}
+
+/** Stored GitPush `approval_outcome`, or null when still pending / not found. */
+export async function readGitPushApprovalOutcome(db, sessionId, requestId) {
+  const rows = await loadGitPushToolCallRowsForRequest(db, sessionId, requestId);
+  const match = findGitPushToolMessageRow(rows, requestId);
+  const outcome = match?.parsed?.approval_outcome;
+  if (typeof outcome === 'string' && outcome) return outcome;
   return null;
 }
 

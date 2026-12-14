@@ -16,6 +16,9 @@ import {
 } from './telegram.js';
 import { handleAskUserCallbackQuery } from './telegram-ask-user.js';
 import { handleCreateSessionCallbackQuery } from './telegram-create-session-approval.js';
+import { handleGitPushCallbackQuery } from './telegram-git-push-approval.js';
+import { handleRequestMcpServerCallbackQuery } from './telegram-request-mcp-server-approval.js';
+import { handleSessionActionCallbackQuery } from './telegram-session-action-approval.js';
 import { parseIntegrationConfig } from './feathers/integrations.service.js';
 import { resolveEffectiveAgentDefaults } from './agent-config-resolver.js';
 import { resolveAccountDefaultModel } from '../../shared/agent-default-model.js';
@@ -244,6 +247,30 @@ export async function handleTelegramUpdate(app, integration, update) {
       baseUrl
     );
     if (createSessionResult) return createSessionResult;
+    const requestMcpResult = await handleRequestMcpServerCallbackQuery(
+      app,
+      integration,
+      callbackQuery,
+      auth.owner,
+      baseUrl
+    );
+    if (requestMcpResult) return requestMcpResult;
+    const gitPushResult = await handleGitPushCallbackQuery(
+      app,
+      integration,
+      callbackQuery,
+      auth.owner,
+      baseUrl
+    );
+    if (gitPushResult) return gitPushResult;
+    const sessionActionResult = await handleSessionActionCallbackQuery(
+      app,
+      integration,
+      callbackQuery,
+      auth.owner,
+      baseUrl
+    );
+    if (sessionActionResult) return sessionActionResult;
     await answerCallbackQuery(integration.token, {
       callbackQueryId: callbackQuery.id,
       baseUrl,

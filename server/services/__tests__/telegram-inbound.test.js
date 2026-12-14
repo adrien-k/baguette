@@ -1243,6 +1243,324 @@ describe('Telegram turn-end fallback (setAgentTurnTerminal / handleTelegramTurnT
     });
   });
 
+  it('does not re-run GitPush from Telegram after the web UI already resolved it', async () => {
+    const { sessionId, primaryId } = await createTelegramSession({ threadId: 94 });
+    const reqId = 'req-gp-already-1';
+    await db('session_messages').insert({
+      session_id: sessionId,
+      agent_id: primaryId,
+      turn_id: 1,
+      type: 'tool_call',
+      tool_call_id: 'gp-call-1',
+      tool_status: 'completed',
+      message_json: JSON.stringify({
+        type: 'tool_call',
+        id: 'gp-call-1',
+        kind: 'mcp',
+        name: 'mcp__baguette__GitPush',
+        status: 'completed',
+        args: { branch: 'main' },
+        result: {
+          status: 'ok',
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                approval_requested: true,
+                status: 'awaiting_push_approval',
+                request_id: reqId,
+                target_branch: 'main',
+                reason: 'Publish the session branch',
+              }),
+            },
+          ],
+        },
+      }),
+      agent_sdk: 'claude',
+      model: 'sonnet',
+    });
+
+    sendMessageMock.mockResolvedValueOnce({ message_id: 706, message_ids: [706], chat_id: 10001 });
+    await setAgentTurnTerminal(app, { id: primaryId, active_turn_id: 1 }, owner.id, 'approval');
+    const call = sendMessageMock.mock.calls[0][1];
+    expect(call.text).toContain('GitPush approval requested');
+    const approveBtn = call.replyMarkup.inline_keyboard[0][0];
+
+    await app
+      .service('sessions')
+      .recordGitPushApprovalOutcome(
+        { id: sessionId, request_id: reqId, outcome: 'canceled' },
+        { user: owner }
+      );
+
+    const pushSpy = vi.spyOn(app.service('sessions'), 'push');
+    const res = await handleTelegramUpdate(app, integration, {
+      update_id: 9106,
+      callback_query: {
+        id: 'cb-gp-already',
+        from: { id: 555, username: 'alice_tg', is_bot: false },
+        data: approveBtn.callback_data,
+        message: { message_id: 706, chat: { id: 10001 }, message_thread_id: 94 },
+      },
+    });
+    expect(res).toEqual({
+      action: 'git_push_resolved',
+      session_id: sessionId,
+      request_id: reqId,
+      approval_outcome: 'canceled',
+    });
+    expect(pushSpy).not.toHaveBeenCalled();
+    expect(answerCallbackQueryMock).toHaveBeenLastCalledWith(
+      '123456:BOT_TOKEN',
+      expect.objectContaining({ callbackQueryId: 'cb-gp-already', text: 'Already resolved' })
+    );
+    expect(editMessageTextMock).toHaveBeenLastCalledWith(
+      '123456:BOT_TOKEN',
+      expect.objectContaining({
+        text: expect.stringContaining('✓ Already resolved (canceled)'),
+      })
+    );
+    pushSpy.mockRestore();
+  });
+
+  it('renders RequestMcpServer approval with Approve/Reject inline buttons and resolves reject callback_query', async () => {
+    const { sessionId, primaryId } = await createTelegramSession({ threadId: 97 });
+    const reqId = 'req-mcp-reject-1';
+    await db('session_messages').insert({
+      session_id: sessionId,
+      agent_id: primaryId,
+      turn_id: 1,
+      type: 'tool_call',
+      tool_call_id: 'mcp-call-1',
+      tool_status: 'completed',
+      message_json: JSON.stringify({
+        type: 'tool_call',
+        id: 'mcp-call-1',
+        kind: 'mcp',
+        name: 'mcp__baguette__RequestMcpServer',
+        status: 'completed',
+        args: { name: 'docs' },
+        result: {
+          status: 'ok',
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                approval_requested: true,
+                status: 'awaiting_mcp_server_approval',
+                request_id: reqId,
+                server_id: 42,
+                name: 'docs',
+                transport: 'http',
+                url: 'https://example.com/mcp',
+                reason: 'Need docs lookup for this task',
+              }),
+            },
+          ],
+        },
+      }),
+      agent_sdk: 'claude',
+      model: 'sonnet',
+    });
+
+    sendMessageMock.mockResolvedValueOnce({ message_id: 703, message_ids: [703], chat_id: 10001 });
+    await setAgentTurnTerminal(app, { id: primaryId, active_turn_id: 1 }, owner.id, 'approval');
+
+    expect(sendMessageMock).toHaveBeenCalledTimes(1);
+    const call = sendMessageMock.mock.calls[0][1];
+    expect(call.text).toContain('RequestMcpServer approval requested');
+    expect(call.text).toContain('• Server: docs');
+    expect(call.text).toContain('• Reason: Need docs lookup');
+    expect(call.replyMarkup?.inline_keyboard?.[0]).toHaveLength(2);
+    const rejectBtn = call.replyMarkup.inline_keyboard[0][1];
+
+    const rejectRes = await handleTelegramUpdate(app, integration, {
+      update_id: 9103,
+      callback_query: {
+        id: 'cb-mcp-reject',
+        from: { id: 555, username: 'alice_tg', is_bot: false },
+        data: rejectBtn.callback_data,
+        message: { message_id: 703, chat: { id: 10001 }, message_thread_id: 97 },
+      },
+    });
+    expect(rejectRes).toEqual({
+      action: 'request_mcp_server_resolved',
+      session_id: sessionId,
+      request_id: reqId,
+      approval_outcome: 'rejected',
+    });
+    expect(editMessageTextMock).toHaveBeenLastCalledWith(
+      '123456:BOT_TOKEN',
+      expect.objectContaining({
+        chatId: '10001',
+        messageId: 703,
+        text: expect.stringContaining('✗ Rejected'),
+      })
+    );
+  });
+
+  it('renders CreateAgentMessage approval with Accept/Deny buttons and resolves deny callback_query', async () => {
+    const { sessionId, primaryId } = await createTelegramSession({ threadId: 98 });
+    const reqId = 'req-sa-deny-1';
+    await db('session_messages').insert({
+      session_id: sessionId,
+      agent_id: primaryId,
+      turn_id: 1,
+      type: 'tool_call',
+      tool_call_id: 'sa-call-1',
+      tool_status: 'completed',
+      message_json: JSON.stringify({
+        type: 'tool_call',
+        id: 'sa-call-1',
+        kind: 'mcp',
+        name: 'mcp__baguette__CreateAgentMessage',
+        status: 'completed',
+        args: { session_id: 99, text: 'Hello target' },
+        result: {
+          status: 'ok',
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                approval_requested: true,
+                status: 'awaiting_session_action_approval',
+                request_id: reqId,
+                tool: 'CreateAgentMessage',
+                summary: 'Send message to session #99',
+                target_session_id: 99,
+                target_session_label: 'Target session',
+                pending_action: {
+                  tool: 'CreateAgentMessage',
+                  session_id: 99,
+                  text: 'Hello target',
+                },
+              }),
+            },
+          ],
+        },
+      }),
+      agent_sdk: 'claude',
+      model: 'sonnet',
+    });
+
+    sendMessageMock.mockResolvedValueOnce({ message_id: 704, message_ids: [704], chat_id: 10001 });
+    await setAgentTurnTerminal(app, { id: primaryId, active_turn_id: 1 }, owner.id, 'approval');
+
+    expect(sendMessageMock).toHaveBeenCalledTimes(1);
+    const call = sendMessageMock.mock.calls[0][1];
+    expect(call.text).toContain('CreateAgentMessage approval requested');
+    expect(call.text).toContain('• Action: Send message to session #99');
+    expect(call.replyMarkup?.inline_keyboard?.[0]).toHaveLength(2);
+    const denyBtn = call.replyMarkup.inline_keyboard[0][1];
+    expect(denyBtn.text).toBe('❌ Deny');
+
+    const denyRes = await handleTelegramUpdate(app, integration, {
+      update_id: 9104,
+      callback_query: {
+        id: 'cb-sa-deny',
+        from: { id: 555, username: 'alice_tg', is_bot: false },
+        data: denyBtn.callback_data,
+        message: { message_id: 704, chat: { id: 10001 }, message_thread_id: 98 },
+      },
+    });
+    expect(denyRes).toEqual({
+      action: 'session_action_resolved',
+      session_id: sessionId,
+      request_id: reqId,
+      tool: 'CreateAgentMessage',
+      approval_outcome: 'denied',
+    });
+    expect(answerCallbackQueryMock).toHaveBeenLastCalledWith(
+      '123456:BOT_TOKEN',
+      expect.objectContaining({ callbackQueryId: 'cb-sa-deny', text: 'Action denied' })
+    );
+    expect(editMessageTextMock).toHaveBeenLastCalledWith(
+      '123456:BOT_TOKEN',
+      expect.objectContaining({
+        chatId: '10001',
+        messageId: 704,
+        text: expect.stringContaining('✗ Denied'),
+        replyMarkup: { inline_keyboard: [] },
+      })
+    );
+  });
+
+  it('CreateAgentMessage Telegram callback reports already resolved when the web UI decided first', async () => {
+    const { sessionId, primaryId } = await createTelegramSession({ threadId: 99 });
+    const reqId = 'req-sa-already-1';
+    await db('session_messages').insert({
+      session_id: sessionId,
+      agent_id: primaryId,
+      turn_id: 1,
+      type: 'tool_call',
+      tool_call_id: 'sa-call-2',
+      tool_status: 'completed',
+      message_json: JSON.stringify({
+        type: 'tool_call',
+        id: 'sa-call-2',
+        kind: 'mcp',
+        name: 'mcp__baguette__CreateAgentMessage',
+        status: 'completed',
+        args: { session_id: 99, text: 'Hello target' },
+        result: {
+          status: 'ok',
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                approval_requested: true,
+                status: 'awaiting_session_action_approval',
+                request_id: reqId,
+                tool: 'CreateAgentMessage',
+                summary: 'Send message to session #99',
+                target_session_id: 99,
+                pending_action: {
+                  tool: 'CreateAgentMessage',
+                  session_id: 99,
+                  text: 'Hello target',
+                },
+              }),
+            },
+          ],
+        },
+      }),
+      agent_sdk: 'claude',
+      model: 'sonnet',
+    });
+
+    sendMessageMock.mockResolvedValueOnce({ message_id: 705, message_ids: [705], chat_id: 10001 });
+    await setAgentTurnTerminal(app, { id: primaryId, active_turn_id: 1 }, owner.id, 'approval');
+    const acceptBtn = sendMessageMock.mock.calls[0][1].replyMarkup.inline_keyboard[0][0];
+
+    await app
+      .service('sessions')
+      .resolveMcpActionApproval(
+        { id: sessionId, request_id: reqId, decision: 'deny' },
+        { user: owner }
+      );
+
+    const alreadyRes = await handleTelegramUpdate(app, integration, {
+      update_id: 9105,
+      callback_query: {
+        id: 'cb-sa-already',
+        from: { id: 555, username: 'alice_tg', is_bot: false },
+        data: acceptBtn.callback_data,
+        message: { message_id: 705, chat: { id: 10001 }, message_thread_id: 99 },
+      },
+    });
+    expect(alreadyRes.approval_outcome).toBe('denied');
+    expect(answerCallbackQueryMock).toHaveBeenLastCalledWith(
+      '123456:BOT_TOKEN',
+      expect.objectContaining({ callbackQueryId: 'cb-sa-already', text: 'Already resolved' })
+    );
+    expect(editMessageTextMock).toHaveBeenLastCalledWith(
+      '123456:BOT_TOKEN',
+      expect.objectContaining({
+        text: expect.stringContaining('✓ Already resolved (denied)'),
+      })
+    );
+  });
+
   it('renders CreateSession approval with Approve/Reject inline buttons and resolves callback_query', async () => {
     const configRow = await db('agent_configs').where({ user_id: owner.id }).first();
 

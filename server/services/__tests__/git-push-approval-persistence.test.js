@@ -3,6 +3,7 @@ import {
   findGitPushToolMessageRow,
   loadGitPushToolCallRowsForRequest,
   persistGitPushApprovalOutcome,
+  readGitPushApprovalOutcome,
 } from '../git-push-approval-persistence.js';
 
 const REQUEST_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -62,6 +63,50 @@ describe('git-push-approval-persistence', () => {
     const rows = [{ id: 3, message_json: gitPushOkEnvelopeMessageJson(REQUEST_ID) }];
     const match = findGitPushToolMessageRow(rows, REQUEST_ID);
     expect(match?.row.id).toBe(3);
+  });
+
+  it('readGitPushApprovalOutcome returns stored outcome or null when pending', async () => {
+    const pendingRow = { id: 1, message_json: gitPushMessageJson(REQUEST_ID) };
+    const resolvedInner = {
+      ok: true,
+      approval_requested: false,
+      approval_outcome: 'canceled',
+      request_id: REQUEST_ID,
+    };
+    const resolvedRow = {
+      id: 2,
+      message_json: JSON.stringify({
+        type: 'tool_call',
+        kind: 'mcp',
+        name: 'mcp__baguette__GitPush',
+        args: { tool: 'GitPush' },
+        result: {
+          status: 'ok',
+          content: JSON.stringify(resolvedInner, null, 2),
+          data: resolvedInner,
+        },
+      }),
+    };
+    const pendingDb = () => ({
+      where() {
+        return this;
+      },
+      whereRaw() {
+        return this;
+      },
+      orderBy: vi.fn().mockResolvedValue([pendingRow]),
+    });
+    const resolvedDb = () => ({
+      where() {
+        return this;
+      },
+      whereRaw() {
+        return this;
+      },
+      orderBy: vi.fn().mockResolvedValue([resolvedRow]),
+    });
+    expect(await readGitPushApprovalOutcome(pendingDb, 7, REQUEST_ID)).toBeNull();
+    expect(await readGitPushApprovalOutcome(resolvedDb, 7, REQUEST_ID)).toBe('canceled');
   });
 
   it('persistGitPushApprovalOutcome patches ok() envelope tool_call rows and unwraps metadata for agent notification', async () => {

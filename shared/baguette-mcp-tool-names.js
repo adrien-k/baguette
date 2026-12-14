@@ -95,6 +95,7 @@ export function baguettePlanToolIsInteractive(args) {
   return args.interactive !== false;
 }
 
+/** Telegram inline-keyboard wiring: see `shared/telegram-interactive-approvals.js`. */
 const APPROVAL_GATED_BAGUETTE_TOOLS = new Set([
   'GitPush',
   'CreateSession',
