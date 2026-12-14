@@ -172,8 +172,8 @@ export class PiDriver implements AgentDriver {
       sessionManager,
       ...(coordinationOnly
         ? {
-            noTools: 'builtin' as const,
-            excludeTools: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', 'powershell'],
+            tools: ['read', 'grep', 'find', 'ls'],
+            excludeTools: ['bash', 'edit', 'write', 'powershell'],
           }
         : {}),
     });

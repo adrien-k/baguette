@@ -506,7 +506,7 @@ describe('ClaudeDriver + GenericAgentService', () => {
     );
   });
 
-  it('global sessions have no built-in filesystem tools', async () => {
+  it('global sessions expose read-only file tools and web fetch, and deny edits and shell', async () => {
     const { app } = makeApp();
     const driver = new ClaudeDriver(app, { api_key: 'sk-ant-test' });
     query.mockImplementationOnce(() => mockQuery);
@@ -535,12 +535,16 @@ describe('ClaudeDriver + GenericAgentService', () => {
 
     await driver.newSession({ cwd: '/data/repos', model: 'claude-sonnet-4-6' });
     const options = query.mock.calls.at(-1)[0].options;
-    expect(options.tools).toEqual([]);
+    expect(options.tools).toEqual(['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch']);
     expect(options.settingSources).toEqual([]);
-    expect(options.allowedTools).toBeUndefined();
+    expect(options.allowedTools).toEqual(['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch']);
 
-    const denied = await options.canUseTool('Read', { file_path: 'src/a.js' });
-    expect(denied.behavior).toBe('deny');
+    const read = await options.canUseTool('Read', { file_path: 'src/a.js' });
+    expect(read.behavior).toBe('allow');
+    const webFetch = await options.canUseTool('WebFetch', { url: 'https://example.com' });
+    expect(webFetch.behavior).toBe('allow');
+    const edit = await options.canUseTool('Edit', { file_path: 'src/a.js' });
+    expect(edit.behavior).toBe('deny');
     const shell = await options.canUseTool('Bash', { command: 'ls' });
     expect(shell.behavior).toBe('deny');
     const mcp = await options.canUseTool('mcp__baguette__CreateSession', {});

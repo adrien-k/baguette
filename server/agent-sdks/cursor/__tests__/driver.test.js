@@ -165,7 +165,7 @@ describe('CursorDriver + GenericAgentService', () => {
     ]);
   });
 
-  it('global sessions expose only MCP tools', async () => {
+  it('global sessions expose MCP, read-only file tools, and web fetch', async () => {
     const { app } = makeApp();
     const driver = new CursorDriver(app, { api_key: 'cur-key' });
 
@@ -198,10 +198,11 @@ describe('CursorDriver + GenericAgentService', () => {
     });
 
     const options = Agent.create.mock.calls.at(-1)[0];
-    expect(options.tools).toEqual(['mcp']);
-    expect(options.local.cwd.endsWith('/global-sessions/7/workspace')).toBe(true);
-    expect(options.local.settingSources).toEqual(['project']);
-    expect(options.local.dirs).toEqual([]);
+    expect(options.tools).toEqual(['mcp', 'read', 'grep', 'glob', 'ls', 'webFetch', 'webSearch']);
+    expect(options.local.cwd).toMatch(/\/repos$/);
+    expect(options.local.settingSources).toEqual([]);
+    expect(options.local.dirs).toHaveLength(1);
+    expect(options.local.dirs[0]).toMatch(/\/global-sessions\/7\/workspace$/);
   });
 
   it('surfaces Cursor usage limits via sessions.onUsageLimit', async () => {

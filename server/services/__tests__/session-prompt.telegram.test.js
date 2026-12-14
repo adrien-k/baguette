@@ -114,7 +114,8 @@ describe('buildSystemPromptAppend — Telegram global sessions', () => {
     const prompt = await buildSystemPromptAppend(session, { db });
 
     expect(prompt).toContain('This is a **global session**');
-    expect(prompt).toContain('no filesystem and no shell');
+    expect(prompt).toContain('read-only file access');
+    expect(prompt).toContain('web fetch');
     expect(prompt).not.toContain('Telegram conversation');
     expect(prompt).not.toContain('TelegramSendMessage');
     expect(prompt).not.toContain('Repository restrictions');
@@ -155,7 +156,8 @@ describe('buildSystemPromptAppend — Telegram global sessions', () => {
     expect(prompt).toContain('CreatePlan');
     expect(prompt).toContain('CreateSession(notify_parent: true)');
     expect(prompt).toContain('end turns and wake-up turns');
-    expect(prompt).toContain('no filesystem and no shell');
+    expect(prompt).toContain('read-only file access');
+    expect(prompt).toContain('web fetch');
     expect(prompt).not.toContain('Repository restrictions');
     expect(prompt).not.toContain('{{');
   });

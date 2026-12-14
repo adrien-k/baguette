@@ -59,6 +59,8 @@ import {
 } from './background-task-turn.ts';
 
 const REVIEWER_ALLOWED_TOOLS = ['Read', 'Glob', 'Grep'];
+const GLOBAL_ALLOWED_TOOLS = ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch'];
+const GLOBAL_ALLOWED_TOOL_SET = new Set(GLOBAL_ALLOWED_TOOLS);
 
 function commandsToAllowedTools(commands: string[]): string[] {
   return commands.map((cmd) => `Bash(${cmd}*)`);
@@ -256,11 +258,15 @@ export class ClaudeDriver implements AgentDriver {
       }
       const sdkSubagentDeny = claudeSdkSubagentDenyResult(toolName);
       if (sdkSubagentDeny) return sdkSubagentDeny;
-      if (isGlobalSession(this.ctx?.session) && !toolName.startsWith('mcp__')) {
+      if (
+        isGlobalSession(this.ctx?.session) &&
+        !toolName.startsWith('mcp__') &&
+        !GLOBAL_ALLOWED_TOOL_SET.has(toolName)
+      ) {
         return {
           behavior: 'deny',
           message:
-            'This global session has no filesystem or shell. Delegate code work with CreateSession or CreateAgentMessage.',
+            'This global session only allows read-only file inspection and web fetch. Delegate code edits or shell commands with CreateSession or CreateAgentMessage.',
         };
       }
       return { behavior: 'allow', updatedInput: input };
@@ -312,7 +318,7 @@ export class ClaudeDriver implements AgentDriver {
     const coordinationOnly = isGlobalSession(session);
     let allowedTools: string[];
     if (coordinationOnly) {
-      allowedTools = [];
+      allowedTools = GLOBAL_ALLOWED_TOOLS;
     } else if (channel === 'review') {
       allowedTools = REVIEWER_ALLOWED_TOOLS;
     } else {
@@ -328,7 +334,7 @@ export class ClaudeDriver implements AgentDriver {
       ...(resumeId ? { resume: resumeId } : {}),
       model,
       ...paramOptions,
-      tools: coordinationOnly ? [] : { type: 'preset', preset: 'claude_code' },
+      tools: coordinationOnly ? GLOBAL_ALLOWED_TOOLS : { type: 'preset', preset: 'claude_code' },
       settingSources,
       mcpServers: { ...userMcp, baguette: resolvedMcp } as ClaudeSdkOptions['mcpServers'],
       permissionMode: 'acceptEdits' as PermissionMode,

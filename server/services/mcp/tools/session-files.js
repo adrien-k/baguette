@@ -12,6 +12,8 @@ import {
 } from '../../../../shared/session-files.js';
 import { sessionFileDiskPath } from '../../feathers/session-files.service.js';
 import { agentWorktreeCwd } from '../../subagent-worktree.js';
+import { ensureGlobalAgentWorkspace } from '../../global-agent-workspace.js';
+import { isGlobalSession } from '../../../../shared/session-scope.js';
 import { REPOS_DIR } from '../../../config.js';
 
 function formatFileSummary(row) {
@@ -28,6 +30,9 @@ function formatFileSummary(row) {
 }
 
 function resolveSessionWorkspaceRoot(session, callerAgent) {
+  if (isGlobalSession(session)) {
+    return path.resolve(ensureGlobalAgentWorkspace(session));
+  }
   const cwd = agentWorktreeCwd(session, callerAgent);
   if (!cwd) return null;
   const resolved = path.resolve(cwd);

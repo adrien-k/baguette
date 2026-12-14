@@ -643,11 +643,16 @@ describe('CurrentSessionInfo', () => {
   });
 
   it('omits repo access fields on global sessions', async () => {
-    const { tools } = await buildServer({ is_global: true, repo_full_name: '', repo_id: null });
+    const { tools } = await buildServer({
+      is_global: true,
+      repo_full_name: '',
+      repo_id: null,
+      session_path: 'repos',
+    });
     const result = parseResult(await callTool(tools, 'CurrentSessionInfo'));
     expect(result.is_global).toBe(true);
-    expect(result.repos_path).toBeUndefined();
-    expect(result.working_directory_restrictions).toMatch(/no filesystem/i);
+    expect(result.repos_path).toMatch(/repos$/);
+    expect(result.working_directory_restrictions).toMatch(/read-only file access and web fetch/i);
     expect(result.repo_access_mode).toBeUndefined();
     expect(result.git_remote).toBeUndefined();
     expect(result.github_api_available).toBeUndefined();

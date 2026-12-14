@@ -329,7 +329,10 @@ describe('buildSystemPromptAppend', () => {
     expect(result).toContain('global session');
     expect(result).toContain('CurrentSessionInfo');
     expect(result).toContain('CreateSession');
-    expect(result).toContain('no filesystem and no shell');
+    expect(result).toContain('read-only file access');
+    expect(result).toContain('web fetch');
+    expect(result).toContain('Do **not** do long code analysis to plan out a code change');
+    expect(result).toContain('answer a simple, direct question');
     expect(result).toContain('StartSubagent` is not available');
     expect(result).toContain('SearchSessions');
     expect(result).toContain('AskUserQuestions');
@@ -341,7 +344,7 @@ describe('buildSystemPromptAppend', () => {
     expect(result).toContain('information only');
     expect(result).toContain('You do **not** need to act');
     expect(result).toContain('not available');
-    expect(result).not.toContain('repos_path');
+    expect(result).toContain('repos_path');
     expect(result).not.toContain('End-of-turn shipping');
     expect(result).toContain('ListSkills');
     expect(result).toContain('ReadSkill');

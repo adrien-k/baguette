@@ -20,17 +20,22 @@ describe('ACP filesystem permission policy', () => {
     ]);
   });
 
-  it('rejects file and shell calls and allows session tools', () => {
-    expect(acpPermissionDeniesFilesystem({ kind: 'read' }, false)).toBe(true);
+  it('rejects write and shell calls and allows read-only, fetch, and session tools', () => {
+    expect(acpPermissionDeniesFilesystem({ kind: 'read' }, false)).toBe(false);
+    expect(acpPermissionDeniesFilesystem({ kind: 'search' }, false)).toBe(false);
+    expect(acpPermissionDeniesFilesystem({ kind: 'fetch' }, false)).toBe(false);
+    expect(acpPermissionDeniesFilesystem({ kind: 'edit' }, false)).toBe(true);
+    expect(acpPermissionDeniesFilesystem({ kind: 'delete' }, false)).toBe(true);
     expect(acpPermissionDeniesFilesystem({ kind: 'execute', title: 'ls' }, false)).toBe(true);
-    expect(acpPermissionDeniesFilesystem({ title: 'Read src/app.js' }, false)).toBe(true);
+    expect(acpPermissionDeniesFilesystem({ title: 'Read src/app.js' }, false)).toBe(false);
+    expect(acpPermissionDeniesFilesystem({ title: 'Write src/app.js' }, false)).toBe(true);
     expect(acpPermissionDeniesFilesystem({ kind: 'other', title: 'CreateSession' }, false)).toBe(
       false
     );
     expect(acpPermissionDeniesFilesystem({ kind: 'other', title: 'SearchSessions' }, false)).toBe(
       false
     );
-    expect(acpPermissionDeniesFilesystem({ kind: 'read' }, true)).toBe(false);
+    expect(acpPermissionDeniesFilesystem({ kind: 'execute' }, true)).toBe(false);
     expect(acpPermissionDeniesFilesystem(undefined, false)).toBe(true);
   });
 

@@ -134,12 +134,14 @@ describe('subagent worktree helpers', () => {
     expect(absolute).not.toContain(`${path.sep}worktree${path.sep}sub-worktrees`);
   });
 
-  it('gives global sessions an empty workspace instead of the repos tree', () => {
+  it('gives global sessions their session_path (repos tree) as cwd, falling back to global workspace', () => {
     const session = { id: 44, is_global: 1, session_path: 'repos' };
     const cwd = agentWorktreeCwd(session, null);
-    expect(cwd).toBe(path.join(TEST_DATA_DIR, 'global-sessions', '44', 'workspace'));
-    expect(fs.existsSync(cwd)).toBe(true);
-    expect(cwd).not.toContain(`${path.sep}repos`);
+    expect(cwd).toBe(path.join(TEST_DATA_DIR, 'repos'));
+
+    const fallbackCwd = agentWorktreeCwd({ id: 45, is_global: 1 }, null);
+    expect(fallbackCwd).toBe(path.join(TEST_DATA_DIR, 'global-sessions', '45', 'workspace'));
+    expect(fs.existsSync(fallbackCwd)).toBe(true);
   });
 
   it('rejects isolated worktree for global sessions', () => {

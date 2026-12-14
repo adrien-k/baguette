@@ -49,7 +49,7 @@ export function assertIsolatedWorktreeAllowed(session) {
 /** Absolute cwd for an agent turn or task: isolated worktree when set, else the session worktree. */
 export function agentWorktreeCwd(session, agent) {
   if (isGlobalSession(session)) {
-    return ensureGlobalAgentWorkspace(session);
+    return resolveDataDirRelativePath(session?.session_path) || ensureGlobalAgentWorkspace(session);
   }
   if (agent?.worktree_path) {
     const isolated = resolveDataDirRelativePath(agent.worktree_path);

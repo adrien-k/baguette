@@ -983,7 +983,7 @@ describe('MCP integration-level repository restriction enforcement', () => {
       allowed_repos: [{ id: allowedRepoId, full_name: 'acme/allowed' }],
     });
     expect(restrictedPayload.working_directory_restrictions).toContain(
-      'This global session has no filesystem or shell access'
+      'read-only file access and web fetch'
     );
 
     const [emptyIntegrationId] = await db('integrations').insert({
@@ -1016,7 +1016,7 @@ describe('MCP integration-level repository restriction enforcement', () => {
     expect(emptyPayload.ok).toBe(true);
     expect(emptyPayload.integration.allowed_repos).toEqual([]);
     expect(emptyPayload.working_directory_restrictions).toContain(
-      'This global session has no filesystem or shell access'
+      'read-only file access and web fetch'
     );
 
     const openInfoTool = createCurrentSessionInfoMcpTool(
@@ -1033,7 +1033,7 @@ describe('MCP integration-level repository restriction enforcement', () => {
       allowed_repos: null,
     });
     expect(openPayload.working_directory_restrictions).toContain(
-      'This global session has no filesystem or shell access'
+      'read-only file access and web fetch'
     );
 
     const plainGlobalRow = await db('sessions').where({ id: plainGlobalSessionId }).first();
@@ -1044,7 +1044,7 @@ describe('MCP integration-level repository restriction enforcement', () => {
     expect(plainPayload.ok).toBe(true);
     expect(plainPayload.integration).toBeUndefined();
     expect(plainPayload.working_directory_restrictions).toContain(
-      'This global session has no filesystem or shell access'
+      'read-only file access and web fetch'
     );
   });
 

@@ -24,8 +24,8 @@ import {
 
 const DEFAULT_ACP_ARGS = ['acp', '--dangerously-skip-permissions', '--disable-telemetry'];
 const COORDINATION_ACP_ARGS = ['acp', '--disable-telemetry'];
-const FILESYSTEM_TOOL_KINDS = new Set(['read', 'edit', 'delete', 'move', 'search', 'execute']);
-const NON_FILESYSTEM_TOOL_KINDS = new Set(['think', 'fetch', 'switch_mode']);
+const FILESYSTEM_WRITE_OR_SHELL_KINDS = new Set(['edit', 'delete', 'move', 'execute']);
+const ALLOWED_GLOBAL_TOOL_KINDS = new Set(['read', 'search', 'think', 'fetch', 'switch_mode']);
 const STDERR_TAIL_LIMIT = 4096;
 
 export type AcpModelInfo = {
@@ -49,7 +49,7 @@ export type AcpSpawnOptions = {
   env?: Record<string, string | undefined>;
   spawnImpl?: typeof spawn;
   systemPromptMetaKey?: string;
-  /** When false, built-in file and shell tools are denied and permissions are not skipped. */
+  /** When false, write/edit/shell tools are denied (read-only + web fetch remain allowed) and permissions are not skipped. */
   filesystemAccess?: boolean;
   /**
    * Advertise URL elicitation support in `initialize` (`clientCapabilities.elicitation.url`)
@@ -85,20 +85,20 @@ export function acpProcessArgs({
   return COORDINATION_ACP_ARGS;
 }
 
-/** True when a global (no-filesystem) session should reject this permission request. */
+/** True when a global (read-only + fetch) session should reject this permission request. */
 export function acpPermissionDeniesFilesystem(
   toolCall: AcpPermissionToolCall | null | undefined,
   filesystemAccess: boolean
 ): boolean {
   if (filesystemAccess) return false;
   const kind = typeof toolCall?.kind === 'string' ? toolCall.kind : '';
-  if (FILESYSTEM_TOOL_KINDS.has(kind)) return true;
-  if (NON_FILESYSTEM_TOOL_KINDS.has(kind)) return false;
+  if (FILESYSTEM_WRITE_OR_SHELL_KINDS.has(kind)) return true;
+  if (ALLOWED_GLOBAL_TOOL_KINDS.has(kind)) return false;
   const label = [toolCall?.title, toolCall?.name]
     .filter((part) => typeof part === 'string' && part.trim())
     .join(' ');
   if (!label) return true;
-  return /\b(shell|bash|read|write|edit|grep|glob|ls|delete|search|find|cat|sed)\b/i.test(label);
+  return /\b(shell|bash|write|edit|delete|rm|mv|cp|mkdir|touch|sed)\b/i.test(label);
 }
 
 export interface AcpClientLike {

@@ -167,7 +167,7 @@ describe('PiDriver + GenericAgentService', () => {
     ]);
   });
 
-  it('global sessions disable built-in file and shell tools', async () => {
+  it('global sessions allow read-only file tools and disable write and shell tools', async () => {
     const app = makeApp();
     const driver = new PiDriver(app, {
       api_key: 'sk-ant-test',
@@ -196,12 +196,12 @@ describe('PiDriver + GenericAgentService', () => {
 
     await driver.newSession({ cwd: '/data/repos', model: 'claude-haiku-4-5' });
     const options = createAgentSession.mock.calls.at(-1)[0];
-    expect(options.noTools).toBe('builtin');
+    expect(options.noTools).toBeUndefined();
+    expect(options.tools).toEqual(['read', 'grep', 'find', 'ls']);
     expect(options.excludeTools).toEqual(
-      expect.arrayContaining(['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'])
+      expect.arrayContaining(['bash', 'edit', 'write', 'powershell'])
     );
-    expect(options.cwd).toContain('global-sessions');
-    expect(options.cwd).not.toMatch(/\/repos$/);
+    expect(options.cwd).toMatch(/\/repos$/);
   });
 
   it('steers active streaming session when row.force is true', async () => {

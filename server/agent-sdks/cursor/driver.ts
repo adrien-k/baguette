@@ -20,6 +20,7 @@ import { DATA_DIR, resolveDataDirRelativePath } from '../../config.js';
 import logger from '../../logger.js';
 import { loadModelsForSdk } from '../../services/baguette-models-for-user.js';
 import { agentWorktreeCwd } from '../../services/subagent-worktree.js';
+import { ensureGlobalAgentWorkspace } from '../../services/global-agent-workspace.js';
 import { isGlobalSession } from '../../../shared/session-scope.js';
 import { addTokenUsage, emptyTurnUsage } from '../../services/turn-usage.js';
 import { parseCursorModelPrefsJson } from '../../../shared/cursor-model-prefs.js';
@@ -273,7 +274,7 @@ export class CursorDriver implements AgentDriver {
     const dirs: string[] = [];
     if (params.systemPromptAppend) {
       const rulesRoot = coordinationOnly
-        ? this.cwd
+        ? ensureGlobalAgentWorkspace(session)
         : resolveDataDirRelativePath(session.session_path);
       if (rulesRoot) {
         const cursorDir = coordinationOnly
@@ -286,7 +287,7 @@ export class CursorDriver implements AgentDriver {
               : 'Baguette session instructions',
           body: params.systemPromptAppend,
         });
-        if (!coordinationOnly) dirs.push(cursorDir);
+        dirs.push(cursorDir);
       }
     }
     if (!coordinationOnly) {
@@ -301,7 +302,7 @@ export class CursorDriver implements AgentDriver {
       local: {
         cwd: this.cwd,
         store: this.store,
-        settingSources: (coordinationOnly || channel !== 'review'
+        settingSources: (channel !== 'review' && !coordinationOnly
           ? ['project']
           : []) as unknown as SettingSource[],
         dirs,
@@ -349,7 +350,7 @@ export class CursorDriver implements AgentDriver {
       agentOptions.mcpServers = this.ctx.userMcpServers as AgentOptions['mcpServers'];
     }
     if (coordinationOnly) {
-      agentOptions.tools = ['mcp'];
+      agentOptions.tools = ['mcp', 'read', 'grep', 'glob', 'ls', 'webFetch', 'webSearch'];
     }
     return agentOptions;
   }

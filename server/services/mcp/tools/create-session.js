@@ -205,7 +205,7 @@ export function createCreateSessionTool(ctx) {
         .boolean()
         .optional()
         .describe(
-          'Start a global coordination session (no filesystem, no shell, no git/PR write tools)'
+          'Start a global coordination session (read-only file access and web fetch; no shell, no file edits, no git/PR write tools)'
         ),
       initial_prompt: z.string().describe('Initial user prompt for the agent'),
       ...agentCreatedModelSchemaFields(mode),
