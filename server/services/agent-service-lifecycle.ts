@@ -9,6 +9,7 @@ import {
   isDispatchableUserMessage,
   parseUserRow,
   rejectTurnMismatch,
+  reportSdkMismatchDrop,
 } from './agent-message-dispatch.js';
 import {
   prepareAgentTurnCompaction,
@@ -32,7 +33,11 @@ import {
 import { disableExternal } from './feathers/hooks.js';
 import { sessionMessageIdentity } from './feathers/message-create-fields.js';
 import { createMessageStreamWriter } from './message-writer-factory.ts';
-import { watchTurnStart, turnStartTimeoutMs } from './agent-turn-watchdog.js';
+import {
+  watchTurnStart,
+  turnStartTimeoutMs,
+  turnInactivityTimeoutMs,
+} from './agent-turn-watchdog.js';
 import { getReviewAgentTurn, reviewTurnKey } from './review-agent-turn.js';
 import { handleTelegramAssistantMessage } from './telegram-turn-fallback.js';
 import { emptyTurnUsage } from './turn-usage.js';
@@ -135,7 +140,21 @@ async function handleAgentMessageCreatedImpl<TActive>(
   const isReview = agent.agent_type === 'reviewer';
   const channel: MessageChannel = isReview ? 'review' : 'chat';
   const sdk = row.agent_sdk ?? agent.agent_sdk;
-  if (sdk !== expectedSdk) return;
+  if (sdk !== expectedSdk) {
+    // A user message can carry a different SDK than the agent that owns it (e.g. a loop
+    // whose model was switched to another agent config while tied to this session).
+    // Dropping it silently would strand the agent in the optimistic `running` status set
+    // by onMessageCreated and block tied-session loops forever — fail loudly instead.
+    await reportSdkMismatchDrop(app, {
+      session,
+      row,
+      channel,
+      userId: session.user_id,
+      sdk,
+      expectedSdk,
+    });
+    return;
+  }
 
   if (!isReview) {
     if (session.status === 'archiving' || session.status === 'archived') return;
@@ -444,15 +463,17 @@ export async function runAgentTurnLifecycle<TState extends BaseTurnSessionState,
       await app.service('sessions').onTurnStart(sessionId);
     }
 
-    // Guard against a turn that never produces any output (SDK spawn hang): without this the
-    // agent stays `running` forever, tied-session loops skip every occurrence, and the session
+    // Guard against turns that stop producing output: an SDK spawn hang (no row ever) or a
+    // mid-turn stall (hung tool call / MCP request / broken stream). Without this the agent
+    // stays `running` forever, tied-session loops skip every occurrence, and the session
     // looks live with no agent behind it.
     stopTurnStartWatchdog = watchTurnStart(app, {
       session,
       agent,
       turnId,
-      onStall: () =>
+      onStall: ({ kind }) =>
         forceFailStalledTurn(app, {
+          kind,
           sdk,
           session,
           agent,
@@ -619,6 +640,7 @@ export async function runAgentTurnLifecycle<TState extends BaseTurnSessionState,
 async function forceFailStalledTurn<TState extends BaseTurnSessionState>(
   app: AgentApp,
   {
+    kind,
     sdk,
     session,
     agent,
@@ -628,6 +650,7 @@ async function forceFailStalledTurn<TState extends BaseTurnSessionState>(
     activeSessions,
     activeKey,
   }: {
+    kind: 'no-output' | 'inactivity';
     sdk: string;
     session: AgentSessionRow;
     agent: AgentRow;
@@ -638,13 +661,19 @@ async function forceFailStalledTurn<TState extends BaseTurnSessionState>(
     activeKey: string | number;
   }
 ): Promise<void> {
-  const timeoutMinutes = Math.round(turnStartTimeoutMs() / 60000);
-  const message =
-    `Turn produced no output within ${timeoutMinutes} min — the ${sdk} agent runtime ` +
-    'may have failed to start. Marking the turn failed.';
+  const timeoutMinutes = Math.round(
+    (kind === 'inactivity' ? turnInactivityTimeoutMs() : turnStartTimeoutMs()) / 60000
+  );
+  const reason =
+    kind === 'inactivity'
+      ? `Turn produced no new output for ${timeoutMinutes} min — the ${sdk} agent runtime ` +
+        'appears to have stalled mid-turn. Marking the turn failed.'
+      : `Turn produced no output within ${timeoutMinutes} min — the ${sdk} agent runtime ` +
+        'may have failed to start. Marking the turn failed.';
+  const message = reason;
   logger.error(
-    { sessionId: session.id, agentId: agent.id, turnId: sessionState.turnId, sdk },
-    'Agent turn start watchdog fired'
+    { sessionId: session.id, agentId: agent.id, turnId: sessionState.turnId, sdk, kind },
+    'Agent turn watchdog fired'
   );
   // Terminalize the agent first. Only after that succeeds do we mark watchdogFired, abort the
   // runtime, and drop activeSessions — if terminalization fails, watchTurnStart retries and the

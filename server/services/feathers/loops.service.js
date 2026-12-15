@@ -214,6 +214,18 @@ class LoopsService extends KnexService {
     if (!builder) {
       return { sessionId: (await this._startSession(loop, user)).id };
     }
+    // A loop whose model was switched to another agent SDK (e.g. its agent_config_id points
+    // at a pi config) while tied to a session whose builder runs a different SDK would post
+    // user rows no runtime accepts: the dispatch drops them and the builder is stranded in
+    // `running`, so every later occurrence is skipped. Refuse the run with a clear reason.
+    const loopSdk = loop.agent_sdk?.trim();
+    if (loopSdk && builder.agent_sdk && loopSdk !== builder.agent_sdk) {
+      return {
+        skipped:
+          `Loop model uses agent SDK "${loopSdk}" but the tied session's builder runs ` +
+          `"${builder.agent_sdk}" — update the loop model or clear the session tie`,
+      };
+    }
     const identity = sessionMessageIdentity(builder, { ...loop, ...turnModel });
 
     const agent = await getAgentServiceForSession(this.app, tied);

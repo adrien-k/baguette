@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { watchTurnStart, turnStartTimeoutMs } from '../agent-turn-watchdog.js';
+import {
+  watchTurnStart,
+  turnStartTimeoutMs,
+  turnInactivityTimeoutMs,
+} from '../agent-turn-watchdog.js';
 
 /**
  * Minimal Feathers-like app with a stub db. `rows` is either an array of rows already
  * matching the poll's where clause (session/agent/turn), or a function returning it;
- * `whereNotIn` is applied like the real query before `first`.
+ * `whereNotIn` is applied like the real query before `first` (newest row by id).
  */
 function makeApp(rows) {
   return {
@@ -13,11 +17,16 @@ function makeApp(rows) {
         ? (table) => ({
             where: () => ({
               whereNotIn: (column, values) => ({
-                first: async () => {
-                  if (table !== 'session_messages') return null;
-                  const list = typeof rows === 'function' ? rows() : rows;
-                  return (list ?? []).find((row) => !values.includes(row[column])) ?? null;
-                },
+                orderBy: () => ({
+                  first: async () => {
+                    if (table !== 'session_messages') return null;
+                    const list = typeof rows === 'function' ? rows() : rows;
+                    const matching = (list ?? [])
+                      .filter((row) => !values.includes(row[column]))
+                      .sort((a, b) => b.id - a.id);
+                    return matching[0] ?? null;
+                  },
+                }),
               }),
             }),
           })
@@ -87,7 +96,7 @@ describe('watchTurnStart', () => {
     stop();
   });
 
-  it('stops silently once the turn has written a message row', async () => {
+  it('does not fire the start timeout once the turn has written a message row', async () => {
     const onStall = vi.fn();
     const stop = watchTurnStart(
       makeApp([
@@ -102,6 +111,43 @@ describe('watchTurnStart', () => {
       }
     );
     await vi.advanceTimersByTimeAsync(turnStartTimeoutMs() * 2);
+    expect(onStall).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'no-output' }));
+    stop();
+  });
+
+  it('fires kind inactivity when a row exists but no new row appears within the inactivity window', async () => {
+    const onStall = vi.fn().mockResolvedValue(undefined);
+    const stop = watchTurnStart(makeApp([{ id: 2, type: 'assistant' }]), {
+      session: { id: 1 },
+      agent: { id: 1 },
+      turnId: 7,
+      onStall,
+    });
+    await vi.advanceTimersByTimeAsync(turnInactivityTimeoutMs() + 60_000);
+    expect(onStall).toHaveBeenCalledTimes(1);
+    expect(onStall).toHaveBeenCalledWith({ kind: 'inactivity' });
+    stop();
+  });
+
+  it('never fires inactivity while new rows keep appearing', async () => {
+    let nextId = 2;
+    const rows = [{ id: 1, type: 'assistant' }];
+    const onStall = vi.fn().mockResolvedValue(undefined);
+    const stop = watchTurnStart(
+      makeApp(() => rows),
+      {
+        session: { id: 1 },
+        agent: { id: 1 },
+        turnId: 7,
+        onStall,
+      }
+    );
+    // Keep producing a new row shortly before each inactivity deadline.
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(turnInactivityTimeoutMs() - 60_000);
+      rows.push({ id: nextId++, type: 'assistant' });
+      await vi.advanceTimersByTimeAsync(30_000);
+    }
     expect(onStall).not.toHaveBeenCalled();
     stop();
   });

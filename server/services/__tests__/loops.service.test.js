@@ -1296,6 +1296,21 @@ describe('Loops service', () => {
       expect(new Date(row.next_run_at).getTime()).toBeGreaterThan(Date.now());
     });
 
+    it('skips the run when the loop model SDK does not match the tied session builder', async () => {
+      const sessionId = await seedSession({ status: 'completed' });
+      const loop = await makeDueSingleSessionLoop({ agent_sdk: 'pi' });
+      await db('loops').where({ id: loop.id }).update({ session_id: sessionId });
+
+      const results = await app.service('loops').runDue();
+
+      expect(results[0].skipped).toMatch(/agent SDK "pi".*builder runs "claude"/);
+      expect(messagesCreate).not.toHaveBeenCalled();
+      expect(queuedCreate).not.toHaveBeenCalled();
+      // Still re-armed, so the loop picks up again once the model is fixed.
+      const row = await db('loops').where({ id: loop.id }).first();
+      expect(new Date(row.next_run_at).getTime()).toBeGreaterThan(Date.now());
+    });
+
     it('skips the run while the tied session is provisioning or archiving', async () => {
       for (const status of ['provisioning', 'archiving']) {
         messagesCreate.mockClear();
