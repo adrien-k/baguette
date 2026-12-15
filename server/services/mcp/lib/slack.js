@@ -7,6 +7,7 @@ import {
 } from '../../slack/slack.js';
 import { loadSessionSlackFooterUsageSummary } from '../../pr-footer-usage.js';
 import { servesSlackChannel } from '../../slack/slack-sessions.js';
+import { getPrimaryBuilderAgent } from '../../agents-db.js';
 import { PUBLIC_HOST } from '../../../config.js';
 import { fail } from './result.js';
 
@@ -142,13 +143,23 @@ export function createSlackHelpers(ctx) {
     return resolveSlackApp(appName);
   };
 
+  /** The turn currently running in a session (its id, or null) — what a reply target belongs to. */
+  const builderTurnId = async (sessionId) => {
+    if (!sessionId) return null;
+    const builder = await getPrimaryBuilderAgent(db, sessionId);
+    return builder?.active_turn_id ?? null;
+  };
+
   /**
    * Where a Slack call lands: the given channel, else the Slack message the global session is
-   * answering right now (its channel and thread). Throws when neither is known.
+   * answering right now (its channel and thread). Throws when neither is known. `fromReplyTarget`
+   * says the thread came from that message rather than an explicit channel.
    */
   const resolveTarget = async ({ channel, appName }) => {
     const session = await getSession();
-    const reply = channel ? null : (app.get('slackBot')?.replyTarget(session?.id) ?? null);
+    const reply = channel
+      ? null
+      : (app.get('slackBot')?.replyTarget(session?.id, await builderTurnId(session?.id)) ?? null);
     if (!channel && !reply) {
       throw new Error(
         'channel is required: no Slack message is being answered right now. Pass the channel id (and thread_ts) from the message you are replying to.'
@@ -158,7 +169,16 @@ export function createSlackHelpers(ctx) {
     const channelId = reply
       ? reply.channel
       : await slackResolveChannelId(slackApp.bot_token, channel);
-    return { slackApp, channelId, threadTs: reply?.threadTs };
+    return { slackApp, channelId, threadTs: reply?.threadTs, fromReplyTarget: Boolean(reply) };
+  };
+
+  /** The thread of the message the session is answering, for tools that only read it. */
+  const replyThread = async (session) =>
+    app.get('slackBot')?.replyTarget(session?.id, await builderTurnId(session?.id)) ?? null;
+
+  /** The reply target's message was answered: the target retires when this turn ends. */
+  const markReplyTargetAnswered = async (sessionId) => {
+    app.get('slackBot')?.markReplyTargetAnswered?.(sessionId, await builderTurnId(sessionId));
   };
 
   return {
@@ -170,6 +190,8 @@ export function createSlackHelpers(ctx) {
     loadSlackApps: () => loadConfiguredSlackApps(app),
     slackAppFor,
     resolveTarget,
+    replyThread,
+    markReplyTargetAnswered,
     withSlackFooter,
     slackPostMessage,
     slackGetPermalink,

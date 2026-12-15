@@ -53,7 +53,12 @@ export function createSlackContext() {
   const formatAll = (slackApp, messages) =>
     Promise.all(messages.map((message) => formatMessage(slackApp, message)));
 
-  /** Human messages of the thread other than the tagging one; best effort ('' on any failure). */
+  /**
+   * Human messages of the thread other than the tagging one; best effort ('' on any failure). A
+   * thread root this bot posted itself still counts: it may be a notification (an audit report,
+   * say) that a new reply needs as context. On a follow-up only what was said since the bot's
+   * last reply is added — the root may drop out there, as the session already has it in its history.
+   */
   async function threadContext(slackApp, event, threadTs, { sinceLastBotReply }) {
     if (!event.thread_ts) return '';
     try {
@@ -61,13 +66,13 @@ export function createSlackContext() {
         channel: event.channel,
         ts: threadTs,
       });
+      const isOwn = (message) => message.ts !== threadTs && message.user === slackApp.bot_user_id;
       if (sinceLastBotReply) {
-        const lastBot = replies.findLastIndex((m) => m.user === slackApp.bot_user_id);
+        const lastBot = replies.findLastIndex(isOwn);
         replies = replies.slice(lastBot + 1);
       }
       const others = replies.filter(
-        (m) =>
-          m.ts !== event.ts && m.user !== slackApp.bot_user_id && (m.text.trim() || m.files?.length)
+        (m) => m.ts !== event.ts && !isOwn(m) && (m.text.trim() || m.files?.length)
       );
       if (!others.length) return '';
       const shown = others.slice(-THREAD_MAX_MESSAGES);

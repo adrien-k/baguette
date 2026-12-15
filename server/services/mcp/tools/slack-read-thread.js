@@ -25,7 +25,6 @@ export function parseSlackThreadUrl(url) {
 
 export function createSlackReadThreadTool(ctx) {
   const slack = createSlackHelpers(ctx);
-  const { app } = ctx;
   return {
     name: 'SlackReadThread',
     description:
@@ -59,7 +58,7 @@ export function createSlackReadThreadTool(ctx) {
 
       const slackApp = await slack.slackAppFor(appName);
       if (!channelId || !threadTs) {
-        const reply = app.get('slackBot')?.replyTarget((await slack.getSession())?.id);
+        const reply = await slack.replyThread(await slack.getSession());
         if (!reply) {
           return fail(
             'No Slack message is being answered right now. Ask the user to send you a link to the thread (⋯ → Copy link) or to tag you in it.'

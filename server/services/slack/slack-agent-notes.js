@@ -1,11 +1,8 @@
 /** Notes added to the messages the global session receives from Slack (the standing rules are in server/prompts/slack-global-session-prompt.md). */
 
-/** What the global session answers with when a thread message was not meant for it (not posted). */
-export const NO_REPLY = 'NO_REPLY';
-
 export const UNTAGGED_NOTE =
-  '(Untagged message in a thread you serve — people may just be talking. Reply only if it is ' +
-  `meant for you or relevant to your work; otherwise reply with exactly ${NO_REPLY}.)\n\n`;
+  '(Untagged message in a thread you serve — people may just be talking. Answer with ' +
+  'SlackPostMessage only if it is meant for you or relevant to their work.)\n\n';
 
 /** A message that arrives while the global session is mid-turn, delivered into the running turn. */
 export const STEERED_NOTE =
@@ -14,8 +11,8 @@ export const STEERED_NOTE =
 
 /** A message that waits for the global session to be ready (its workspace is being set up). */
 export const QUEUED_NOTE =
-  '(This message was queued until you were ready, so no reply goes out automatically: answer it ' +
-  'with SlackPostMessage, using the channel and thread_ts below.)\n\n';
+  '(This message was queued until you were ready: answer it with SlackPostMessage, using the ' +
+  'channel and thread_ts below.)\n\n';
 
 /** Marks a message from an allowed person who is not the global session's owner. */
 export const allowedPersonNote = (from, owner) =>

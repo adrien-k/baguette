@@ -121,6 +121,22 @@ describe('the thread', () => {
     expect(text).not.toContain('take a look\n');
   });
 
+  it('includes a thread root this bot posted itself — a notification the reply is about', async () => {
+    slack.getThreadReplies.mockResolvedValue([
+      {
+        ts: '1.0',
+        user: 'UBOT',
+        text: 'prod-us hourly security audit: 9 failed login attempts at 02:26 UTC',
+        files: [],
+      },
+      { ts: '2.0', user: 'U1', text: '<@UBOT> can you give me more details' },
+    ]);
+    const text = await context(inThread, '1.0');
+    expect(text).toContain('The thread so far');
+    expect(text).toContain('security audit: 9 failed login attempts');
+    expect(text).not.toContain('can you give me more details');
+  });
+
   it('on a follow-up only adds what was said since the bot last replied', async () => {
     slack.getThreadReplies.mockResolvedValue([
       { ts: '1.0', user: 'U2', text: 'old chatter' },

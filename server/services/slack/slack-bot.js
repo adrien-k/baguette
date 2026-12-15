@@ -10,7 +10,6 @@
 import { isApprovedUser } from '../../../shared/user-status.js';
 import { slackMessageMeta } from '../../../shared/slack-user-message.js';
 import logger from '../../logger.js';
-import { PUBLIC_HOST } from '../../config.js';
 import { getPrimaryBuilderAgent } from '../agents-db.js';
 import {
   buildUserTurnMessageJson,
@@ -18,18 +17,16 @@ import {
 } from '../feathers/message-create-fields.js';
 import { deleteMessage, setAgentSessionStatus } from './slack.js';
 import {
-  NO_REPLY,
   QUEUED_NOTE,
   STEERED_NOTE,
   UNTAGGED_NOTE,
   allowedPersonNote,
 } from './slack-agent-notes.js';
 import { createSlackContext } from './slack-context.js';
-import { nudgeToLogIn, say, sayMarkdown, sayPrivately, updateOrSay } from './slack-replies.js';
-import { findSecret, sensitiveReplacement } from './slack-safety.js';
+import { nudgeToLogIn, say, sayPrivately, updateOrSay } from './slack-replies.js';
 import { resolveSlackText } from './slack-mentions.js';
 import { createSlackStatus } from './slack-status.js';
-import { extractAssistantText, mentionsWord, stripBotMention } from './slack-text.js';
+import { mentionsWord, stripBotMention } from './slack-text.js';
 import { slackUserLabel, slackUserName } from './slack-users.js';
 import { handleSlackInteractive } from './slack-interactive.js';
 import {
@@ -41,8 +38,7 @@ import {
 
 const BOT_NAME = 'baguette';
 const EVENT_DEDUP_TTL_MS = 1000 * 60 * 10;
-const RECENT_ASSISTANT_ROWS = 25;
-/** How long after a Slack message its thread still receives the global session's answer. */
+/** How long after a Slack message its thread stays the session's reply target for tools. */
 const REPLY_TARGET_TTL_MS = 1000 * 60 * 30;
 
 const DELIVERY_NOTES = { steer: STEERED_NOTE, queue: QUEUED_NOTE, normal: '' };
@@ -54,12 +50,6 @@ export function createSlackBot(app) {
   const seenEvents = new Map();
   /** sessionId → the thread of the message the global session is answering right now. */
   const replyTargets = new Map();
-
-  /** Slack apps with decrypted secrets (an internal service call returns plaintext). */
-  async function loadApps() {
-    const result = await app.service('admin/slack').find({ paginate: false });
-    return Array.isArray(result) ? result : (result?.data ?? []);
-  }
 
   /** Slack redelivers events it thinks were not acknowledged; handle each event id once. */
   function isDuplicateEvent(eventId) {
@@ -184,24 +174,15 @@ export function createSlackBot(app) {
     return 'normal';
   }
 
-  async function latestAssistantMessageId(sessionId) {
-    const row = await db()('session_messages')
-      .where({ session_id: sessionId, type: 'assistant' })
-      .max({ id: 'id' })
-      .first();
-    return row?.id ?? 0;
+  /**
+   * Replies the session posts with SlackPostMessage go to the thread of the message it is
+   * answering, so remember where that came from.
+   */
+  function armReply(sessionId, target) {
+    replyTargets.set(sessionId, { ...target, armedAt: Date.now() });
   }
 
-  /** Answers to the message being delivered go to its thread, so remember where it came from. */
-  async function armReply(sessionId, target) {
-    replyTargets.set(sessionId, {
-      ...target,
-      afterMessageId: await latestAssistantMessageId(sessionId),
-      armedAt: Date.now(),
-    });
-  }
-
-  /** The thread being answered, unless it has been waiting so long that the answer is not for it. */
+  /** The thread being answered, unless it has been too long since the message arrived. */
   function liveReplyTarget(sessionId) {
     const target = replyTargets.get(sessionId);
     if (target && Date.now() - target.armedAt > REPLY_TARGET_TTL_MS) {
@@ -211,11 +192,33 @@ export function createSlackBot(app) {
     return target ?? null;
   }
 
-  /** The thread the global session is answering, for tools that post without naming one. */
-  const replyTarget = (sessionId) => {
+  /** Turn ids are strings so a missing one ('none') can never equal a real one. */
+  const turnKey = (turnId) => (turnId == null ? 'none' : String(turnId));
+
+  /**
+   * The thread the global session is answering, for tools that post without naming one. A target
+   * that a SlackPostMessage answered in an earlier turn no longer counts — a later wake-up must
+   * name its thread instead of landing in an old conversation — but the answering turn itself may
+   * keep using it (progress, then the answer).
+   */
+  const replyTarget = (sessionId, turnId) => {
     const target = liveReplyTarget(sessionId);
-    return target ? { channel: target.channel, threadTs: target.threadTs } : null;
+    if (!target) return null;
+    if (target.answeredTurnId != null && target.answeredTurnId !== turnKey(turnId)) {
+      replyTargets.delete(sessionId);
+      return null;
+    }
+    return { channel: target.channel, threadTs: target.threadTs };
   };
+
+  /**
+   * The thread's message was answered with a post that resolved through its reply target: the
+   * target retires when that turn ends.
+   */
+  function markReplyTargetAnswered(sessionId, turnId) {
+    const target = replyTargets.get(sessionId);
+    if (target && target.answeredTurnId == null) target.answeredTurnId = turnKey(turnId);
+  }
 
   /** Hands a message to an existing global session. */
   async function sendToGlobalSession({
@@ -350,7 +353,7 @@ export function createSlackBot(app) {
         });
         return;
       }
-      replyTargets.set(session.id, { ...target, afterMessageId: 0, armedAt: Date.now() });
+      armReply(session.id, target);
       await status.show(session.id, slackApp, target).catch(() => {});
     } catch (err) {
       logger.warn({ err: err.message }, 'slack: starting the global session failed');
@@ -460,82 +463,15 @@ export function createSlackBot(app) {
     await handleMessage({ slackApp, event, text, addressed });
   }
 
-  // ── Results ─────────────────────────────────────────────────────────────────────────────
-
-  /**
-   * What to post for a global session reply. Slack is visible to the whole company, so a reply that
-   * looks like it holds a secret is replaced by a pointer to the session, where only Baguette
-   * users can read it.
-   */
-  function replyMarkdown(text, session) {
-    if (!findSecret(text)) return text;
-    logger.warn({ sessionId: session.id }, 'slack: blocked a reply that looked sensitive');
-    return sensitiveReplacement({
-      sessionUrl: `${PUBLIC_HOST}/sessions/${session.id}`,
-      prUrl: null,
-    });
-  }
-
-  /** The global session's newest text since `afterMessageId`, or '' when the turn said nothing. */
-  async function newestAssistantText(sessionId, afterMessageId) {
-    const rows = await db()('session_messages')
-      .where({ session_id: sessionId, type: 'assistant' })
-      .whereIn(
-        'agent_id',
-        db()('agents').where({ session_id: sessionId, agent_type: 'builder' }).select('id')
-      )
-      .where('id', '>', afterMessageId)
-      .orderBy('id', 'desc')
-      .limit(RECENT_ASSISTANT_ROWS);
-    for (const row of rows) {
-      const text = extractAssistantText(row.message_json);
-      if (text) return text;
-    }
-    return '';
-  }
-
-  /**
-   * Posts the global session's answer to the thread of the message it answered. A turn that answers no
-   * Slack message (a wake-up from a session it started) has no recent thread to post to: the global
-   * session reports with SlackPostMessage.
-   */
-  async function postTurnResult(sessionId) {
-    const target = liveReplyTarget(sessionId);
-    if (!target) return;
-    const session = await db()('sessions').where({ id: sessionId }).first();
-    const slackApp = (await loadApps()).find(
-      (candidate) => candidate.id === session?.integration_id
-    );
-    if (!slackApp?.bot_token) return;
-    const builder = await getPrimaryBuilderAgent(db(), sessionId);
-    if (builder?.status === 'approval') return;
-
-    // A turn that said nothing new may be an older one finishing just after the message arrived:
-    // keep the target for the turn that answers it.
-    const text = await newestAssistantText(sessionId, target.afterMessageId);
-    if (!text) return;
-    if (text.trim() === NO_REPLY) {
-      replyTargets.delete(sessionId);
-      return;
-    }
-    // Forget the target only once Slack has the reply, so a failed post is retried next turn.
-    const posted = await sayMarkdown(
-      slackApp,
-      target.channel,
-      target.threadTs,
-      replyMarkdown(text, session)
-    );
-    if (posted) replyTargets.delete(sessionId);
-  }
+  // ── Results ──────────────────────────────────────────────────────────────────────────────
 
   /** Subscribes to session activity; call once after the services exist. */
   function start() {
     app.service('sessions').on('turn:complete', async (data) => {
       try {
         await status.clear(data.session_id);
-        await postTurnResult(data.session_id);
       } catch (err) {
-        logger.warn({ err: err.message }, 'slack: posting the global session’s answer failed');
+        logger.warn({ err: err.message }, 'slack: clearing the working status failed');
       }
     });
   }
@@ -547,7 +483,7 @@ export function createSlackBot(app) {
   return {
     handleEventCallback,
     handleInteractive,
-    postTurnResult,
+    markReplyTargetAnswered,
     replyTarget,
     start,
   };

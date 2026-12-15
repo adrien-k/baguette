@@ -235,21 +235,15 @@ describe('the first message creates the global session', () => {
     expect(slack.deleteMessage).toHaveBeenCalledWith('xoxb-test', { channel: 'C1', ts: '7.7' });
   });
 
-  it('posts the global session’s answer to the thread when its turn ends', async () => {
+  it('posts nothing on its own when the turn ends — Slack replies are explicit SlackPostMessage calls', async () => {
     const w = await world();
     await w.bot.handleEventCallback(w.slackApp, tag());
     const globalSession = await db('sessions').where({ integration_id: w.appId }).first();
 
     await w.finishTurn(globalSession.id, 'On it — started a session for that.');
 
-    expect(markdownPosts()).toEqual([
-      expect.objectContaining({
-        channel: 'C1',
-        threadTs: '5.5',
-        markdown: 'On it — started a session for that.',
-      }),
-    ]);
-    expect(w.bot.replyTarget(globalSession.id)).toBeNull();
+    expect(markdownPosts()).toHaveLength(0);
+    expect(w.bot.replyTarget(globalSession.id)).toEqual({ channel: 'C1', threadTs: '5.5' });
   });
 
   it('explains why it could not start (for example no default model) and creates nothing', async () => {
@@ -324,7 +318,8 @@ describe('one global session for every thread', () => {
     expect(w.bot.replyTarget(sessionId)).toEqual({ channel: 'C1', threadTs: '5.5' });
 
     await w.finishTurn(sessionId, 'Two sessions are running.');
-    expect(markdownPosts()[0]).toMatchObject({ threadTs: '5.5' });
+    expect(markdownPosts()).toHaveLength(0);
+    expect(w.bot.replyTarget(sessionId)).toEqual({ channel: 'C1', threadTs: '5.5' });
   });
 
   it('keeps a thread with the user who started it when someone else tags in it', async () => {
@@ -377,11 +372,12 @@ describe('one global session for every thread', () => {
     expect(w.toolCalls).toHaveLength(1);
   });
 
-  it('keeps silent when the global session answers NO_REPLY', async () => {
+  it('tells the agent to answer an untagged message only when it should', async () => {
     const w = await world();
     const sessionId = await w.globalSessionInThread();
     await w.bot.handleEventCallback(w.slackApp, talk());
-    await w.finishTurn(sessionId, 'NO_REPLY');
+    expect(w.messageText()).toContain('Answer with SlackPostMessage only if it is meant for you');
+    await w.finishTurn(sessionId, 'Not for me');
     expect(markdownPosts()).toHaveLength(0);
   });
 });
@@ -464,7 +460,7 @@ describe('delivery while the global session is busy', () => {
     expect(w.bot.replyTarget(sessionId)).toBeNull();
   });
 
-  it('answers in the thread of the newest message when two threads talk at once', async () => {
+  it('aims replies at the thread of the newest message when two threads talk at once', async () => {
     const w = await world();
     const sessionId = await w.globalSessionInThread({ threadTs: '5.5' });
     await insertThread(db, sessionId, { thread_ts: '8.8' });
@@ -474,7 +470,8 @@ describe('delivery while the global session is busy', () => {
       talk({ thread_ts: '8.8', ts: '8.9', text: 'me too' })
     );
     await w.finishTurn(sessionId, 'Both noted.');
-    expect(markdownPosts().map((post) => post.threadTs)).toEqual(['8.8']);
+    expect(markdownPosts()).toHaveLength(0);
+    expect(w.bot.replyTarget(sessionId)).toEqual({ channel: 'C1', threadTs: '8.8' });
   });
 
   it('reports a failed delivery in the thread', async () => {
@@ -494,16 +491,19 @@ describe('answers', () => {
     expect(markdownPosts()).toHaveLength(0);
   });
 
-  it('replaces an answer that looks like it holds a secret', async () => {
+  it('posts nothing for a turn that answers a Slack message — the reply is the agent’s SlackPostMessage call', async () => {
     const w = await world();
     const sessionId = await w.globalSessionInThread();
     await w.bot.handleEventCallback(w.slackApp, talk());
+
     await w.finishTurn(sessionId, 'The key is sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789');
-    expect(markdownPosts()[0].markdown).not.toContain('sk-ant');
-    expect(markdownPosts()[0].markdown).toContain(`/sessions/${sessionId}`);
+
+    expect(markdownPosts()).toHaveLength(0);
+    expect(slack.postMessage).not.toHaveBeenCalled();
+    expect(w.bot.replyTarget(sessionId)).toEqual({ channel: 'C1', threadTs: '5.5' });
   });
 
-  it('keeps waiting when a turn that said nothing new ends first (an older turn finishing)', async () => {
+  it('keeps the reply target armed when a turn that said nothing ends (an older turn finishing)', async () => {
     const w = await world();
     const sessionId = await w.globalSessionInThread();
     await w.bot.handleEventCallback(w.slackApp, talk());
@@ -513,11 +513,27 @@ describe('answers', () => {
     expect(w.bot.replyTarget(sessionId)).not.toBeNull();
 
     await w.finishTurn(sessionId, 'Restarted it.');
-    expect(markdownPosts().map((post) => post.markdown)).toEqual(['Restarted it.']);
+    expect(markdownPosts()).toHaveLength(0);
+    expect(w.bot.replyTarget(sessionId)).toEqual({ channel: 'C1', threadTs: '5.5' });
+  });
+
+  it('retires the reply target once the turn that answered through it ends', async () => {
+    const w = await world();
+    const sessionId = await w.globalSessionInThread();
+    await w.bot.handleEventCallback(w.slackApp, talk());
+    expect(w.bot.replyTarget(sessionId, 'turn-1')).toEqual({ channel: 'C1', threadTs: '5.5' });
+
+    // A SlackPostMessage that resolved through the target answered the message in that turn.
+    w.bot.markReplyTargetAnswered(sessionId, 'turn-1');
+
+    // The answering turn may keep using it (progress, then the answer)...
+    expect(w.bot.replyTarget(sessionId, 'turn-1')).toEqual({ channel: 'C1', threadTs: '5.5' });
+    // ...but a later wake-up turn must name its thread instead of landing in the old one.
+    expect(w.bot.replyTarget(sessionId, 'turn-2')).toBeNull();
     expect(w.bot.replyTarget(sessionId)).toBeNull();
   });
 
-  it('stops answering a thread once its message is old, so a later wake-up does not land there', async () => {
+  it('stops aiming at a thread once its message is old, so a later wake-up does not land there', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const w = await world();
@@ -532,19 +548,6 @@ describe('answers', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('retries a failed post with the next turn', async () => {
-    const w = await world();
-    const sessionId = await w.globalSessionInThread();
-    await w.bot.handleEventCallback(w.slackApp, talk());
-    slack.postMarkdown.mockRejectedValueOnce(new Error('ratelimited'));
-    await w.finishTurn(sessionId, 'First answer');
-    expect(w.bot.replyTarget(sessionId)).not.toBeNull();
-
-    await w.finishTurn(sessionId, 'Second answer');
-    expect(markdownPosts().at(-1).markdown).toBe('Second answer');
-    expect(w.bot.replyTarget(sessionId)).toBeNull();
   });
 
   it('clears the working status when the turn ends', async () => {

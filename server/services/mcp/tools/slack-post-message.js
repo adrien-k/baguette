@@ -50,11 +50,11 @@ export function createSlackPostMessageTool(ctx) {
   return {
     name: 'SlackPostMessage',
     description:
-      'Post a message to Slack. While you answer a Slack message, call it with just `text` to post ' +
-      'into that message’s thread. When nobody is waiting on an answer (a session you started ' +
+      'Post a message to Slack. Nothing is posted on your behalf: every Slack reply is an ' +
+      'explicit call to this tool. While you answer a Slack message, call it with just `text` to ' +
+      'post into that message’s thread. When nobody is waiting on an answer (a session you started ' +
       'finished, say) pass `channel` and `thread_ts` of the thread to report in. Use it to keep ' +
-      'people updated (what you started, progress, results with the pull request link). Your ' +
-      'final reply to a Slack message is posted to its thread automatically; keep the returned ' +
+      'people updated (what you started, progress, results with the pull request link). Keep the returned ' +
       '`ts` to change a message later with SlackEditMessage. Returns the message `ts` and a permalink. NEVER post secrets or anything sensitive (keys, tokens, passwords, .env or config contents, personal data): Slack is public to the whole company — point to the session chat instead. Text uses Slack mrkdwn: *bold*, ' +
       '_italic_, `code`, ```block```, <https://url|label>.',
     schema: {
@@ -95,6 +95,7 @@ export function createSlackPostMessageTool(ctx) {
         slackApp,
         channelId,
         threadTs: replyThreadTs,
+        fromReplyTarget,
       } = await slack.resolveTarget({
         channel,
         appName,
@@ -107,6 +108,8 @@ export function createSlackPostMessageTool(ctx) {
         // A conversation inside a thread needs no origin footer; a post elsewhere does.
         text: threadTs && s.integration_id ? text : await slack.withSlackFooter(text, s),
       });
+      // The target served its message: only this turn may still fall back to it.
+      if (fromReplyTarget) await slack.markReplyTargetAnswered(s.id);
       const permalink = await slack
         .slackGetPermalink(slackApp.bot_token, { channel: channelId, ts })
         .catch(() => null);

@@ -97,7 +97,7 @@ async function loadTurnMessages(db, sessionId, agentId, turnId) {
   return query.orderBy('id', 'asc');
 }
 
-async function resolveSlackTarget(app, session) {
+async function resolveSlackTarget(app, session, turnId) {
   if (!session?.integration_id || session.archived_at) return null;
   let slackApp;
   try {
@@ -113,7 +113,7 @@ async function resolveSlackTarget(app, session) {
   if (channel && threadTs) {
     return { slackApp, channel: String(channel), threadTs: String(threadTs) };
   }
-  const reply = app.get('slackBot')?.replyTarget?.(session.id);
+  const reply = app.get('slackBot')?.replyTarget?.(session.id, turnId);
   if (reply?.channel) {
     return { slackApp, channel: reply.channel, threadTs: reply.threadTs };
   }
@@ -143,10 +143,10 @@ export async function handleSlackTurnTerminal(
     : null;
   if (!session || integration?.type !== 'slack') return;
 
-  const target = await resolveSlackTarget(app, session);
+  const turnId = active_turn_id ?? agentRow.active_turn_id ?? null;
+  const target = await resolveSlackTarget(app, session, turnId);
   if (!target) return;
 
-  const turnId = active_turn_id ?? agentRow.active_turn_id ?? null;
   const messages = await loadTurnMessages(db, agentRow.session_id, agentRow.id, turnId);
   const sessionUrl = integrationSessionUrl(session.integration_id, session.id);
 
