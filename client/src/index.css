@@ -6,6 +6,20 @@
   --font-sans: 'DM Sans', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Courier New', monospace;
   --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+
+  --animate-glow: glow 3.5s ease-in-out infinite;
+
+  @keyframes glow {
+    0%,
+    100% {
+      opacity: 0.35;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.7;
+      transform: scale(1.08);
+    }
+  }
 }
 
 /*

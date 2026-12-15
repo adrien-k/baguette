@@ -62,6 +62,11 @@ function LoginShell({ title, subtitle, children }) {
         <div className="w-[500px] h-[500px] bg-brand/[0.06] rounded-full blur-3xl" />
       </div>
 
+      {/* pulsing glow halo behind the card */}
+      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+        <div className="w-80 h-80 bg-brand/25 rounded-full blur-3xl animate-glow" />
+      </div>
+
       <div className="bg-nav rounded-2xl p-10 text-center max-w-sm w-full shadow-2xl border border-line relative">
         <BaguetteIcon className="w-16 h-16 mx-auto mb-4" />
         <h1 className="text-3xl font-bold text-fg mb-2 font-display">{title}</h1>
