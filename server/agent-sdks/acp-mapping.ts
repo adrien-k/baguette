@@ -675,6 +675,12 @@ export type TrackedToolMeta = {
 };
 
 /** Map one ACP `SessionUpdate` notification to zero or more `MessageOp` values. */
+// Codex emits this on resume when the session's stored model differs from the
+// current one. Baguette sets the model explicitly on resume (see the codex
+// driver), so it is a benign glitch — drop the notice instead of surfacing it.
+const RESUME_MODEL_MISMATCH_NOTICE =
+  /This session was recorded with model `.*` but is resuming with `.*`\./;
+
 export function mapAcpUpdate(
   update: SessionUpdate,
   trackedMeta?: TrackedToolMeta
@@ -818,6 +824,7 @@ export function mapAcpUpdate(
       const notice = update as { severity?: unknown; title?: unknown; description?: unknown };
       const title = str(notice.title).trim();
       if (!title) return null;
+      if (RESUME_MODEL_MISMATCH_NOTICE.test(title)) return null;
       const description = strOrNull(notice.description);
       const severity = str(notice.severity, 'info').toLowerCase();
       const status = description ? `${title}: ${description}` : title;

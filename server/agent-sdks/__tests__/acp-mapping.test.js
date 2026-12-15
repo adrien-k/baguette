@@ -209,6 +209,8 @@ describe('unified acp-mapping', () => {
   });
 
   it('maps ACP notice updates to system status messages, not chat text', () => {
+    // Codex resume model-mismatch notices are dropped (benign glitch; Baguette
+    // sets the model explicitly on resume).
     expect(
       mapAcpUpdate({
         sessionUpdate: 'notice',
@@ -216,17 +218,7 @@ describe('unified acp-mapping', () => {
         title:
           'This session was recorded with model `gpt-5.6-luna` but is resuming with `gpt-6.2-sol`.',
       })
-    ).toEqual([
-      {
-        op: 'system',
-        payload: {
-          type: 'system',
-          subtype: 'status',
-          status:
-            'This session was recorded with model `gpt-5.6-luna` but is resuming with `gpt-6.2-sol`.',
-        },
-      },
-    ]);
+    ).toBeNull();
 
     expect(
       mapAcpUpdate({
