@@ -173,11 +173,50 @@ export function selectAcpPermissionOption(
   );
 }
 
-function buildSystemPromptMeta(
+function nestedValue(obj: unknown, path: string[]): unknown {
+  let cur: unknown = obj;
+  for (const key of path) {
+    if (!cur || typeof cur !== 'object' || Array.isArray(cur)) return undefined;
+    cur = (cur as Record<string, unknown>)[key];
+  }
+  return cur;
+}
+
+/** True when initialize advertised client-provided `systemPrompt` (ACP v1 or v2). */
+export function agentAdvertisesClientSystemPrompt(init: unknown): boolean {
+  const v2 = nestedValue(init, ['capabilities', 'session', 'systemPrompt']);
+  if (v2 != null) return true;
+  const v1 = nestedValue(init, ['agentCapabilities', 'sessionCapabilities', 'systemPrompt']);
+  return v1 != null;
+}
+
+function trimmedSystemPromptAppend(
+  systemPromptAppend: string | null | undefined
+): string | undefined {
+  const trimmed = typeof systemPromptAppend === 'string' ? systemPromptAppend.trim() : '';
+  return trimmed || undefined;
+}
+
+/**
+ * First-class ACP `systemPrompt` (append mode). Codex ACP reads this on
+ * `session/new` / `session/resume`; `_meta.*.systemPrompt` is ignored.
+ */
+export function buildAcpClientSystemPrompt(
+  systemPromptAppend: string | null | undefined
+): { mode: 'append'; content: Array<{ type: 'text'; text: string }> } | undefined {
+  const trimmed = trimmedSystemPromptAppend(systemPromptAppend);
+  if (!trimmed) return undefined;
+  return {
+    mode: 'append',
+    content: [{ type: 'text', text: trimmed }],
+  };
+}
+
+export function buildSystemPromptMeta(
   systemPromptAppend: string | null | undefined,
   metaKey = 'antigravity'
 ): Record<string, unknown> | undefined {
-  const trimmed = typeof systemPromptAppend === 'string' ? systemPromptAppend.trim() : '';
+  const trimmed = trimmedSystemPromptAppend(systemPromptAppend);
   if (!trimmed) return undefined;
   return {
     [metaKey]: {
@@ -204,6 +243,7 @@ export class AcpProcessClient implements AcpClientLike {
   private spawnError: Error | null = null;
   private closed = false;
   private closePromise: Promise<void> | null = null;
+  private supportsClientSystemPrompt = false;
 
   private constructor(
     child: ChildProcessWithoutNullStreams,
@@ -345,7 +385,7 @@ export class AcpProcessClient implements AcpClientLike {
   }
 
   async initialize(): Promise<InitializeResponse> {
-    return this.requestWithContext(() =>
+    const result = await this.requestWithContext(() =>
       this.connection.agent.request(methods.agent.initialize, {
         protocolVersion: PROTOCOL_VERSION,
         clientInfo: { name: 'baguette', version: '1.0.0' },
@@ -358,6 +398,8 @@ export class AcpProcessClient implements AcpClientLike {
         },
       })
     );
+    this.supportsClientSystemPrompt = agentAdvertisesClientSystemPrompt(result);
+    return result;
   }
 
   async authenticate(
@@ -369,6 +411,20 @@ export class AcpProcessClient implements AcpClientLike {
     );
   }
 
+  private sessionPromptFields(systemPromptAppend?: string | null): {
+    systemPrompt?: { mode: 'append'; content: Array<{ type: 'text'; text: string }> };
+    _meta?: Record<string, unknown>;
+  } {
+    const _meta = buildSystemPromptMeta(systemPromptAppend, this.systemPromptMetaKey);
+    const systemPrompt = this.supportsClientSystemPrompt
+      ? buildAcpClientSystemPrompt(systemPromptAppend)
+      : undefined;
+    return {
+      ...(systemPrompt ? { systemPrompt } : {}),
+      ...(_meta ? { _meta } : {}),
+    };
+  }
+
   async newSession({
     cwd,
     mcpServers = [],
@@ -378,12 +434,12 @@ export class AcpProcessClient implements AcpClientLike {
     mcpServers?: AcpMcpServer[];
     systemPromptAppend?: string | null;
   }): Promise<AcpSessionWithModels> {
-    const _meta = buildSystemPromptMeta(systemPromptAppend, this.systemPromptMetaKey);
+    const promptFields = this.sessionPromptFields(systemPromptAppend);
     return this.requestWithContext(() =>
       this.connection.agent.request(methods.agent.session.new, {
         cwd,
         mcpServers,
-        ...(_meta ? { _meta } : {}),
+        ...promptFields,
       })
     ) as Promise<AcpSessionWithModels>;
   }
@@ -399,13 +455,13 @@ export class AcpProcessClient implements AcpClientLike {
     mcpServers?: AcpMcpServer[];
     systemPromptAppend?: string | null;
   }): Promise<AcpSessionWithModels> {
-    const _meta = buildSystemPromptMeta(systemPromptAppend, this.systemPromptMetaKey);
+    const promptFields = this.sessionPromptFields(systemPromptAppend);
     return this.requestWithContext(() =>
       this.connection.agent.request(methods.agent.session.resume, {
         sessionId,
         cwd,
         mcpServers,
-        ...(_meta ? { _meta } : {}),
+        ...promptFields,
       })
     ) as Promise<AcpSessionWithModels>;
   }
