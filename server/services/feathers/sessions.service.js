@@ -2,10 +2,12 @@ import crypto from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs/promises';
-import { NotFound, BadRequest } from 'feathers/errors';
+import { NotFound, BadRequest, Forbidden } from 'feathers/errors';
 import { applyCreateSessionApproval } from '../create-session-approval.js';
 import { applyRequestMcpServerApproval } from '../request-mcp-server-approval.js';
 import { KnexService } from '@feathersjs/knex';
+import { slackUserHandle, resolveSlackUsernames } from '../slack/slack-users.js';
+import { allowedSlackIds, setAllowedSlackIds, slackIdOf } from '../slack/slack-sessions.js';
 import { syncTelegramTopicClosedState, syncTelegramTopicTitle } from '../telegram-turn-fallback.js';
 const execFileAsync = promisify(execFile);
 import {
@@ -49,6 +51,7 @@ import {
   withDescriptionLink,
   resolveRestoreWorktreeBranches,
 } from '../github.js';
+import { removeSlackFileDirs, slackFilesDir, slackSessionFilesDir } from '../slack/slack-files.js';
 import { trimSessionMessagesForArchive } from '../session-archive.js';
 import { persistGitPushApprovalOutcome } from '../git-push-approval-persistence.js';
 import { resolveMcpActionApproval } from '../session-action-approval.js';
@@ -818,6 +821,32 @@ export class SessionsService extends KnexService {
     await this._finalizeRemoval(session.id);
   }
 
+  /** Deletes the Slack files saved for a session (a global session's attachments included). */
+  async _removeSlackFiles(session) {
+    try {
+      const dirs = [slackSessionFilesDir(session.id)];
+      if (session.integration_id) {
+        const threads = await this.app
+          .get('db')('integration_threads')
+          .where({ session_id: session.id })
+          .select('external_chat_id', 'external_thread_id');
+        for (const { external_chat_id, external_thread_id } of threads) {
+          dirs.push(
+            slackFilesDir(
+              session.integration_id,
+              session.user_id,
+              external_chat_id,
+              external_thread_id
+            )
+          );
+        }
+      }
+      await removeSlackFileDirs(dirs);
+    } catch (err) {
+      logger.warn({ err: err.message, sessionId: session.id }, 'Failed to remove Slack files');
+    }
+  }
+
   async _finalizeRemoval(sessionId) {
     const db = this.app.get('db');
     const session = await db('sessions').where({ id: sessionId }).first();
@@ -851,6 +880,7 @@ export class SessionsService extends KnexService {
         logger.warn({ err: err.message, sessionId }, 'Failed to remove session docker volume')
       );
     }
+    await this._removeSlackFiles(session);
     await this._deleteStrongLoopsTiedToSession(sessionId);
     const archivedAt = new Date().toISOString();
     // Only mark archived after the worktree is gone so a later create cannot
@@ -1259,6 +1289,58 @@ export class SessionsService extends KnexService {
     );
 
     return { totals, breakdown, by_agent };
+  }
+
+  /** Slack side of a global session session: its owner and the people it listens to besides them. */
+  async sessionSlack(_data, params) {
+    const session = params.resolvedSession;
+    if (!session.integration_id) return { linked: false };
+    const integration = await this.app
+      .get('db')('integrations')
+      .where({ id: session.integration_id })
+      .first();
+    if (integration?.type !== 'slack') return { linked: false };
+    const db = this.app.get('db');
+    const slackApp = await this.app.service('admin/slack').get(session.integration_id, {});
+    const [ownerId, allowedIds] = await Promise.all([
+      slackIdOf(db, session.integration_id, session.user_id),
+      allowedSlackIds(db, session.id),
+    ]);
+    const handle = (id) => slackUserHandle(slackApp.bot_token, id);
+    return {
+      linked: true,
+      workspace: slackApp.team_name ?? slackApp.name,
+      owner: ownerId ? await handle(ownerId) : null,
+      allowed: await Promise.all(allowedIds.map(handle)),
+    };
+  }
+
+  /** Replaces the people the global session listens to (the owner is always one of them). */
+  async setSlackAllowedUsers(data, params) {
+    const session = params.resolvedSession;
+    if (!session.integration_id) throw new BadRequest('This session is not a Slack global session');
+    const integration = await this.app
+      .get('db')('integrations')
+      .where({ id: session.integration_id })
+      .first();
+    if (integration?.type !== 'slack') {
+      throw new BadRequest('This session is not a Slack global session');
+    }
+    if (params.user?.id !== session.user_id) {
+      throw new Forbidden('Only the session owner can change who the global session listens to');
+    }
+    const usernames = Array.isArray(data?.usernames) ? data.usernames : [];
+    const db = this.app.get('db');
+    const slackApp = await this.app.service('admin/slack').get(session.integration_id, {});
+    const { ids, unknown } = await resolveSlackUsernames(slackApp.bot_token, usernames);
+    if (unknown.length) throw new BadRequest(`Unknown Slack users: ${unknown.join(', ')}`);
+    const ownerId = await slackIdOf(db, session.integration_id, session.user_id);
+    await setAllowedSlackIds(
+      db,
+      session.id,
+      ids.filter((id) => id !== ownerId)
+    );
+    return this.sessionSlack(data, params);
   }
 
   async branchCommits(_data, params) {
@@ -2831,7 +2913,9 @@ async function provisionGlobalSession(app, session, params) {
     auto_push: false,
     is_global: true,
   };
-  if (hasInitialPrompt(session.initial_prompt)) {
+  if (params.label) {
+    patch.label = params.label;
+  } else if (hasInitialPrompt(session.initial_prompt)) {
     if (loopPresetLabel(session)) {
       patch.label = session.label;
     } else {
@@ -2923,7 +3007,12 @@ async function provisionSessionEnvironment(app, session, params) {
     const fallbackBranch = taskBranchForShortId(branchPrefix, shortId);
     let remoteName =
       session.remote_branch || sanitizeBranchName(requestedBranchName, fallbackBranch);
-    if (hasInitialPrompt(session.initial_prompt)) {
+    if (params.label) {
+      patch.label = params.label;
+      if (!requestedBranchName && !session.remote_branch) {
+        remoteName = fallbackBranch;
+      }
+    } else if (hasInitialPrompt(session.initial_prompt)) {
       if (loopPresetLabel(session)) {
         patch.label = session.label;
         if (!requestedBranchName && !session.remote_branch) {
@@ -3003,6 +3092,7 @@ async function finalizeSessionAfterProvision(app, session, params) {
     params: {
       user: params.user,
       initialFiles: params.initialFiles,
+      initialMessageMeta: params.initialMessageMeta,
     },
   };
   await persistSystemPrompt(promptContext);
@@ -3129,6 +3219,9 @@ async function scheduleSessionProvisioning(context) {
   const params = {
     user: context.params.user,
     initialFiles: context.params.initialFiles,
+    initialMessageMeta: context.params.initialMessageMeta,
+    // A title given up front saves the LLM call that would otherwise invent one.
+    label: context.params.initialLabel,
     createNewBranch: context.params._createNewBranch ?? true,
     requestedBranchName: context.params._requestedBranchName,
   };
@@ -3554,6 +3647,8 @@ export function registerSessionsService(app, path = 'sessions') {
       'changedFiles',
       'sessionGitStatus',
       'sessionUsage',
+      'sessionSlack',
+      'setSlackAllowedUsers',
       'branchCommits',
       'shas',
       'createDefaultBuilderMessage',
@@ -3692,6 +3787,8 @@ const sessionsHooks = {
     changedFiles: [resolveSessionFromData],
     sessionGitStatus: [resolveSessionFromData],
     sessionUsage: [resolveSessionFromData],
+    sessionSlack: [resolveSessionFromData],
+    setSlackAllowedUsers: [resolveSessionFromData],
     branchCommits: [resolveSessionFromData],
     shas: [resolveSessionFromData],
     createDefaultBuilderMessage: [
@@ -3831,6 +3928,8 @@ async function createFirstMessage(context) {
       : initialPrompt;
     messageJson = JSON.stringify({
       type: 'user',
+      // Where the prompt came from (e.g. Slack), for the chat to show.
+      ...context.params.initialMessageMeta,
       message: { role: 'user', content },
     });
   }

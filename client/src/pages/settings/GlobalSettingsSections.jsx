@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
-import { CheckCircle2, Eye, RefreshCw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Eye, RefreshCw } from 'lucide-react';
 import { toastError } from '../../utils/toastError.jsx';
 import {
   secretsService,
@@ -41,9 +41,15 @@ import { countryCodeToFlagEmoji } from '../../utils/countryFlag.js';
 import { repoAccessModeLabel, repoDisplayName } from '../../utils/repoDisplayName.js';
 import GroupedRepositoriesList from '../../components/GroupedRepositoriesList.jsx';
 import { useAuth } from '../../hooks/useAuth.jsx';
+import { useGetRepos } from '../../hooks/useGetRepos.js';
 import { useCurrentUser } from '../../context/CurrentUserContext.jsx';
 import Toggle from '../../components/Toggle.jsx';
 import { USER_STATUS_APPROVED, USER_STATUS_REVOKED } from '@baguette/shared/user-status.js';
+import {
+  DEFAULT_SLACK_APP_NAME,
+  buildSlackCreateAppUrl,
+  buildSlackManifestYaml,
+} from '@baguette/shared/slack-manifest.js';
 import UserAccountActionsMenu from '../../components/UserAccountActionsMenu.jsx';
 import {
   AccountStatusLabel,
@@ -1092,19 +1098,80 @@ export function PluginsTab() {
 
 // ─── SlackTab ─────────────────────────────────────────────────────────────────
 
-const SLACK_SCOPES = 'chat:write, channels:read, groups:read';
+// The API never returns stored secrets; a set one is shown as dots.
+const SECRET_PLACEHOLDER = '••••••••••';
+
+const sameIds = (a, b) => a.length === b.length && a.every((id) => b.includes(id));
+
+function SlackTestResultBanner({ identity }) {
+  if (!identity) return null;
+  const missingScopes = identity.missing_scopes ?? [];
+  const socketFailed = identity.socket_mode_configured && identity.socket_mode_ok === false;
+  const hasWarnings = missingScopes.length > 0 || socketFailed;
+
+  return (
+    <div
+      className={`rounded-lg border px-3 py-2 text-xs space-y-1 ${
+        hasWarnings
+          ? 'border-warning/40 bg-warning/5 text-warning'
+          : 'border-success/40 text-success'
+      }`}
+    >
+      <div className="flex items-center gap-1.5">
+        {hasWarnings ? (
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden />
+        ) : (
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden />
+        )}
+        <span>
+          Connected to {identity.team} as @{identity.user}
+          {identity.socket_mode_ok === true ? ' · Socket Mode OK' : ''}
+        </span>
+      </div>
+      {missingScopes.length > 0 ? (
+        <p className="text-fg-muted pl-5">
+          Missing bot scopes: <code className="text-warning">{missingScopes.join(', ')}</code>. Add
+          them under <span className="text-secondary">OAuth &amp; Permissions</span> and reinstall
+          the app.
+        </p>
+      ) : null}
+      {socketFailed ? (
+        <p className="text-fg-muted pl-5">
+          Socket Mode token check failed: {identity.socket_mode_error}
+        </p>
+      ) : null}
+      {identity.socket_mode_configured === false ? (
+        <p className="text-faint pl-5">
+          No Socket Mode app token (<code>xapp-…</code>) saved — incoming @mentions require Socket
+          Mode.
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 function SlackAppModal({ app, onClose, onSaved }) {
   const isEdit = Boolean(app?.id);
-  const [name, setName] = useState(app?.name ?? '');
+  const [name, setName] = useState(app?.name ?? DEFAULT_SLACK_APP_NAME);
   const [newToken, setNewToken] = useState('');
+  const [newAppToken, setNewAppToken] = useState('');
   const [tokenPatch, setTokenPatch] = useState(undefined);
+  const [appTokenPatch, setAppTokenPatch] = useState(undefined);
+  const [repoIds, setRepoIds] = useState(app?.allowed_repo_ids ?? []);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const { repos } = useGetRepos();
   const [identity, setIdentity] = useState(null);
 
+  const dirtyEdit =
+    isEdit &&
+    (name.trim() !== app.name ||
+      tokenPatch !== undefined ||
+      appTokenPatch !== undefined ||
+      !sameIds(repoIds, app.allowed_repo_ids ?? []));
+
   const canSave = isEdit
-    ? Boolean(name.trim()) && (name.trim() !== app.name || tokenPatch !== undefined)
+    ? Boolean(name.trim()) && dirtyEdit
     : Boolean(name.trim() && newToken.trim());
 
   const handleSubmit = async (e) => {
@@ -1113,12 +1180,15 @@ function SlackAppModal({ app, onClose, onSaved }) {
     setSaving(true);
     try {
       if (isEdit) {
-        const payload = { name: name.trim() };
+        const payload = { name: name.trim(), allowed_repo_ids: repoIds };
         if (tokenPatch !== undefined) payload.bot_token = tokenPatch;
+        if (appTokenPatch !== undefined) payload.app_token = appTokenPatch;
         await slackService.patch(app.id, payload);
         toast.success(`Saved ${name.trim()}`);
       } else {
-        await slackService.create({ name: name.trim(), bot_token: newToken.trim() });
+        const payload = { name: name.trim(), bot_token: newToken.trim() };
+        if (newAppToken.trim()) payload.app_token = newAppToken.trim();
+        await slackService.create(payload);
         toast.success('Slack app added');
       }
       onSaved();
@@ -1136,7 +1206,11 @@ function SlackAppModal({ app, onClose, onSaved }) {
     try {
       const result = await slackService.test(app.id);
       setIdentity(result);
-      toast.success(`Connected to ${result.team} as @${result.user}`);
+      if (result.missing_scopes?.length || result.socket_mode_ok === false) {
+        toast(`Connected to ${result.team} as @${result.user} (with warnings)`, { icon: '⚠️' });
+      } else {
+        toast.success(`Connected to ${result.team} as @${result.user}`);
+      }
     } catch (err) {
       setIdentity(null);
       toastError('Slack connection test failed', err);
@@ -1157,30 +1231,96 @@ function SlackAppModal({ app, onClose, onSaved }) {
         disabled={saving}
       />
       <form onSubmit={handleSubmit}>
+        {!isEdit ? (
+          <div className="mb-4 rounded-lg border border-line bg-surface-muted/40 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-heading">
+                Quick setup (Socket Mode manifest)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard
+                      ?.writeText(buildSlackManifestYaml(name))
+                      .then(() => toast.success('Slack app manifest copied'))
+                      .catch((err) => toastError('Failed to copy manifest', err));
+                  }}
+                  className={`${GHOST_BUTTON_CLASS} inline-flex items-center gap-1 text-xs`}
+                >
+                  <Copy className="w-3 h-3" aria-hidden />
+                  Copy YAML
+                </button>
+                <a
+                  href={buildSlackCreateAppUrl(name)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={`${PRIMARY_BUTTON_SIZED} inline-flex items-center gap-1 text-xs`}
+                >
+                  Create Slack App
+                  <ExternalLink className="w-3 h-3" aria-hidden />
+                </a>
+              </div>
+            </div>
+            <ol className="list-decimal list-inside text-xs text-faint space-y-0.5">
+              <li>
+                Click <span className="text-fg-muted">Create Slack App</span> →{' '}
+                <span className="text-fg-muted">Create</span> (pre-fills scopes, events &amp; Socket
+                Mode).
+              </li>
+              <li>
+                Under <span className="text-fg-muted">Basic Information → App-Level Tokens</span>,
+                generate a token with <code className="text-fg-muted">connections:write</code> (
+                <code>xapp-…</code>).
+              </li>
+              <li>
+                Click <span className="text-fg-muted">Install to Workspace</span> and copy the{' '}
+                <span className="text-fg-muted">Bot User OAuth Token</span> (<code>xoxb-…</code>).
+              </li>
+            </ol>
+          </div>
+        ) : null}
+
         <Field label="Name" hint="How agents refer to this app in SlackPostMessage.">
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="acme"
+            placeholder="baguette"
             className={INPUT_CLASS}
             autoFocus
           />
         </Field>
 
         <Field
-          label="Bot user OAuth token"
-          hint={
-            <>
-              From your Slack app under{' '}
-              <span className="text-fg-muted">OAuth &amp; Permissions</span> (starts with{' '}
-              <code className="text-fg-muted">xoxb-</code>).
-            </>
-          }
+          label="App-level token (Socket Mode)"
+          hint="Starts with xapp-. With it, Baguette connects to Slack itself: no public URL, Request URL or Signing secret needed."
         >
           {isEdit ? (
             <MaskedSecretInput
-              maskedValue={app.bot_token}
+              maskedValue={app.has_app_token ? SECRET_PLACEHOLDER : ''}
+              placeholder="xapp-…"
+              onChange={(value, dirtyToken) => setAppTokenPatch(dirtyToken ? value : undefined)}
+            />
+          ) : (
+            <input
+              type="password"
+              value={newAppToken}
+              onChange={(e) => setNewAppToken(e.target.value)}
+              placeholder="xapp-…"
+              autoComplete="off"
+              className={`${INPUT_CLASS} font-mono`}
+            />
+          )}
+        </Field>
+
+        <Field
+          label="Bot user OAuth token"
+          hint="Slack app → OAuth & Permissions → Bot User OAuth Token (starts with xoxb-)."
+        >
+          {isEdit ? (
+            <MaskedSecretInput
+              maskedValue={app.has_bot_token ? SECRET_PLACEHOLDER : ''}
               placeholder="xoxb-…"
               onChange={(value, dirtyToken) => setTokenPatch(dirtyToken ? value : undefined)}
             />
@@ -1196,14 +1336,31 @@ function SlackAppModal({ app, onClose, onSaved }) {
           )}
         </Field>
 
-        {identity ? (
-          <div className="flex items-center gap-1.5 rounded-lg border border-success/40 px-3 py-2 text-xs text-success">
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden />
-            <span>
-              Connected to {identity.team} as @{identity.user}
-            </span>
-          </div>
+        {isEdit ? (
+          <Field
+            label="Repositories"
+            hint="The repositories this app's Slack global sessions may start sessions in. Leave all unchecked to allow every repository."
+          >
+            <div className="max-h-40 overflow-y-auto space-y-1">
+              {repos.map((repo) => (
+                <label key={repo.id} className="flex items-center gap-2 text-sm text-secondary">
+                  <input
+                    type="checkbox"
+                    checked={repoIds.includes(repo.id)}
+                    onChange={(e) =>
+                      setRepoIds((ids) =>
+                        e.target.checked ? [...ids, repo.id] : ids.filter((id) => id !== repo.id)
+                      )
+                    }
+                  />
+                  {repo.full_name}
+                </label>
+              ))}
+            </div>
+          </Field>
         ) : null}
+
+        <SlackTestResultBanner identity={identity} />
 
         <ModalActions className="flex flex-wrap items-center justify-between gap-2 mt-6">
           {isEdit ? (
@@ -1253,7 +1410,11 @@ export function SlackTab() {
     try {
       const result = await slackService.test(app.id);
       setIdentityById((prev) => ({ ...prev, [app.id]: result }));
-      toast.success(`Connected to ${result.team} as @${result.user}`);
+      if (result.missing_scopes?.length || result.socket_mode_ok === false) {
+        toast(`Connected to ${result.team} as @${result.user} (with warnings)`, { icon: '⚠️' });
+      } else {
+        toast.success(`Connected to ${result.team} as @${result.user}`);
+      }
     } catch (err) {
       setIdentityById((prev) => ({ ...prev, [app.id]: null }));
       toastError('Slack connection test failed', err);
@@ -1282,8 +1443,9 @@ export function SlackTab() {
   return (
     <div>
       <SettingsTabHeader title="Slack">
-        Connect Slack bots so agents can post updates to your channels. Instance-wide — available to
-        every session once at least one app is saved.
+        Connect Slack apps so people can talk to their Baguette global session from Slack (each
+        person links their own Baguette account the first time) and agents can post updates.
+        Instance-wide — available to every session once at least one app is saved.
       </SettingsTabHeader>
       <SettingsSection
         title="Apps"
@@ -1296,14 +1458,6 @@ export function SlackTab() {
           >
             Add Slack app
           </ConfigAddButton>
-        }
-        description={
-          <>
-            Connect one or more Slack bots so agents can post updates to a channel. The{' '}
-            <code className="text-secondary">SlackPostMessage</code> tool only appears in sessions
-            once at least one app is saved. Bot token scopes:{' '}
-            <code className="text-fg-muted">{SLACK_SCOPES}</code>.
-          </>
         }
       >
         {apps.length === 0 ? (
@@ -1336,46 +1490,24 @@ export function SlackTab() {
                       />
                     </>
                   }
-                  footer={
-                    identity ? (
-                      <div className="flex items-center gap-1.5 rounded-lg border border-success/40 px-3 py-2 text-xs text-success">
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden />
-                        <span>
-                          Connected to {identity.team} as @{identity.user}
-                        </span>
-                      </div>
-                    ) : null
-                  }
+                  footer={<SlackTestResultBanner identity={identity} />}
                 >
                   <div className="text-sm font-medium text-heading truncate">{app.name}</div>
-                  {app.bot_token ? (
-                    <div className="text-xs text-faint font-mono truncate mt-0.5">
-                      {app.bot_token}
+                  {app.installed && (
+                    <div className="text-xs text-faint truncate mt-0.5">
+                      Installed in {app.team_name || app.team_id}
                     </div>
-                  ) : null}
+                  )}
+                  {!app.installed && app.has_bot_token && (
+                    <div className="text-xs text-faint font-mono truncate mt-0.5">
+                      {SECRET_PLACEHOLDER}
+                    </div>
+                  )}
                 </ConfigListItem>
               );
             })}
           </ConfigList>
         )}
-
-        <div className="border-t border-line pt-4">
-          <h4 className="text-xs font-medium text-fg-muted mb-1.5">Tools exposed to agents</h4>
-          <p className="text-sm text-faint">
-            <code className="text-fg-muted">SlackPostMessage</code> — post a message to a channel.
-            Requires a channel id or <code className="text-fg-muted">#name</code>
-            {apps.length > 1 ? (
-              <>
-                {' '}
-                and an <code className="text-fg-muted">app</code> name (
-                {apps.map((a) => a.name).join(', ')}).
-              </>
-            ) : (
-              '.'
-            )}{' '}
-            Every message carries a footer linking back to the session that posted it.
-          </p>
-        </div>
       </SettingsSection>
 
       {modalOpen ? (

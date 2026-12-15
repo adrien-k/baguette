@@ -39,6 +39,7 @@ const PUBLIC_SERVICES = [
   'usage',
   'usage-model-pricing',
   'user-repos',
+  'user-integration-settings',
   'user-telegram-settings',
   'users',
 ];

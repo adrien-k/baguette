@@ -319,6 +319,73 @@ describe('buildSystemPromptAppend', () => {
     expect(noDb).not.toContain('## User MCP servers');
   });
 
+  it('adds the Slack global session prompt to a global session typed as one, and only to it', async () => {
+    const plain = await seedSession({ is_global: true, session_path: 'repos' });
+    expect(await buildSystemPromptAppend(plain)).not.toContain('You are the Slack global session');
+
+    const globalSession = await seedSession({
+      is_global: true,
+      session_path: 'repos',
+      integration_context_json: JSON.stringify({ type: 'slack' }),
+      short_id: 'slack1',
+    });
+    const prompt = await buildSystemPromptAppend(globalSession);
+    expect(prompt).toContain('global session');
+    expect(prompt).toContain('You are the Slack global session');
+    expect(prompt).toContain('CreateSession(notify_parent: true)');
+  });
+
+  it('appends generic Repository restrictions for a Slack global session with allowed_repo_ids', async () => {
+    const baseSession = await seedSession({
+      is_global: true,
+      session_path: 'repos',
+      short_id: 's1',
+    });
+    const [allowedId] = await db('repos').insert({
+      full_name: 'acme/allowed-app',
+      stripped_name: 'acme-allowed-app',
+      repo_path: '/tmp/acme-allowed-app',
+    });
+    const [blockedId] = await db('repos').insert({
+      full_name: 'acme/blocked-app',
+      stripped_name: 'acme-blocked-app',
+      repo_path: '/tmp/acme-blocked-app',
+    });
+    await db('user_repos').insert([
+      { user_id: baseSession.user_id, repo_id: allowedId },
+      { user_id: baseSession.user_id, repo_id: blockedId },
+    ]);
+
+    const now = new Date().toISOString();
+    const [integrationId] = await db('integrations').insert({
+      type: 'slack',
+      name: 'Acme Slack',
+      enabled: 1,
+      token_encrypted: 'enc-placeholder',
+      config_json: JSON.stringify({ allowed_repo_ids: [allowedId] }),
+      created_at: now,
+      updated_at: now,
+    });
+
+    const slackSession = await seedSession({
+      is_global: true,
+      session_path: 'repos',
+      short_id: 'slack-restricted',
+      integration_id: integrationId,
+      integration_context_json: JSON.stringify({ type: 'slack' }),
+    });
+
+    const prompt = await buildSystemPromptAppend(slackSession, { db });
+    expect(prompt).toContain('You are the Slack global session');
+    expect(prompt).toContain('## Repository restrictions');
+    expect(prompt).toContain(
+      'This integration is restricted to **only** the following repositories:'
+    );
+    expect(prompt).toContain(`\`acme/allowed-app\` (id: \`${allowedId}\`)`);
+    expect(prompt).not.toContain('acme/blocked-app');
+    expect(prompt).not.toContain('Telegram');
+  });
+
   it('uses the light global prompt for is_global sessions', async () => {
     const session = await seedSession({
       is_global: true,

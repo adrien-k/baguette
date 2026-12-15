@@ -10,6 +10,8 @@ import { createListSkillsTool, createReadSkillTool } from '../tools/skills.js';
 import { createPrCommentsTool } from '../tools/pr-comments.js';
 import { createPrCommentTool } from '../tools/pr-comment.js';
 import { createEditPrCommentTool } from '../tools/edit-pr-comment.js';
+import { createSessionCostTool } from '../tools/session-cost.js';
+import { createSystemStatsTool } from '../tools/system-stats.js';
 
 function loadSessionRow(session, app) {
   return async () => {
@@ -32,6 +34,8 @@ export function buildReviewerAgentTools(session, app, turnAgent = {}) {
       getRepo: ctx.getRepo,
       getToken: ctx.getToken,
     }),
+    createSessionCostTool(ctx),
+    createSystemStatsTool(),
     createCreateIssueTool(h),
     ...buildSessionIssueReadTools(session, app),
     createUpdateIssueTool(ctx),

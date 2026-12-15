@@ -4,9 +4,24 @@ import { encrypt, decrypt } from '../../lib/encrypt.js';
 import { DEFAULT_PAGINATE } from '../../config.js';
 import { isMockAgentSdkEnabled } from '../../../shared/mock-agent-sdk.js';
 import { getMe } from '../telegram.js';
+import { authTest } from '../slack/slack.js';
 import { requireUser, requireAdmin, maskValue } from './hooks.js';
 
-const SUPPORTED_TYPES = new Set(['telegram']);
+const SLACK_CONFIG_KEYS = [
+  'client_id',
+  'api_app_id',
+  'team_id',
+  'team_name',
+  'bot_user_id',
+  'installed_at',
+];
+const SLACK_SECRET_FIELDS = {
+  app_token: 'app_token_encrypted',
+  client_secret: 'client_secret_encrypted',
+  signing_secret: 'signing_secret_encrypted',
+};
+
+const SUPPORTED_TYPES = new Set(['telegram', 'slack']);
 
 function parsePositiveInt(value) {
   if (typeof value === 'boolean' || value === null || value === '') return null;
@@ -36,42 +51,97 @@ function decryptTokenSafe(tokenEncrypted) {
   }
 }
 
-/**
- * Parses and normalizes a global integration's `config_json` (JSON string or object).
- * Always returns the canonical shape `{ bot_username, api_base_url }`.
- */
-export function parseIntegrationConfig(configJson) {
-  let raw = {};
+function parseConfigObject(configJson) {
   if (typeof configJson === 'string') {
     const trimmed = configJson.trim();
     if (trimmed) {
       try {
         const parsed = JSON.parse(trimmed);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          raw = parsed;
+          return parsed;
         }
       } catch {
-        raw = {};
+        return {};
       }
     }
-  } else if (configJson && typeof configJson === 'object' && !Array.isArray(configJson)) {
-    raw = configJson;
+    return {};
   }
+  if (configJson && typeof configJson === 'object' && !Array.isArray(configJson)) {
+    return configJson;
+  }
+  return {};
+}
 
+function parseAllowedRepoIdsConfig(raw) {
+  if (raw == null || raw === '') return null;
+  let list = raw;
+  if (typeof raw === 'string') {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(list)) return null;
+  const ids = [...new Set(list.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  return ids.length ? ids : null;
+}
+
+function parseTelegramConfig(raw) {
   const rawApiBaseUrl = normalizeOptionalString(raw.api_base_url);
-
   return {
     bot_username: normalizeOptionalString(raw.bot_username),
     api_base_url: rawApiBaseUrl ? rawApiBaseUrl.replace(/\/+$/, '') : null,
   };
 }
 
-function normalizeConfigUpdate(incoming, baseConfig) {
+function parseSlackConfig(raw) {
+  return {
+    client_id: normalizeOptionalString(raw.client_id),
+    api_app_id: normalizeOptionalString(raw.api_app_id),
+    team_id: normalizeOptionalString(raw.team_id),
+    team_name: normalizeOptionalString(raw.team_name),
+    bot_user_id: normalizeOptionalString(raw.bot_user_id),
+    installed_at: normalizeOptionalString(raw.installed_at),
+    allowed_repo_ids: parseAllowedRepoIdsConfig(raw.allowed_repo_ids),
+  };
+}
+
+/**
+ * Parses and normalizes a global integration's `config_json` (JSON string or object).
+ * Telegram: `{ bot_username, api_base_url }`. Slack: workspace identity + `allowed_repo_ids`.
+ */
+export function parseIntegrationConfig(configJson, type = 'telegram') {
+  const raw = parseConfigObject(configJson);
+  if (type === 'slack') return parseSlackConfig(raw);
+  return parseTelegramConfig(raw);
+}
+
+function normalizeConfigUpdate(incoming, baseConfig, type = 'telegram') {
   if (incoming === undefined) {
     return baseConfig;
   }
   if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
     throw new BadRequest('config must be an object');
+  }
+
+  if (type === 'slack') {
+    const next = { ...baseConfig };
+    for (const key of SLACK_CONFIG_KEYS) {
+      if (key in incoming) {
+        next[key] = normalizeOptionalString(incoming[key]);
+      }
+    }
+    if ('allowed_repo_ids' in incoming) {
+      if (incoming.allowed_repo_ids == null || incoming.allowed_repo_ids === '') {
+        next.allowed_repo_ids = null;
+      } else if (Array.isArray(incoming.allowed_repo_ids)) {
+        next.allowed_repo_ids = parseAllowedRepoIdsConfig(incoming.allowed_repo_ids);
+      } else {
+        throw new BadRequest('config.allowed_repo_ids must be an array of repository ids or null');
+      }
+    }
+    return next;
   }
 
   const next = { ...baseConfig };
@@ -120,7 +190,7 @@ function formatIntegrationRow(row, { external, isAdmin = false }) {
   if (!row) return row;
   const decrypted =
     typeof row.token === 'string' && row.token ? row.token : decryptTokenSafe(row.token_encrypted);
-  const config = parseIntegrationConfig(row.config_json ?? row.config);
+  const config = parseIntegrationConfig(row.config_json ?? row.config, row.type);
 
   const formatted = {
     id: row.id,
@@ -210,6 +280,11 @@ class IntegrationsService extends KnexService {
   async remove(id) {
     const row = await this._row(id);
     await this.db('integration_threads').where({ integration_id: row.id }).delete();
+    await this.db('user_integration_settings').where({ integration_id: row.id }).delete();
+    if (row.type === 'slack') {
+      await this.db('slack_user_links').where({ integration_id: row.id }).delete();
+      await this.db('slack_integration_secrets').where({ integration_id: row.id }).delete();
+    }
     await this.db('sessions').where({ integration_id: row.id }).update({ integration_id: null });
     await this.db('integrations').where({ id: row.id }).delete();
     return row;
@@ -226,16 +301,31 @@ class IntegrationsService extends KnexService {
       throw new BadRequest('A valid integration id is required');
     }
     const row = await this._row(id);
+    const token = decryptTokenSafe(row.token_encrypted);
+
+    if (row.type === 'slack') {
+      if (!token) {
+        throw new BadRequest('No Slack bot token configured.');
+      }
+      const identity = await authTest(token);
+      return {
+        ok: true,
+        team: identity.team ?? null,
+        team_id: identity.teamId ?? null,
+        user: identity.user ?? null,
+        user_id: identity.userId ?? null,
+      };
+    }
+
     if (row.type !== 'telegram') {
       throw new BadRequest(`Testing is not supported for integration type "${row.type}"`);
     }
 
-    const token = decryptTokenSafe(row.token_encrypted);
     if (!token) {
       throw new BadRequest('No Telegram bot token configured.');
     }
 
-    const config = parseIntegrationConfig(row.config_json);
+    const config = parseIntegrationConfig(row.config_json, 'telegram');
     const me = await getMe(token, { baseUrl: config.api_base_url });
     const username = normalizeOptionalString(me.username);
 
@@ -326,15 +416,33 @@ async function loadIntegrationForPatch(context) {
   return context;
 }
 
+function captureSlackSecrets(context) {
+  const incoming = context.data || {};
+  let type = context._existingIntegration?.type ?? '';
+  if (context.method === 'create') {
+    type = typeof incoming.type === 'string' ? incoming.type.trim() : '';
+  }
+  if (type !== 'slack') return context;
+  const secrets = {};
+  for (const key of Object.keys(SLACK_SECRET_FIELDS)) {
+    if (incoming[key] !== undefined) secrets[key] = incoming[key];
+  }
+  context._slackSecrets = secrets;
+  return context;
+}
+
 function prepareIntegrationWrite(context) {
   const incoming = context.data || {};
   const isCreate = context.method === 'create';
   const data = {};
+  let type = context._existingIntegration?.type ?? 'telegram';
+  if (isCreate) {
+    type = typeof incoming.type === 'string' ? incoming.type.trim() : '';
+  }
 
   if (isCreate) {
-    const type = typeof incoming.type === 'string' ? incoming.type.trim() : '';
     if (!SUPPORTED_TYPES.has(type)) {
-      throw new BadRequest('Invalid or missing integration type. Supported types: telegram');
+      throw new BadRequest('Invalid or missing integration type. Supported types: telegram, slack');
     }
     data.type = type;
 
@@ -345,7 +453,7 @@ function prepareIntegrationWrite(context) {
     data.name = name;
 
     const token = typeof incoming.token === 'string' ? incoming.token.trim() : '';
-    if (!token) {
+    if (!token && type !== 'slack') {
       throw new BadRequest('token is required');
     }
     data.token = token;
@@ -353,7 +461,7 @@ function prepareIntegrationWrite(context) {
     const enabled = incoming.enabled === undefined ? true : Boolean(incoming.enabled);
     data.enabled = enabled ? 1 : 0;
 
-    const config = normalizeConfigUpdate(incoming.config, parseIntegrationConfig({}));
+    const config = normalizeConfigUpdate(incoming.config, parseIntegrationConfig({}, type), type);
     data.config_json = JSON.stringify(config);
   } else {
     if (incoming.name !== undefined) {
@@ -377,8 +485,11 @@ function prepareIntegrationWrite(context) {
     }
 
     if (incoming.config !== undefined) {
-      const existingConfig = parseIntegrationConfig(context._existingIntegration?.config_json);
-      const config = normalizeConfigUpdate(incoming.config, existingConfig);
+      const existingConfig = parseIntegrationConfig(
+        context._existingIntegration?.config_json,
+        type
+      );
+      const config = normalizeConfigUpdate(incoming.config, existingConfig, type);
       data.config_json = JSON.stringify(config);
     }
   }
@@ -388,6 +499,38 @@ function prepareIntegrationWrite(context) {
   data.updated_at = now;
 
   context.data = data;
+  return context;
+}
+
+async function persistSlackSecrets(context) {
+  const type = context.result?.type ?? context._existingIntegration?.type;
+  if (type !== 'slack') return context;
+  const id = context.result?.id ?? context.id;
+  if (id == null) return context;
+  const db = context.service.db;
+  const incoming = context._slackSecrets || {};
+  const now = new Date().toISOString();
+  const patch = { updated_at: now };
+  for (const [plain, encrypted] of Object.entries(SLACK_SECRET_FIELDS)) {
+    if (incoming[plain] === undefined) continue;
+    const value = typeof incoming[plain] === 'string' ? incoming[plain].trim() : '';
+    patch[encrypted] = value ? encrypt(value) : null;
+  }
+  const existing = await db('slack_integration_secrets').where({ integration_id: id }).first();
+  if (existing) {
+    if (Object.keys(patch).length > 1) {
+      await db('slack_integration_secrets').where({ integration_id: id }).update(patch);
+    }
+  } else {
+    await db('slack_integration_secrets').insert({
+      integration_id: id,
+      app_token_encrypted: patch.app_token_encrypted ?? null,
+      client_secret_encrypted: patch.client_secret_encrypted ?? null,
+      signing_secret_encrypted: patch.signing_secret_encrypted ?? null,
+      created_at: now,
+      updated_at: now,
+    });
+  }
   return context;
 }
 
@@ -455,6 +598,7 @@ const integrationsHooks = {
     all: [requireUser],
     create: [
       requireAdmin,
+      captureSlackSecrets,
       prepareIntegrationWrite,
       ensureUniqueIntegrationName,
       encryptIntegrationToken,
@@ -462,6 +606,7 @@ const integrationsHooks = {
     patch: [
       requireAdmin,
       loadIntegrationForPatch,
+      captureSlackSecrets,
       prepareIntegrationWrite,
       ensureUniqueIntegrationName,
       encryptIntegrationToken,
@@ -472,8 +617,8 @@ const integrationsHooks = {
   after: {
     find: [formatIntegrationResult],
     get: [formatIntegrationResult],
-    create: [formatIntegrationResult, syncTelegramPoller],
-    patch: [formatIntegrationResult, syncTelegramPoller],
+    create: [persistSlackSecrets, formatIntegrationResult, syncTelegramPoller],
+    patch: [persistSlackSecrets, formatIntegrationResult, syncTelegramPoller],
     remove: [formatIntegrationResult, syncTelegramPoller],
   },
 };

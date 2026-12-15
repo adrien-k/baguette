@@ -114,6 +114,12 @@ export const integrationKeys = {
   list: () => ['integrations', 'list'],
 };
 
+export const userIntegrationSettingsKeys = {
+  all: ['user-integration-settings'],
+  list: () => ['user-integration-settings', 'list'],
+  slackLinks: () => ['user-integration-settings', 'slack-links'],
+};
+
 export const userTelegramSettingsKeys = {
   all: ['user-telegram-settings'],
   me: () => ['user-telegram-settings', 'me'],

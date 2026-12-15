@@ -332,6 +332,8 @@ describe('builder MCP tool registry', () => {
     expect(names).toContain('ConfigureMcpServer');
     expect(names).toContain('RequestMcpServer');
     expect(names).toContain('StartReview');
+    expect(names).toContain('SessionCost');
+    expect(names).toContain('SystemStats');
     expect(names).toContain('ContinueReview');
     const push = tools.find((t) => t.name === 'GitPush');
     expect(push.description).toMatch(/not for a normal turn/i);
@@ -420,6 +422,8 @@ describe('builder MCP tool registry', () => {
     expect(names).toContain('WatchAgent');
     expect(names).toContain('StopAgent');
     expect(names).toContain('CurrentSessionInfo');
+    expect(names).toContain('SessionCost');
+    expect(names).toContain('SystemStats');
     expect(names).toContain('GetGithubPr');
     expect(names).toContain('RunTask');
     expect(names).toContain('ConfigureMcpServer');
@@ -473,6 +477,8 @@ describe('global sessions', () => {
     expect(names).not.toContain('AwaitDetachedTask');
     expect(names).toContain('UpdateSession');
     expect(names).toContain('CurrentSessionInfo');
+    expect(names).toContain('SessionCost');
+    expect(names).toContain('SystemStats');
     expect(names).toContain('ListMissingModelPrices');
     expect(names).toContain('UpdateModelPricing');
     expect(names).toContain('RecomputeUsageCosts');

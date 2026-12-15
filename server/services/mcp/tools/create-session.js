@@ -7,7 +7,10 @@ import { getSdkPlugin } from '../../../agent-sdks/registry.js';
 import { ensureBuiltInSdkPluginsRegistered } from '../../../agent-sdks/ensure-builtins-registered.js';
 import { loadModelsForSdk } from '../../baguette-models-for-user.js';
 import { loadOwnedAgentConfig } from '../../agent-config-resolver.js';
-import { normalizeSubagentDefaultMode } from '../../../../shared/subagent-default-mode.js';
+import {
+  SUBAGENT_DEFAULT_INHERIT,
+  normalizeSubagentDefaultMode,
+} from '../../../../shared/subagent-default-mode.js';
 import { resolveMcpBuilderModel } from '../../agent-mcp-model-resolver.js';
 import { getPrimaryBuilderAgent, insertAgentObserver } from '../../agents-db.js';
 import {
@@ -15,13 +18,33 @@ import {
   agentCreatedModelSchemaFields,
 } from '../lib/agent-created-model-fields.js';
 import { ok, fail } from '../lib/result.js';
+import { createGlobalSessionModelResolver } from '../../slack/slack-global-session-model.js';
+import { isRepoAllowed } from '../lib/integration-repo-access.js';
 
 export const CREATE_SESSION_AWAITING_APPROVAL_INSTRUCTION =
   'CreateSession is waiting for user approval. The chat card lists every field, including the resolved model. End your turn now. Do not retry CreateSession. Baguette will message you when the user approves or rejects.';
 
+function integrationTypeOf(session) {
+  const raw = session?.integration_context_json;
+  if (!raw) return null;
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return parsed && typeof parsed === 'object' ? (parsed.type ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Slack global sessions (and the bot that creates them) inherit the owner's cheap fallback model. */
+export function isSlackGlobalCaller(callerSession, ctx = {}) {
+  if (ctx.integrationId) return true;
+  return integrationTypeOf(callerSession) === 'slack';
+}
+
 /** In-session agents (repo and global) must be approved. External MCP callers create immediately. */
 export function createSessionNeedsUserApproval(callerSession) {
-  return callerSession?.id != null;
+  if (callerSession?.id == null) return false;
+  return true;
 }
 
 /** sessions.create body from the stored approval card. Ignores any extra keys. */
@@ -71,12 +94,20 @@ export async function createApprovedSession(
   userParams,
   fullUser,
   data,
-  { callerSession = null, callerAgentId = null } = {}
+  {
+    callerSession = null,
+    callerAgentId = null,
+    initialMessageMeta = null,
+    initialLabel = null,
+  } = {}
 ) {
   const payload = sessionCreatePayloadFromApproval(data);
+  payload.initial_prompt = withParentNote(payload.initial_prompt, callerSession);
   const session = await app.service('sessions').create(payload, {
     ...userParams,
     user: fullUser,
+    ...(initialMessageMeta ? { initialMessageMeta } : {}),
+    ...(initialLabel ? { initialLabel } : {}),
   });
   let warning = null;
   if (data.notify_parent && isGlobalSession(callerSession) && callerAgentId != null) {
@@ -113,47 +144,16 @@ export function resolveCreateSessionBaseBranch(baseBranch, branch) {
 }
 
 /**
- * Execute a validated CreateSession payload (shared by immediate execution and post-approval execution).
+ * A session started by a session is told who started it, so it can report back or ask a question
+ * with CreateAgentMessage (the message arrives labelled with the sending session).
  */
-export async function executeCreateSessionAction(
-  app,
-  userId,
-  pendingAction,
-  { callerAgent = null, userParams = null, fullUser = null, notifyParent = false } = {}
-) {
-  const user = fullUser ?? (await app.service('users').get(userId, {}));
-  const createParams = { provider: undefined, ...(userParams ?? {}), user };
-  const session = await app.service('sessions').create(pendingAction.payload, createParams);
-  const message = `Session created: /sessions/${session.id}`;
-  if (notifyParent && callerAgent?.id != null) {
-    // Atomic spawn+watch: insert the caller's observer row right after create so
-    // the session's first turn can never finish before the subscription exists.
-    try {
-      const db = app.get('db');
-      const observed = await getPrimaryBuilderAgent(db, session.id);
-      if (observed) {
-        await insertAgentObserver(db, {
-          agentId: observed.id,
-          observerAgentId: callerAgent.id,
-        });
-      }
-    } catch (err) {
-      logger.warn(
-        { sessionId: session.id, callerAgentId: callerAgent?.id, err: err?.message },
-        'Failed to insert CreateSession notify_parent observer row'
-      );
-      return {
-        sessionId: session.id,
-        sessionPath: `/sessions/${session.id}`,
-        message: `${message} Warning: turn-end notifications could not be armed (re-arm with WatchAgent).`,
-      };
-    }
-  }
-  return {
-    sessionId: session.id,
-    sessionPath: `/sessions/${session.id}`,
-    message,
-  };
+function withParentNote(prompt, callerSession) {
+  if (callerSession?.id == null) return prompt;
+  return (
+    `${prompt}\n\n(Started by session #${callerSession.id}. To report something important or ask ` +
+    `a question you need answered, message it with CreateAgentMessage(session_id: ${callerSession.id}); ` +
+    'its answer arrives as a new message here.)'
+  );
 }
 
 function createSessionDescription(mode) {
@@ -181,7 +181,15 @@ export function createCreateSessionTool(ctx) {
     callerSession,
     callerAgent,
   } = ctx;
-  const mode = normalizeSubagentDefaultMode(user?.subagent_default_mode);
+  const isSlackGlobalSession = isSlackGlobalCaller(callerSession, ctx);
+  // A Slack global session needs no model policy: it uses the owner's default or a cheap fallback
+  // (Haiku, Composer), so the preset list of the account cannot block it.
+  const mode = isSlackGlobalSession
+    ? SUBAGENT_DEFAULT_INHERIT
+    : normalizeSubagentDefaultMode(user?.subagent_default_mode);
+  const resolveBuilderModel =
+    ctx.resolveBuilderModel ??
+    (isSlackGlobalSession ? createGlobalSessionModelResolver(app) : resolveMcpBuilderModel);
   return {
     name: 'CreateSession',
     description: createSessionDescription(mode),
@@ -248,7 +256,12 @@ export function createCreateSessionTool(ctx) {
         return fail('repo_id is required unless is_global is true');
       }
       const allowedRepoIds = getAllowedRepoIds ? await getAllowedRepoIds() : null;
-      if (!is_global && allowedRepoIds != null && !allowedRepoIds.has(Number(repo_id))) {
+      if (!is_global && !isRepoAllowed(allowedRepoIds, repo_id)) {
+        if (isSlackGlobalSession) {
+          return fail(
+            `Repository ${repo_id} is outside what this Slack global session may work in.`
+          );
+        }
         return fail(`Repository ${repo_id} is not allowed for this integration.`);
       }
       if (notify_parent && (callerSession?.id == null || callerAgent?.id == null)) {
@@ -293,7 +306,7 @@ export function createCreateSessionTool(ctx) {
       const db = app.get('db');
       let resolved;
       try {
-        resolved = await resolveMcpBuilderModel(db, userId, {
+        resolved = await resolveBuilderModel(db, userId, {
           preset_model_id: preset_model_id ?? null,
           agent_config_id: agent_config_id ?? null,
           model: model ?? null,
@@ -353,8 +366,8 @@ export function createCreateSessionTool(ctx) {
         plugins: plugins?.length ? plugins : [],
         is_shared: Boolean(is_shared),
         notify_parent: Boolean(notify_parent),
-        ...(is_global && callerSession?.integration_id != null
-          ? { integration_id: callerSession.integration_id }
+        ...(is_global && (ctx.integrationId ?? callerSession?.integration_id) != null
+          ? { integration_id: ctx.integrationId ?? callerSession.integration_id }
           : {}),
       };
 
@@ -369,7 +382,6 @@ export function createCreateSessionTool(ctx) {
           ...details,
         });
       }
-
       try {
         const { session, warning } = await createApprovedSession(
           app,
@@ -379,6 +391,8 @@ export function createCreateSessionTool(ctx) {
           {
             callerSession,
             callerAgentId: callerAgent?.id ?? null,
+            initialMessageMeta: ctx.initialMessageMeta ?? null,
+            initialLabel: ctx.initialLabel ?? null,
           }
         );
         const sessionPath = `/sessions/${session.id}`;

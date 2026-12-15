@@ -1,11 +1,14 @@
 import { Bot, FolderGit2 } from 'lucide-react';
 import GithubIcon from './svg/GithubIcon.jsx';
+import SlackIcon from './svg/SlackIcon.jsx';
 import TelegramIcon from './svg/TelegramIcon.jsx';
 import { useRepoContext } from '../context/RepoContext.jsx';
 import { useIntegrationsContext } from '../context/IntegrationsContext.jsx';
 import { repoAccessMode } from '../utils/repoDisplayName.js';
+import { integrationDisplayName } from '../utils/integrationDisplay.js';
 
 function ModeIcon({ mode, className }) {
+  if (mode === 'slack') return <SlackIcon className={className} />;
   if (mode === 'telegram') return <TelegramIcon className={className} />;
   if (mode === 'global') return <Bot className={className} />;
   if (mode === 'local') return <FolderGit2 className={className} />;
@@ -30,8 +33,8 @@ export default function CardRepoBadge({
   let label;
   if (integrationId != null) {
     const integration = getIntegrationById(integrationId);
-    mode = 'telegram';
-    label = integration?.name ?? 'Telegram';
+    mode = integration?.type === 'slack' ? 'slack' : 'telegram';
+    label = integrationDisplayName(integration);
   } else if (isGlobal) {
     mode = 'global';
     label = 'Global';

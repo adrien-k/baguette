@@ -264,6 +264,18 @@ describe('tool registration', () => {
     expect(tools.map((t) => t.name)).toContain('SetTelegramOutboundSendMode');
   });
 
+  it('does not treat a Slack-spawned global child as a Telegram conversation', async () => {
+    const slackChild = {
+      ...GLOBAL_SESSION,
+      integration_id: 99,
+      integration_context_json: null,
+    };
+    const { tools } = await buildTools({ session: slackChild, integrations: [PERSONAL_BOT] });
+    const names = tools.map((t) => t.name);
+    expect(names).not.toContain('SetTelegramOutboundSendMode');
+    expect(names).toContain('TelegramSendMessage');
+  });
+
   it('does not expose SetTelegramOutboundSendMode on repo sessions', async () => {
     const { tools } = await buildTools({ session: REPO_SESSION, integrations: [PERSONAL_BOT] });
     expect(tools.map((t) => t.name)).not.toContain('SetTelegramOutboundSendMode');

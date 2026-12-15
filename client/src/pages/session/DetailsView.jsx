@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Copy, GitBranch, Pencil } from 'lucide-react';
+import { Copy, GitBranch, Pencil, CircleHelp } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { isGlobalSession } from '@baguette/shared/session-scope.js';
 import {
@@ -12,11 +12,14 @@ import { useSessionImages } from '../../hooks/useSessionImages.js';
 import { toastError } from '../../utils/toastError.jsx';
 import CardRepoBadge from '../../components/CardRepoBadge.jsx';
 import TelegramIcon from '../../components/svg/TelegramIcon.jsx';
+import SlackIcon from '../../components/svg/SlackIcon.jsx';
 import { useIntegrationsContext } from '../../context/IntegrationsContext.jsx';
 import { useRepoContext } from '../../context/RepoContext.jsx';
 import { useUserTelegramSettings } from '../../hooks/useUserTelegramSettings.js';
+import { useUserIntegrationSettings } from '../../hooks/useUserIntegrationSettings.js';
 import CollapsibleMarkdown from '../../components/chat/CollapsibleMarkdown.tsx';
 import TextInput from '../../components/TextInput.jsx';
+import Tooltip from '../../components/Tooltip.jsx';
 import PrStatusBadge from '../../components/PrStatusBadge.jsx';
 import { SESSION_CONTENT_MAX_WIDTH_CLASS } from '../../components/ChatMessagesViewport.jsx';
 import { GHOST_BUTTON_CLASS, PRIMARY_BUTTON_SIZED } from '../../utils/buttonStyles.js';
@@ -37,6 +40,16 @@ function DetailsCard({ label, children }) {
       <h2 className={SECTION_HEADING_CLASS}>{label}</h2>
       {children}
     </div>
+  );
+}
+
+function SlackHelp({ help }) {
+  return (
+    <span className="ml-1 inline-block align-middle">
+      <Tooltip content={help} wrap placement="right">
+        <CircleHelp size={11} aria-label={help} className="cursor-help text-faint" />
+      </Tooltip>
+    </span>
   );
 }
 
@@ -75,6 +88,122 @@ function GitBranchRow({ label, value, emptyMessage }) {
   );
 }
 
+function SlackCard({ session, readonly }) {
+  const [slack, setSlack] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!session?.id) return undefined;
+    let cancelled = false;
+    sessionsService
+      .sessionSlack(session.id)
+      .then((data) => {
+        if (!cancelled) setSlack(data);
+      })
+      .catch(() => {
+        if (!cancelled) setSlack(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.id]);
+
+  if (!slack?.linked) return null;
+
+  const startEdit = () => {
+    setDraft(slack.allowed.join(', '));
+    setEditing(true);
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const usernames = draft.split(/[\s,]+/).filter(Boolean);
+      setSlack(await sessionsService.setSlackAllowedUsers({ id: session.id, usernames }));
+      setEditing(false);
+    } catch (err) {
+      toastError('Failed to update who the Slack global session listens to', err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <DetailsCard label="Slack">
+      <div className="space-y-2 text-[11px] leading-snug">
+        <div className="flex items-center gap-1.5">
+          <span className="w-[6rem] shrink-0 text-faint">Workspace</span>
+          <span className="text-secondary">{slack.workspace}</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="w-[6rem] shrink-0 text-faint">Owner</span>
+          <span className="text-secondary">
+            {slack.owner ?? 'Unknown'}
+            <SlackHelp help="The Baguette user this Slack global session works as. Only they can change who else it listens to." />
+          </span>
+        </div>
+        <div className="flex items-start gap-1.5">
+          <span className="w-[6rem] shrink-0 text-faint">Also listens to</span>
+          {editing ? (
+            <div className="min-w-0 flex-1 space-y-2">
+              <TextInput
+                type="text"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleSave();
+                  if (e.key === 'Escape') setEditing(false);
+                }}
+                disabled={saving}
+                placeholder="usernames, comma separated"
+                autoFocus
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={saving}
+                  className={PRIMARY_BUTTON_SIZED}
+                >
+                  {saving ? 'Saving…' : 'Save'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditing(false)}
+                  disabled={saving}
+                  className={GHOST_BUTTON_CLASS}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <span className="min-w-0 flex-1 break-words text-secondary">
+                {slack.allowed.length ? slack.allowed.join(', ') : '—'}
+                <SlackHelp help="Other people the owner allowed to talk to it in the threads it serves. Everyone else is ignored." />
+              </span>
+              {!readonly && (
+                <button
+                  type="button"
+                  onClick={startEdit}
+                  className="shrink-0 rounded p-1 text-faint hover:text-fg-muted hover:bg-control transition-colors"
+                  title="Edit who the Slack global session listens to"
+                  aria-label="Edit who the Slack global session listens to"
+                >
+                  <Pencil className="w-3 h-3" />
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </DetailsCard>
+  );
+}
+
 function parseIntegrationContext(raw) {
   if (!raw) return null;
   if (typeof raw === 'object') return raw;
@@ -100,22 +229,36 @@ function IntegrationDetailsCard({ session, isOwner }) {
   const { getIntegrationById } = useIntegrationsContext();
   const { repos } = useRepoContext() ?? {};
   const { settings: userTelegramSettings } = useUserTelegramSettings(Boolean(isOwner));
+  const { settingsByIntegrationId } = useUserIntegrationSettings(Boolean(isOwner));
+  const userIntegrationSetting =
+    settingsByIntegrationId.get(String(session.integration_id)) ?? null;
   const integration = getIntegrationById(session.integration_id);
   const context = useMemo(
     () => parseIntegrationContext(session.integration_context_json),
     [session.integration_context_json]
   );
 
+  const isSlack = integration?.type === 'slack';
   const integrationName = integration?.name ?? `Integration #${session.integration_id}`;
   const botUsername = integration?.config?.bot_username;
 
   let chatDisplay = null;
-  if (context?.chat_title && context?.chat_id != null) {
+  if (isSlack) {
+    const channel = context?.channel_id ?? context?.chat_id;
+    if (channel != null) chatDisplay = String(channel);
+  } else if (context?.chat_title && context?.chat_id != null) {
     chatDisplay = `${context.chat_title} (${context.chat_id})`;
   } else if (context?.chat_title) {
     chatDisplay = context.chat_title;
   } else if (context?.chat_id != null) {
     chatDisplay = String(context.chat_id);
+  }
+
+  let threadDisplay = null;
+  if (isSlack) {
+    threadDisplay = context?.thread_ts ?? context?.message_thread_id ?? null;
+  } else if (context?.message_thread_id != null) {
+    threadDisplay = `#${context.message_thread_id}`;
   }
 
   const senderFirstName = context?.telegram_first_name ?? context?.from_display_name ?? null;
@@ -131,22 +274,57 @@ function IntegrationDetailsCard({ session, isOwner }) {
 
   let reposDisplay = null;
   if (isOwner) {
-    const allowedRepoIds = userTelegramSettings?.allowed_repo_ids;
-    if (Array.isArray(allowedRepoIds) && allowedRepoIds.length > 0) {
-      const names = allowedRepoIds.map((id) => {
-        const match = repos?.find((r) => String(r.id) === String(id));
-        return match?.full_name ?? `#${id}`;
-      });
-      reposDisplay = names.join(', ');
-    } else if (userTelegramSettings) {
-      reposDisplay = 'All repositories';
+    const userRepoIds = userIntegrationSetting?.allowed_repo_ids;
+    if (isSlack) {
+      const appRepoIds = integration?.config?.allowed_repo_ids;
+      const appSet =
+        Array.isArray(appRepoIds) && appRepoIds.length > 0 ? new Set(appRepoIds.map(Number)) : null;
+      const userSet =
+        Array.isArray(userRepoIds) && userRepoIds.length > 0
+          ? new Set(userRepoIds.map(Number))
+          : null;
+      let effectiveIds = null;
+      if (appSet && userSet) {
+        effectiveIds = [...appSet].filter((id) => userSet.has(id));
+      } else if (appSet) {
+        effectiveIds = [...appSet];
+      } else if (userSet) {
+        effectiveIds = [...userSet];
+      }
+      if (effectiveIds !== null) {
+        const names = effectiveIds.map((id) => {
+          const match = repos?.find((r) => String(r.id) === String(id));
+          return match?.full_name ?? `#${id}`;
+        });
+        reposDisplay = names.length ? names.join(', ') : 'None';
+      } else {
+        reposDisplay = 'All repositories';
+      }
+    } else {
+      const allowedRepoIds =
+        userIntegrationSetting?.allowed_repo_ids !== undefined
+          ? userIntegrationSetting.allowed_repo_ids
+          : userTelegramSettings?.allowed_repo_ids;
+      if (Array.isArray(allowedRepoIds) && allowedRepoIds.length > 0) {
+        const names = allowedRepoIds.map((id) => {
+          const match = repos?.find((r) => String(r.id) === String(id));
+          return match?.full_name ?? `#${id}`;
+        });
+        reposDisplay = names.join(', ');
+      } else if (userIntegrationSetting || userTelegramSettings) {
+        reposDisplay = 'All repositories';
+      }
     }
   }
 
   return (
     <DetailsCard label="Integration">
       <div className="flex flex-wrap items-center gap-2 min-w-0">
-        <TelegramIcon className="w-4 h-4 shrink-0 text-accent" />
+        {isSlack ? (
+          <SlackIcon className="w-4 h-4 shrink-0 text-accent" />
+        ) : (
+          <TelegramIcon className="w-4 h-4 shrink-0 text-accent" />
+        )}
         <Link
           to={`/integrations/${session.integration_id}/sessions/${session.id}`}
           className="text-sm font-medium text-heading hover:text-accent hover:underline truncate"
@@ -161,11 +339,8 @@ function IntegrationDetailsCard({ session, isOwner }) {
         )}
       </div>
       <div className="space-y-1.5 pt-1">
-        <IntegrationDetailRow label="Chat" value={chatDisplay} />
-        <IntegrationDetailRow
-          label="Topic"
-          value={context?.message_thread_id != null ? `#${context.message_thread_id}` : null}
-        />
+        <IntegrationDetailRow label={isSlack ? 'Channel' : 'Chat'} value={chatDisplay} />
+        <IntegrationDetailRow label={isSlack ? 'Thread' : 'Topic'} value={threadDisplay} />
         <IntegrationDetailRow label="Sender" value={senderDisplay} />
         <IntegrationDetailRow label="Repositories" value={reposDisplay} />
       </div>
@@ -406,6 +581,8 @@ export default function DetailsView({ session, readonly, onSessionUpdate }) {
             </>
           )}
         </DetailsCard>
+
+        <SlackCard session={session} readonly={settingsLocked} />
 
         <DetailsCard label="MCP servers">
           <McpSessionServers

@@ -15,4 +15,3 @@ This Global session originated from Telegram (`{{integration_name}}`, chat `{{te
 - **Do not duplicate a child’s questions.** If a watched session is waiting for user input, it already asked in its own thread. Summarize and link `/sessions/<id>`; do **not** re-post the same `AskUserQuestions` here, and do **not** `CreateAgentMessage` that question (or the user’s already-given answer) back into the child. Use `AskUserQuestions` in this topic only when you are asking something the child has not already asked, and the user has not already answered in either thread.
 - Do **not** rely on interactive `CreatePlan` to talk to the user — plan review buttons only show up in the Baguette web UI.
 - When spawning child repo sessions (`CreateSession(notify_parent: true)`), end turns and wake-up turns with a short progress or final summary using the current outbound mode: assistant text in `all_messages`, or `TelegramSendMessage` in `mcp`.
-{{allowed_repos_section}}

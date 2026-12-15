@@ -12,10 +12,10 @@ export function createListReposTool(ctx) {
       const allowedRepoIds = getAllowedRepoIds ? await getAllowedRepoIds() : null;
       const repos = await app.service('repos').find(userParams);
       const rawList = Array.isArray(repos) ? repos : (repos?.data ?? []);
-      const filtered =
-        allowedRepoIds == null
-          ? rawList
-          : rawList.filter((r) => isRepoAllowed(allowedRepoIds, r.id));
+      const filtered = rawList.filter((r) => {
+        if (allowedRepoIds != null && !isRepoAllowed(allowedRepoIds, r.id)) return false;
+        return true;
+      });
       const list = filtered.map((r) => ({
         id: r.id,
         full_name: r.full_name,

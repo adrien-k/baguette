@@ -15,6 +15,7 @@ import {
   agentModelPresetsService,
   usageModelPricingService,
   integrationsService,
+  userIntegrationSettingsService,
   userTelegramSettingsService,
 } from '../feathers.js';
 import {
@@ -33,6 +34,7 @@ import {
   agentWatchKeys,
   usageModelPricingKeys,
   integrationKeys,
+  userIntegrationSettingsKeys,
   userTelegramSettingsKeys,
 } from './keys.js';
 import { runAfterReconnectResync } from './reconnectResync.js';
@@ -284,6 +286,12 @@ export function startSseCacheBridge(queryClient) {
       refetchType: 'active',
     });
   });
+  const onUserIntegrationSettingsChange = live(() => {
+    void queryClient.invalidateQueries({
+      queryKey: userIntegrationSettingsKeys.all,
+      refetchType: 'active',
+    });
+  });
 
   sessionsService.on('created', onSessionUpsert);
   sessionsService.on('updated', onSessionUpsert);
@@ -331,6 +339,8 @@ export function startSseCacheBridge(queryClient) {
   integrationsService.on('removed', onIntegrationChange);
   userTelegramSettingsService.on('created', onUserTelegramSettingsChange);
   userTelegramSettingsService.on('patched', onUserTelegramSettingsChange);
+  userIntegrationSettingsService.on('created', onUserIntegrationSettingsChange);
+  userIntegrationSettingsService.on('patched', onUserIntegrationSettingsChange);
 
   return () => {
     sessionsService.off('created', onSessionUpsert);
@@ -377,5 +387,7 @@ export function startSseCacheBridge(queryClient) {
     integrationsService.off('removed', onIntegrationChange);
     userTelegramSettingsService.off('created', onUserTelegramSettingsChange);
     userTelegramSettingsService.off('patched', onUserTelegramSettingsChange);
+    userIntegrationSettingsService.off('created', onUserIntegrationSettingsChange);
+    userIntegrationSettingsService.off('patched', onUserIntegrationSettingsChange);
   };
 }

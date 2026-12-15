@@ -3,7 +3,8 @@ import { ChevronLeft, MessageSquare, Repeat, GitBranch, Copy } from 'lucide-reac
 import toast from 'react-hot-toast';
 import { isGlobalSession } from '@baguette/shared/session-scope.js';
 import CardRepoBadge from '../../components/CardRepoBadge.jsx';
-import TelegramIcon from '../../components/svg/TelegramIcon.jsx';
+import IntegrationIcon from '../../components/IntegrationIcon.jsx';
+import { integrationDisplayName } from '../../utils/integrationDisplay.js';
 import LoopLastError from '../../components/LoopLastError.jsx';
 import SessionStatusIndicator from '../../components/SessionStatusIndicator.jsx';
 import SessionTools from '../../components/SessionTools.jsx';
@@ -109,12 +110,15 @@ export default function SessionWorkspaceHeader({
         </Link>
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {isIntegrationRoute ? (
-            <TelegramIcon className="w-4 h-4 shrink-0 text-accent" />
+            <IntegrationIcon
+              type={activeIntegration?.type}
+              className="w-4 h-4 shrink-0 text-accent"
+            />
           ) : (
             <MessageSquare className="w-4 h-4 shrink-0 text-accent" aria-hidden />
           )}
           <span className={CREATE_WORKSPACE_HEADER_TITLE_CLASS}>
-            {isIntegrationRoute ? (activeIntegration?.name ?? 'Telegram') : 'New Session'}
+            {isIntegrationRoute ? integrationDisplayName(activeIntegration) : 'New Session'}
           </span>
         </div>
       </div>

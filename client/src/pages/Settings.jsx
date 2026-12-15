@@ -21,7 +21,10 @@ import { useSessionsContext } from '../context/SessionsContext.jsx';
 import { repoDisplayName, repoAccessModeLabel } from '../utils/repoDisplayName.js';
 import McpAccessSection from '../components/McpAccessSection.jsx';
 import McpServersSection from '../components/McpServersSection.jsx';
+import SlackIntegrationsSection from '../components/SlackIntegrationsSection.jsx';
 import TelegramIntegrationsSection from '../components/TelegramIntegrationsSection.jsx';
+import SlackIcon from '../components/svg/SlackIcon.jsx';
+import TelegramIcon from '../components/svg/TelegramIcon.jsx';
 import RepoSearchInput from '../components/RepoSearchInput.jsx';
 import PublicRepoSearchInput from '../components/PublicRepoSearchInput.jsx';
 import GroupedRepositoriesList from '../components/GroupedRepositoriesList.jsx';
@@ -547,14 +550,13 @@ function NotificationsSection() {
   );
 }
 
-// ─── IntegrationsTab ──────────────────────────────────────────────────────────
+// ─── McpTab ───────────────────────────────────────────────────────────────────
 
-function IntegrationsTab({ settings, onRefreshSettings }) {
+function McpTab({ settings, onRefreshSettings }) {
   return (
     <div>
-      <SettingsTabHeader title="Integrations">
-        Connect Telegram bots, let external agents call this account, and add MCP servers your
-        agents can call.
+      <SettingsTabHeader title="MCP">
+        Let external agents call this account, and add MCP servers your agents can call.
       </SettingsTabHeader>
 
       <div className="space-y-6">
@@ -564,7 +566,6 @@ function IntegrationsTab({ settings, onRefreshSettings }) {
           endpoint={settings?.mcp_endpoint}
           onTokenChange={onRefreshSettings}
         />
-        <TelegramIntegrationsSection />
         <McpServersSection />
       </div>
     </div>
@@ -577,7 +578,9 @@ const TABS = [
   { id: 'agent', label: 'Agent', icon: Bot },
   { id: 'repos', label: 'Repositories', icon: GitBranch },
   { id: 'prompts', label: 'Prompts', icon: ScrollText },
-  { id: 'integrations', label: 'Integrations', icon: Blocks },
+  { id: 'mcp', label: 'MCP', icon: Blocks },
+  { id: 'slack', label: 'Slack', icon: SlackIcon },
+  { id: 'telegram', label: 'Telegram', icon: TelegramIcon },
   { id: 'secrets', label: 'Secrets', icon: KeyRound },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'account', label: 'Account', icon: User },
@@ -608,8 +611,8 @@ export default function Settings() {
   if (rawTab === 'users') {
     return <Navigate to="/admin?tab=users" replace />;
   }
-  if (rawTab === 'slack') {
-    return <Navigate to="/admin?tab=slack" replace />;
+  if (rawTab === 'integrations') {
+    return <Navigate to="/settings?tab=mcp" replace />;
   }
 
   const activeTab = TABS.some((t) => t.id === rawTab) ? rawTab : DEFAULT_TAB;
@@ -659,12 +662,14 @@ export default function Settings() {
           {activeTab === 'prompts' && settings && (
             <PromptsSettingsTab settings={settings} onSave={updateCurrentUser} />
           )}
-          {activeTab === 'integrations' && settingsLoading && !error && (
+          {activeTab === 'mcp' && settingsLoading && !error && (
             <p className="text-faint">Loading…</p>
           )}
-          {activeTab === 'integrations' && settings && (
-            <IntegrationsTab settings={settings} onRefreshSettings={refetchSettings} />
+          {activeTab === 'mcp' && settings && (
+            <McpTab settings={settings} onRefreshSettings={refetchSettings} />
           )}
+          {activeTab === 'slack' && <SlackIntegrationsSection />}
+          {activeTab === 'telegram' && <TelegramIntegrationsSection />}
           {activeTab === 'repos' && settingsLoading && !error && (
             <p className="text-faint">Loading…</p>
           )}

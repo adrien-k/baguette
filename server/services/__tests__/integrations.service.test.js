@@ -8,12 +8,17 @@ import {
 } from '../feathers/integrations.service.js';
 import { requirePublicService } from '../feathers/public-services.js';
 
-const { mockGetMe } = vi.hoisted(() => ({
+const { mockGetMe, mockAuthTest } = vi.hoisted(() => ({
   mockGetMe: vi.fn(),
+  mockAuthTest: vi.fn(),
 }));
 
 vi.mock('../telegram.js', () => ({
   getMe: mockGetMe,
+}));
+
+vi.mock('../slack/slack.js', () => ({
+  authTest: mockAuthTest,
 }));
 
 let db;
@@ -82,6 +87,36 @@ describe('integrations Feathers service (global admin-managed)', () => {
       bot_username: 'baguette_bot',
       api_base_url: 'http://127.0.0.1:9999',
     });
+    expect(parseIntegrationConfig(null, 'slack')).toEqual({
+      client_id: null,
+      api_app_id: null,
+      team_id: null,
+      team_name: null,
+      bot_user_id: null,
+      installed_at: null,
+      allowed_repo_ids: null,
+    });
+    expect(
+      parseIntegrationConfig(
+        JSON.stringify({
+          team_name: ' Acme ',
+          allowed_repo_ids: [4, 2, 2],
+          app_token: 'xapp-secret',
+        }),
+        'slack'
+      )
+    ).toEqual({
+      client_id: null,
+      api_app_id: null,
+      team_id: null,
+      team_name: 'Acme',
+      bot_user_id: null,
+      installed_at: null,
+      allowed_repo_ids: [4, 2],
+    });
+    expect(
+      parseIntegrationConfig(JSON.stringify({ allowed_repo_ids: [] }), 'slack').allowed_repo_ids
+    ).toBeNull();
   });
 
   it('rejects unauthenticated external requests', async () => {
@@ -290,5 +325,69 @@ describe('integrations Feathers service (global admin-managed)', () => {
     expect(sanitized.token_masked).toBeNull();
     expect(sanitized.has_token).toBe(true);
     expect(sanitized.config.bot_username).toBe('global_bot');
+  });
+
+  it('creates a Slack integration with extra secrets off the generic token field', async () => {
+    const created = await service().create(
+      {
+        type: 'slack',
+        name: 'Acme Slack',
+        token: 'xoxb-bot',
+        app_token: 'xapp-app',
+        signing_secret: 'sign-secret',
+        config: { allowed_repo_ids: [1, 2], team_name: 'Acme' },
+      },
+      { user: adminUser, provider: 'rest' }
+    );
+    expect(created.type).toBe('slack');
+    expect(created.config).toMatchObject({
+      team_name: 'Acme',
+      allowed_repo_ids: [1, 2],
+    });
+    expect(created.config).not.toHaveProperty('app_token');
+    expect(created.token).toBeUndefined();
+
+    const secrets = await db('slack_integration_secrets')
+      .where({ integration_id: created.id })
+      .first();
+    expect(secrets.app_token_encrypted).toBeTruthy();
+    expect(secrets.signing_secret_encrypted).toBeTruthy();
+    expect(secrets.app_token_encrypted).not.toContain('xapp-app');
+
+    mockAuthTest.mockResolvedValueOnce({
+      team: 'Acme',
+      teamId: 'T1',
+      user: 'baguette',
+      userId: 'UBOT',
+    });
+    const result = await service().test({ id: created.id }, { user: adminUser, provider: 'rest' });
+    expect(result).toMatchObject({ ok: true, team: 'Acme', team_id: 'T1' });
+    expect(mockAuthTest).toHaveBeenCalledWith('xoxb-bot');
+    expect(mockGetMe).not.toHaveBeenCalled();
+  });
+
+  it('treats an empty Slack allowed_repo_ids list as unrestricted, matching admin/slack', async () => {
+    const created = await service().create(
+      {
+        type: 'slack',
+        name: 'Scoped Slack',
+        token: 'xoxb-bot',
+        config: { allowed_repo_ids: [1] },
+      },
+      { user: adminUser, provider: 'rest' }
+    );
+    expect(created.config.allowed_repo_ids).toEqual([1]);
+
+    const patched = await service().patch(
+      created.id,
+      { config: { allowed_repo_ids: [] } },
+      { user: adminUser, provider: 'rest' }
+    );
+    expect(patched.config.allowed_repo_ids).toBeNull();
+
+    const stored = JSON.parse(
+      (await db('integrations').where({ id: created.id }).first()).config_json
+    );
+    expect(stored.allowed_repo_ids).toBeNull();
   });
 });

@@ -432,6 +432,7 @@ function formatUserExternal(context) {
     user.reviewer_default_model = parseAgentDefaultModelJson(user.reviewer_default_model);
     user.subagent_default_model = parseAgentDefaultModelJson(user.subagent_default_model);
     user.utility_default_model = parseAgentDefaultModelJson(user.utility_default_model);
+    user.global_default_model = parseAgentDefaultModelJson(user.global_default_model);
     user.default_auto_load_skills = parseAutoLoadSkillLabels(user.default_auto_load_skills);
     user.admin = !!user.admin;
     user.owner = !!user.owner;

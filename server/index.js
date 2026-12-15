@@ -15,6 +15,9 @@ import { PUBLIC_HOST, ENCRYPTION_KEY } from './config.js';
 import createSettingsRoutes from './routes/settings.js';
 import createMcpRoutes from './routes/mcp.js';
 import createImagesRoutes from './routes/images.js';
+import createSlackRoutes from './routes/slack.js';
+import { createSlackBot } from './services/slack/slack-bot.js';
+import { createSlackSocketManager } from './services/slack/slack-socket.js';
 import createSessionImageRoutes from './routes/session-images.js';
 import createSessionFileRoutes from './routes/session-files.js';
 import { createRequireAuth } from './middleware/auth.js';
@@ -85,7 +88,11 @@ process.on('unhandledRejection', (reason) => {
 });
 
 const requireAuth = createRequireAuth();
+const slackBot = createSlackBot(feathersApp);
+feathersApp.set('slackBot', slackBot);
+const slackSocket = createSlackSocketManager(feathersApp, slackBot);
 expressApp.use(createMcpRoutes(feathersApp));
+expressApp.use(createSlackRoutes(feathersApp));
 expressApp.use(createSettingsRoutes(requireAuth));
 expressApp.use(createAuthRoutes(feathersApp));
 expressApp.use(createMcpOAuthRoutes(feathersApp));
@@ -153,6 +160,8 @@ const telegramPoller = new TelegramPoller(feathersApp);
 feathersApp.set('telegramPoller', telegramPoller);
 feathersApp.setup(server).then(
   async () => {
+    slackBot.start();
+    slackSocket.start();
     await seedInstanceSettings(db);
     const github = await getGithubAppConfig(db);
     if (!github.configured) {

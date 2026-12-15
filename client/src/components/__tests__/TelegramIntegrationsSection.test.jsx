@@ -7,6 +7,8 @@ import { createTestQueryClient, makeQueryClientWrapper } from '../../queries/tes
 const mocks = vi.hoisted(() => ({
   getUserSettings: vi.fn(),
   patchUserSettings: vi.fn(),
+  findIntegrationSettings: vi.fn(),
+  patchIntegrationSettings: vi.fn(),
   toastError: vi.fn(),
   user: { id: 1, username: 'adrien', approved: true, admin: true },
   integrations: [],
@@ -17,6 +19,10 @@ vi.mock('../../feathers.js', () => ({
   userTelegramSettingsService: {
     get: mocks.getUserSettings,
     patch: mocks.patchUserSettings,
+  },
+  userIntegrationSettingsService: {
+    find: mocks.findIntegrationSettings,
+    patch: mocks.patchIntegrationSettings,
   },
 }));
 
@@ -110,59 +116,80 @@ beforeEach(() => {
     id: 1,
     user_id: 1,
     telegram_username: 'adrien',
-    default_chat_id: '987654321',
-    allowed_repo_ids: [10],
-    inbound_agent_config_id: null,
-    inbound_model: null,
   });
   mocks.patchUserSettings.mockImplementation(async (_id, data) => ({
     id: 1,
     user_id: 1,
     telegram_username: data.telegram_username?.replace(/^@+/, '') ?? null,
+  }));
+  mocks.findIntegrationSettings.mockResolvedValue({
+    data: [
+      {
+        id: 1,
+        user_id: 1,
+        integration_id: 7,
+        default_chat_id: '987654321',
+        allowed_repo_ids: [10],
+        updated_at: '2026-12-14T00:00:00Z',
+      },
+    ],
+  });
+  mocks.patchIntegrationSettings.mockImplementation(async (id, data) => ({
+    id: 1,
+    user_id: 1,
+    integration_id: Number(id),
     default_chat_id: data.default_chat_id ?? null,
     allowed_repo_ids: data.allowed_repo_ids ?? null,
-    inbound_agent_config_id: data.inbound_agent_config_id ?? null,
-    inbound_model: data.inbound_model ?? null,
+    updated_at: '2026-12-14T00:01:00Z',
   }));
 });
 
 describe('TelegramIntegrationsSection (User Settings)', () => {
-  it('shows configured global bots, usage instructions, and hydrated user preferences', async () => {
+  it('shows Telegram username card and per-bot card with hydrated preferences', async () => {
     renderSection();
 
+    expect(screen.getByText('Telegram username')).toBeTruthy();
     expect(screen.getByText('Baguette Bot')).toBeTruthy();
     const botLink = screen.getByRole('link', { name: /@baguette_bot/i });
     expect(botLink.getAttribute('href')).toBe('https://t.me/baguette_bot');
-    expect(screen.getByText(/How to use/i)).toBeTruthy();
     expect(screen.getByText(/Manage bots in Admin/i)).toBeTruthy();
 
     await waitFor(() => {
       expect(screen.getByLabelText(/Your Telegram handle/i).value).toBe('@adrien');
+      expect(screen.getByLabelText(/Chat ID/i).value).toBe('987654321');
     });
-    expect(screen.getByLabelText(/Default chat ID/i).value).toBe('987654321');
-    expect(screen.getByTestId('picker-config-id').textContent).toBe('inherit');
   });
 
-  it('saves updated Telegram handle, explicit inbound model, and selected repositories', async () => {
+  it('saves Telegram username in its own card and chat ID/repos per bot', async () => {
     renderSection();
     await waitFor(() => {
       expect(screen.getByLabelText(/Your Telegram handle/i).value).toBe('@adrien');
+      expect(screen.getByLabelText(/Chat ID/i).value).toBe('987654321');
     });
 
     fireEvent.change(screen.getByLabelText(/Your Telegram handle/i), {
       target: { value: '@adrien_dev' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Pick explicit model' }));
-    fireEvent.click(screen.getByLabelText('acme/api'));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const saveButtons = screen.getAllByRole('button', { name: 'Save' });
+    fireEvent.click(saveButtons[0]);
 
     await waitFor(() => {
       expect(mocks.patchUserSettings).toHaveBeenCalledWith('me', {
         telegram_username: '@adrien_dev',
-        default_chat_id: '987654321',
+      });
+    });
+
+    fireEvent.change(screen.getByLabelText(/Chat ID/i), {
+      target: { value: '111222333' },
+    });
+    fireEvent.click(screen.getByLabelText('acme/api'));
+    fireEvent.click(saveButtons[1]);
+
+    await waitFor(() => {
+      expect(mocks.patchIntegrationSettings).toHaveBeenCalledWith(7, {
+        default_chat_id: '111222333',
         allowed_repo_ids: [10, 20],
-        inbound_agent_config_id: 42,
-        inbound_model: { model: 'claude-haiku', model_params: [{ id: 'effort', value: 'low' }] },
       });
     });
   });
@@ -175,6 +202,5 @@ describe('TelegramIntegrationsSection (User Settings)', () => {
     expect(
       screen.getByText(/Ask an administrator to configure a Telegram bot in Admin → Telegram/i)
     ).toBeTruthy();
-    expect(screen.queryByText(/Manage bots in Admin/i)).toBeNull();
   });
 });

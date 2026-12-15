@@ -35,13 +35,67 @@ export function parseAllowedRepoIds(rawInput) {
   return ids;
 }
 
+async function readUserIntegrationSetting(db, userId, integrationId) {
+  if (userId == null || integrationId == null) return null;
+  try {
+    return (
+      (await db('user_integration_settings')
+        .where({ user_id: userId, integration_id: integrationId })
+        .select('allowed_repo_ids_json')
+        .first()) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function intersectIdSets(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  const out = new Set();
+  for (const id of a) {
+    if (b.has(id)) out.add(id);
+  }
+  return out;
+}
+
 /**
  * Resolve the allowed repository ID set for a session's integration.
- * Reads per-user `user_telegram_settings.allowed_repo_ids_json` for `session.user_id`.
+ * Slack: intersection of app-level `integrations.config_json.allowed_repo_ids` and
+ *   per-user `user_integration_settings.allowed_repo_ids_json` (when set).
+ * Telegram: per-user `user_integration_settings.allowed_repo_ids_json` for
+ *   `(session.user_id, session.integration_id)`, falling back to `user_telegram_settings`.
  * Returns `null` when the session is not tied to an integration or when unrestricted.
  */
 export async function resolveAllowedRepoIdsForSession(db, session) {
-  if (!db || session?.integration_id == null || session?.user_id == null) return null;
+  if (!db || session?.integration_id == null) return null;
+  const integration = await db('integrations')
+    .where({ id: session.integration_id })
+    .select('type', 'config_json')
+    .first();
+  if (!integration) return null;
+
+  const userSetting = await readUserIntegrationSetting(db, session.user_id, session.integration_id);
+  const userIdsRaw = parseAllowedRepoIds(userSetting?.allowed_repo_ids_json);
+  const userIds = userIdsRaw != null && userIdsRaw.size === 0 ? null : userIdsRaw;
+
+  if (integration.type === 'slack') {
+    let config = {};
+    try {
+      config = JSON.parse(integration.config_json || '{}');
+    } catch {
+      config = {};
+    }
+    const appIdsRaw = parseAllowedRepoIds(config.allowed_repo_ids);
+    // Slack UI: empty list means every repository (same as serializeRepoScope).
+    const appIds = appIdsRaw != null && appIdsRaw.size === 0 ? null : appIdsRaw;
+    return intersectIdSets(appIds, userIds);
+  }
+
+  if (session.user_id == null) return null;
+  if (userSetting && userSetting.allowed_repo_ids_json != null) {
+    return parseAllowedRepoIds(userSetting.allowed_repo_ids_json);
+  }
   const row = await db('user_telegram_settings')
     .where({ user_id: session.user_id })
     .select('allowed_repo_ids_json')

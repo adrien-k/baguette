@@ -102,30 +102,61 @@ async function resolveOwnerBuilderDefaults(db, userId) {
   return out;
 }
 
-async function resolveInboundSessionModel(db, userId, userSettings) {
-  if (userSettings?.inbound_agent_config_id != null) {
-    const cfg = await db('agent_configs')
-      .where({ id: userSettings.inbound_agent_config_id, user_id: userId })
-      .whereNull('deleted_at')
-      .first();
-    if (cfg) {
-      const out = {
-        agent_config_id: cfg.id,
-        agent_sdk: cfg.sdk,
-      };
-      if (userSettings.inbound_model?.model) {
-        out.model = userSettings.inbound_model.model;
-        if (userSettings.inbound_model.model_params != null) {
-          out.model_params = userSettings.inbound_model.model_params;
-        }
-      } else {
-        const { model, model_params } = resolveAccountDefaultModel(null, cfg.default_model);
-        if (model) out.model = model;
-        if (model_params != null) out.model_params = model_params;
-      }
-      return out;
+async function resolveConfigWithModelOverride(db, userId, configId, modelOverride) {
+  if (configId == null) return null;
+  const cfg = await db('agent_configs')
+    .where({ id: configId, user_id: userId })
+    .whereNull('deleted_at')
+    .first();
+  if (!cfg) return null;
+  const out = {
+    agent_config_id: cfg.id,
+    agent_sdk: cfg.sdk,
+  };
+  if (modelOverride?.model) {
+    out.model = modelOverride.model;
+    if (modelOverride.model_params != null) {
+      out.model_params = modelOverride.model_params;
     }
+  } else {
+    const { model, model_params } = resolveAccountDefaultModel(null, cfg.default_model);
+    if (model) out.model = model;
+    if (model_params != null) out.model_params = model_params;
   }
+  return out;
+}
+
+async function resolveInboundSessionModel(db, userId, userSettings) {
+  const userRow = await db('users')
+    .where({ id: userId })
+    .select('global_default_config_id', 'global_default_model')
+    .first();
+  if (userRow?.global_default_config_id != null) {
+    let parsedGlobalModel = null;
+    if (userRow.global_default_model) {
+      try {
+        parsedGlobalModel = JSON.parse(userRow.global_default_model);
+      } catch {
+        parsedGlobalModel = null;
+      }
+    }
+    const resolved = await resolveConfigWithModelOverride(
+      db,
+      userId,
+      userRow.global_default_config_id,
+      parsedGlobalModel
+    );
+    if (resolved) return resolved;
+  }
+
+  const legacyResolved = await resolveConfigWithModelOverride(
+    db,
+    userId,
+    userSettings?.inbound_agent_config_id,
+    userSettings?.inbound_model
+  );
+  if (legacyResolved) return legacyResolved;
+
   return resolveOwnerBuilderDefaults(db, userId);
 }
 
@@ -321,8 +352,14 @@ export async function handleTelegramUpdate(app, integration, update) {
   const { owner, userSettings, userSettingsService } = auth;
 
   // Auto-capture default_chat_id on private DMs so outbound TelegramSendMessage works out of the box
-  if (message.chat?.type === 'private' && !userSettings.default_chat_id) {
-    await userSettingsService.setDefaultChatIdIfEmpty(owner.id, chatId).catch(() => {});
+  if (message.chat?.type === 'private') {
+    const perAppService = app.services?.['user-integration-settings'];
+    if (perAppService?.setDefaultChatIdIfEmpty) {
+      await perAppService.setDefaultChatIdIfEmpty(owner.id, integration.id, chatId).catch(() => {});
+    }
+    if (!userSettings.default_chat_id) {
+      await userSettingsService.setDefaultChatIdIfEmpty(owner.id, chatId).catch(() => {});
+    }
   }
 
   const integrationsService = app.service('integrations');

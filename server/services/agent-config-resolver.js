@@ -144,6 +144,35 @@ export async function resolveExplicitBuilderDefaults(db, userId, _repoId = null)
   return null;
 }
 
+/** Account global session defaults (Settings → Agent → Global session default), falling back to builder defaults. */
+export async function resolveExplicitGlobalDefaults(db, userId) {
+  const user = await db('users')
+    .where({ id: userId })
+    .select('global_default_config_id', 'global_default_model')
+    .first();
+  if (user?.global_default_config_id) {
+    const config = await db('agent_configs')
+      .where({ id: user.global_default_config_id, user_id: userId })
+      .whereNull('deleted_at')
+      .first();
+    if (config) {
+      const { model, model_params } = resolveAccountDefaultModel(
+        user.global_default_model,
+        config.default_model
+      );
+      if (model) {
+        return {
+          agent_config_id: user.global_default_config_id,
+          agent_sdk: config.sdk,
+          model,
+          model_params: model_params ?? null,
+        };
+      }
+    }
+  }
+  return resolveExplicitBuilderDefaults(db, userId);
+}
+
 /** Account reviewer defaults only (Settings → Agent → Reviewer default). */
 export async function resolveExplicitReviewerDefaults(db, userId) {
   const fromUser = await userDefaultReviewerFields(db, userId);

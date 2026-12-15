@@ -11,15 +11,16 @@ import { useRepoContext, ALL_REPOS, GLOBAL_SCOPE, SHARED_SCOPE } from '../contex
 import { useIntegrationsContext } from '../context/IntegrationsContext.jsx';
 import RepoDropdown, { repoDropdownRepoSections } from './RepoDropdown.jsx';
 import GithubIcon from './svg/GithubIcon.jsx';
-import TelegramIcon from './svg/TelegramIcon.jsx';
+import IntegrationIcon from './IntegrationIcon.jsx';
 import { repoDisplayName } from '../utils/repoDisplayName.js';
+import { integrationDisplayName } from '../utils/integrationDisplay.js';
 
 const ICON_CLS = 'w-3.5 h-3.5 shrink-0';
 
 function navIcon(value) {
   if (value === ALL_REPOS || value === SHARED_SCOPE) return <Layers className={ICON_CLS} />;
   if (value === GLOBAL_SCOPE) return <Bot className={ICON_CLS} />;
-  if (isIntegrationScope(value)) return <TelegramIcon className={ICON_CLS} />;
+  if (isIntegrationScope(value)) return <IntegrationIcon className={ICON_CLS} />;
   return <GithubIcon className={ICON_CLS} />;
 }
 
@@ -81,8 +82,8 @@ export default function RepoPicker({
         heading: 'Integrations',
         options: integrations.map((integration) => ({
           value: integrationScope(integration.id),
-          label: integration.name,
-          icon: <TelegramIcon className={ICON_CLS} />,
+          label: integrationDisplayName(integration),
+          icon: <IntegrationIcon type={integration.type} className={ICON_CLS} />,
         })),
       });
     }
@@ -119,8 +120,8 @@ export default function RepoPicker({
     if (isIntegrationScope(current)) {
       const integration = getIntegrationById(integrationIdFromScope(current));
       return {
-        label: integration?.name ?? 'Telegram',
-        icon: navIcon(current),
+        label: integrationDisplayName(integration),
+        icon: <IntegrationIcon type={integration?.type} className={ICON_CLS} />,
       };
     }
     if (current) {

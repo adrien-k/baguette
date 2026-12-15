@@ -103,10 +103,14 @@ describe('applyCreateSessionApproval', () => {
         agent_config_id: 4,
         repo_full_name: 'acme/repo',
         base_branch: 'main',
-        initial_prompt: 'hello',
+        initial_prompt: expect.stringContaining('Started by session #'),
       }),
       expect.any(Object)
     );
+    const createdPrompt = createSpy.mock.calls[0][0].initial_prompt;
+    expect(createdPrompt.startsWith('hello')).toBe(true);
+    expect(createdPrompt).toContain(`Started by session #${session.id}`);
+    expect(createdPrompt).toContain(`CreateAgentMessage(session_id: ${session.id})`);
     expect(result.approval_outcome).toBe('created');
     expect(result.session_id).toBe(55);
     expect(result.session_path).toBe('/sessions/55');

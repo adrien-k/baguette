@@ -8,6 +8,7 @@ import {
   startTelegramTyping,
   stopTelegramTyping,
 } from './telegram-turn-fallback.js';
+import { handleSlackTurnTerminal } from './slack/slack-turn-fallback.js';
 
 export async function setAgentTurnRunning(app, agent, userId) {
   if (!agent?.id) return;
@@ -103,6 +104,21 @@ export async function setAgentTurnTerminal(app, agent, userId, status, { error_m
         { agentId: agent.id, err: err?.message },
         'Failed to run Telegram turn-end fallback'
       );
+    }
+    if (status === 'approval') {
+      try {
+        await handleSlackTurnTerminal(
+          app,
+          { ...row, ...patch, error_message: resolvedError },
+          userId,
+          { status, error_message: resolvedError, active_turn_id: turnId }
+        );
+      } catch (err) {
+        logger.warn(
+          { agentId: agent.id, err: err?.message },
+          'Failed to run Slack turn-end fallback'
+        );
+      }
     }
   } else if (row?.session_id != null || agent?.session_id != null) {
     stopTelegramTyping(row?.session_id ?? agent?.session_id);

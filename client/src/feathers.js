@@ -97,4 +97,5 @@ export const agentConfigsService = createService('agent-configs');
 export const codexLoginService = createService('codex-login');
 export const mcpServersService = createService('mcp-servers');
 export const integrationsService = createService('integrations');
+export const userIntegrationSettingsService = createService('user-integration-settings');
 export const userTelegramSettingsService = createService('user-telegram-settings');

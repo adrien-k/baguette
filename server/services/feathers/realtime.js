@@ -194,6 +194,14 @@ export function registerFeathersRealtime(app) {
     }
   }
 
+  if (app.services['user-integration-settings']) {
+    for (const event of CRUD_EVENTS) {
+      app
+        .service('user-integration-settings')
+        .publish(event, (data) => channelForUserId(app, data?.user_id));
+    }
+  }
+
   if (app.services['usage-model-pricing']) {
     app.service('usage-model-pricing').publish('patched', () => app.channel('authenticated'));
   }

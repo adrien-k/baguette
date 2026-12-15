@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   integrations: [
     { id: 7, type: 'telegram', name: 'Telegram Adrien', enabled: true },
     { id: 8, type: 'telegram', name: 'Ops Bot', enabled: true },
+    { id: 9, type: 'slack', enabled: true },
   ],
 }));
 
@@ -105,5 +106,8 @@ describe('CardRepoBadge integration support', () => {
 
     rerender(<CardRepoBadge show isGlobal integrationId={999} />);
     expect(screen.getByText('Telegram')).toBeTruthy();
+
+    rerender(<CardRepoBadge show isGlobal integrationId={9} />);
+    expect(screen.getByText('Slack')).toBeTruthy();
   });
 });

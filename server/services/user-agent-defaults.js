@@ -24,6 +24,8 @@ const DEFAULT_PATCH_KEYS = [
   'subagent_default_model',
   'utility_default_config_id',
   'utility_default_model',
+  'global_default_config_id',
+  'global_default_model',
 ];
 
 async function normalizeModelPatch(
@@ -173,6 +175,33 @@ async function normalizeAgentDefaultsPatch(context) {
   }
   if (data.utility_default_config_id !== undefined) {
     data.utility_default_config_id = utilityConfigId;
+  }
+
+  let globalConfigId =
+    data.global_default_config_id !== undefined
+      ? data.global_default_config_id == null
+        ? null
+        : Number(data.global_default_config_id)
+      : existing.global_default_config_id;
+
+  if (data.global_default_config_id !== undefined && globalConfigId != null) {
+    await loadOwnedAgentConfig(context.app.get('db'), globalConfigId, user.id);
+  }
+
+  if (data.global_default_config_id === null) {
+    data.global_default_model = null;
+  }
+  if (data.global_default_model !== undefined) {
+    data.global_default_model = await normalizeModelPatch(
+      data.global_default_model,
+      globalConfigId,
+      user,
+      context.app,
+      { configField: 'global_default_config_id', modelField: 'global_default_model' }
+    );
+  }
+  if (data.global_default_config_id !== undefined) {
+    data.global_default_config_id = globalConfigId;
   }
 
   let subagentConfigId =

@@ -11,6 +11,7 @@ import {
   TELEGRAM_OUTBOUND_SEND_MODE,
   resolveTelegramOutboundSendMode,
 } from '../telegram-outbound-send-mode.js';
+import { isTelegramConversationSession } from './lib/telegram.js';
 import { buildReviewerAgentTools } from './registries/reviewer_agent.js';
 
 export { buildReviewerAgentTools };
@@ -51,9 +52,8 @@ export async function buildBaguetteToolList(
   let wrapped = wrapBaguetteToolList(session, app, tools, { agent });
   if (isGlobalSession(session)) {
     const excluded = new Set(GLOBAL_SESSION_EXCLUDED_MCP_TOOLS);
-    const isTelegramConversationSession = session?.integration_id != null;
     if (
-      isTelegramConversationSession &&
+      isTelegramConversationSession(session, telegramIntegrations) &&
       telegramOutboundSendMode !== TELEGRAM_OUTBOUND_SEND_MODE.MCP
     ) {
       excluded.add('TelegramSendMessage');

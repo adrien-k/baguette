@@ -23,9 +23,11 @@ import {
   isLoopUserMessage,
   isMcpUserMessage,
 } from '@baguette/shared/turn-model.js';
+import { isSlackUserMessage } from '@baguette/shared/slack-user-message.js';
 import { hasHumanUserReplyAfter } from '@baguette/shared/running-tools.js';
 import InjectedUserTurnBlock from './chat/InjectedUserTurnBlock.jsx';
 import McpAgentBlock from './chat/McpAgentBlock.tsx';
+import SlackBlock from './chat/SlackBlock.tsx';
 import MessageTimestamp from './chat/MessageTimestamp.tsx';
 import MessageTurnModelBadge from './chat/MessageTurnModelBadge.jsx';
 import TurnErrorMessage from './chat/TurnErrorMessage.tsx';
@@ -145,6 +147,10 @@ function TypedUserMessage({
         <AskUserAnswerBlock answers={answers} fallbackText={userText} />
       </div>
     );
+  }
+
+  if (isSlackUserMessage(message)) {
+    return <SlackBlock message={message} />;
   }
 
   if (message.subtype === 'git_push_outcome') {

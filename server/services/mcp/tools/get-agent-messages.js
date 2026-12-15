@@ -31,9 +31,11 @@ export function createGetAgentMessagesTool(ctx) {
       startByte: z.number().optional().describe('Byte range start when message_id is set'),
       endByte: z.number().optional().describe('Byte range end when message_id is set'),
       types: z
-        .array(z.enum(['user', 'assistant']))
+        .array(z.enum(['user', 'assistant', 'tool_call']))
         .optional()
-        .describe('Filter by message types when listing (default: user and assistant)'),
+        .describe(
+          'Filter by message types when listing (default: user and assistant). Add tool_call to see what the agent ran: tool, status, shortened arguments and result.'
+        ),
       afterMessage: z
         .number()
         .int()

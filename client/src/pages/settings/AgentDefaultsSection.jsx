@@ -48,6 +48,10 @@ export default function AgentDefaultsSection({ settings, onSave }) {
   const [utilityModel, setUtilityModel] = useState(null);
   const [utilityModelParamsJson, setUtilityModelParamsJson] = useState(null);
 
+  const [globalConfigId, setGlobalConfigId] = useState(null);
+  const [globalModel, setGlobalModel] = useState(null);
+  const [globalModelParamsJson, setGlobalModelParamsJson] = useState(null);
+
   const [defaultUsageLimitAction, setDefaultUsageLimitAction] = useState(
     DEFAULT_USAGE_LIMIT_ACTION
   );
@@ -78,6 +82,13 @@ export default function AgentDefaultsSection({ settings, onSave }) {
     setUtilityModelParamsJson(
       userRow.utility_default_model?.model_params?.length
         ? JSON.stringify(userRow.utility_default_model.model_params)
+        : null
+    );
+    setGlobalConfigId(userRow.global_default_config_id ?? null);
+    setGlobalModel(userRow.global_default_model?.model ?? null);
+    setGlobalModelParamsJson(
+      userRow.global_default_model?.model_params?.length
+        ? JSON.stringify(userRow.global_default_model.model_params)
         : null
     );
   };
@@ -160,6 +171,10 @@ export default function AgentDefaultsSection({ settings, onSave }) {
         utility_default_config_id: utilityConfigId,
         utility_default_model: utilityConfigId
           ? buildModelPayload(utilityModel, utilityModelParamsJson)
+          : null,
+        global_default_config_id: globalConfigId,
+        global_default_model: globalConfigId
+          ? buildModelPayload(globalModel, globalModelParamsJson)
           : null,
       },
       'Failed to save session models'
@@ -255,6 +270,19 @@ export default function AgentDefaultsSection({ settings, onSave }) {
             onModelChange={setReviewerModel}
             onModelParamsJsonChange={setReviewerModelParamsJson}
             modelModeRadioName="reviewer-default-model-mode"
+          />
+          <DefaultAgentPicker
+            title="Global session default"
+            description="Default configuration and model for global sessions, including inbound Slack and Telegram threads."
+            inheritLabel="Default builder"
+            inheritModeDescription="Use your builder default configuration and model."
+            configId={globalConfigId}
+            onConfigIdChange={setGlobalConfigId}
+            model={globalModel}
+            modelParamsJson={globalModelParamsJson}
+            onModelChange={setGlobalModel}
+            onModelParamsJsonChange={setGlobalModelParamsJson}
+            modelModeRadioName="global-default-model-mode"
           />
         </div>
         <SectionActions

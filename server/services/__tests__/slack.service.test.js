@@ -2,7 +2,7 @@
  * Integration tests for the admin Slack apps CRUD service.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { feathers } from 'feathers';
+import { feathers, getServiceOptions } from 'feathers';
 import { createTestDb } from '../../test-utils/db.js';
 import { registerSlackService } from '../feathers/slack.service.js';
 
@@ -29,6 +29,46 @@ afterEach(() => vi.unstubAllGlobals());
 
 const service = () => app.service('admin/slack');
 
+async function storedSlackApp(id) {
+  const query = db('integrations').where({ type: 'slack' });
+  if (id != null) query.andWhere({ id });
+  const integration = await query.first();
+  if (!integration) return null;
+  const secrets = await db('slack_integration_secrets')
+    .where({ integration_id: integration.id })
+    .first();
+  let config = {};
+  try {
+    config = JSON.parse(integration.config_json || '{}');
+  } catch {
+    config = {};
+  }
+  return {
+    ...integration,
+    bot_token_encrypted: integration.token_encrypted,
+    ...secrets,
+    ...config,
+    team_id: config.team_id ?? null,
+    team_name: config.team_name ?? null,
+    bot_user_id: config.bot_user_id ?? null,
+    api_app_id: config.api_app_id ?? null,
+    allowed_repo_ids: Array.isArray(config.allowed_repo_ids)
+      ? JSON.stringify(config.allowed_repo_ids)
+      : null,
+  };
+}
+
+async function insertBrokenSlackApp() {
+  const [id] = await db('integrations').insert({
+    type: 'slack',
+    name: 'broken',
+    token_encrypted: 'not-valid-ciphertext',
+    config_json: '{}',
+  });
+  await db('slack_integration_secrets').insert({ integration_id: id });
+  return id;
+}
+
 describe('find', () => {
   it('returns an empty list before any app is saved', async () => {
     expect(await service().find(params)).toEqual([]);
@@ -43,19 +83,139 @@ describe('find', () => {
   });
 });
 
+describe('repository scope', () => {
+  it('stores the repos an app’s global sessions may use and returns them as a list', async () => {
+    const created = await service().create({ name: 'acme', bot_token: 'xoxb-one' }, params);
+    expect(created.allowed_repo_ids).toBeNull();
+
+    const patched = await service().patch(created.id, { allowed_repo_ids: [4, 2, 4] }, params);
+    expect(patched.allowed_repo_ids).toEqual([4, 2]);
+    expect((await service().get(created.id, params)).allowed_repo_ids).toEqual([4, 2]);
+    expect((await service().find(params))[0].allowed_repo_ids).toEqual([4, 2]);
+    expect((await storedSlackApp()).allowed_repo_ids).toBe('[4,2]');
+  });
+
+  it('lifts the limit again with an empty list', async () => {
+    const created = await service().create(
+      { name: 'acme', bot_token: 'xoxb-one', allowed_repo_ids: [1] },
+      params
+    );
+    expect(created.allowed_repo_ids).toEqual([1]);
+    expect(
+      (await service().patch(created.id, { allowed_repo_ids: [] }, params)).allowed_repo_ids
+    ).toBeNull();
+  });
+});
+
+describe('who can manage Slack apps', () => {
+  const member = { provider: 'rest', user: { id: 2, admin: 1 } };
+
+  it('an admin can manage apps', async () => {
+    const created = await service().create({ name: 'acme', bot_token: 'xoxb-one' }, member);
+    expect((await service().get(created.id, member)).name).toBe('acme');
+    await service().patch(created.id, { name: 'renamed' }, member);
+    expect((await service().find(member))[0].name).toBe('renamed');
+    await service().remove(created.id, member);
+    expect(await db('integrations').where({ type: 'slack' }).count({ n: '*' }).first()).toEqual({
+      n: 0,
+    });
+  });
+
+  it('lets server-side calls through without a user', async () => {
+    const created = await service().create({ name: 'acme', bot_token: 'xoxb-one' }, {});
+    expect((await service().find({}))[0].id).toBe(created.id);
+  });
+});
+
+describe('stored secrets are never returned to clients', () => {
+  const SECRETS = {
+    bot_token: 'xoxb-AAAA-bot-secret-ZZZZ',
+    app_token: 'xapp-1-BBBB-app-secret-YYYY',
+  };
+  const expectNoSecrets = (result) => {
+    const json = JSON.stringify(result);
+    for (const value of Object.values(SECRETS)) {
+      expect(json).not.toContain(value);
+      expect(json).not.toContain(value.slice(0, 3));
+      expect(json).not.toContain(value.slice(-3));
+    }
+    for (const field of Object.keys(SECRETS)) {
+      expect(result).not.toHaveProperty(field);
+      expect(result).not.toHaveProperty(`${field}_encrypted`);
+      expect(result[`has_${field}`]).toBe(true);
+    }
+  };
+
+  it('on create, get, find, patch and remove — only whether each one is set', async () => {
+    const created = await service().create({ name: 'acme', ...SECRETS }, params);
+    expectNoSecrets(created);
+    expectNoSecrets(await service().get(created.id, params));
+    expectNoSecrets((await service().find(params))[0]);
+    expectNoSecrets(await service().patch(created.id, { name: 'renamed' }, params));
+    expectNoSecrets(await service().remove(created.id, params));
+  });
+
+  it('say a secret is not set when it is not', async () => {
+    const created = await service().create({ name: 'acme', bot_token: 'xoxb-only' }, params);
+    expect(created).toMatchObject({
+      has_bot_token: true,
+      has_app_token: false,
+    });
+  });
+
+  it('can be replaced through patch, but never read back — or written around the encryption', async () => {
+    const created = await service().create({ name: 'acme', ...SECRETS }, params);
+    const patched = await service().patch(
+      created.id,
+      {
+        bot_token: 'xoxb-NEW-token',
+        bot_token_encrypted: 'plain-injected',
+        has_bot_token: false,
+        app_token_encrypted: 'plain-injected',
+      },
+      params
+    );
+    expect(JSON.stringify(patched)).not.toContain('xoxb-NEW-token');
+    expect(patched.has_bot_token).toBe(true);
+    const internal = await service().get(created.id, {});
+    expect(internal).toMatchObject({
+      bot_token: 'xoxb-NEW-token',
+      app_token: SECRETS.app_token,
+    });
+  });
+
+  it('are not in the result of testing the connection', async () => {
+    const created = await service().create({ name: 'acme', ...SECRETS }, params);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        status: 200,
+        json: async () => ({ ok: true, team: 'T', team_id: 'T1', user: 'bot', user_id: 'U1' }),
+      })
+    );
+    const result = await service().test(created.id, params);
+    for (const value of Object.values(SECRETS)) expect(JSON.stringify(result)).not.toContain(value);
+  });
+
+  it('stay available in plaintext to server-side callers', async () => {
+    const created = await service().create({ name: 'acme', ...SECRETS }, params);
+    expect(await service().get(created.id, {})).toMatchObject(SECRETS);
+  });
+});
+
 describe('create', () => {
   it('stores a named app and encrypts the token', async () => {
     const result = await service().create({ name: 'acme', bot_token: 'xoxb-super-secret' }, params);
 
     expect(result.name).toBe('acme');
-    expect(result.bot_token).toMatch(/•/);
-    expect(result.bot_token).not.toBe('xoxb-super-secret');
+    expect(result.has_bot_token).toBe(true);
+    expect(result).not.toHaveProperty('bot_token');
 
-    const rows = await db('slack_apps').select();
+    const rows = await db('integrations').where({ type: 'slack' }).select();
     expect(rows).toHaveLength(1);
     expect(rows[0].name).toBe('acme');
-    expect(rows[0].bot_token_encrypted).toBeTruthy();
-    expect(rows[0].bot_token_encrypted).not.toContain('xoxb-super-secret');
+    expect(rows[0].token_encrypted).toBeTruthy();
+    expect(rows[0].token_encrypted).not.toContain('xoxb-super-secret');
   });
 
   it('requires a name and token', async () => {
@@ -76,7 +236,7 @@ describe('create', () => {
       params
     );
     expect(result.id).not.toBe(42);
-    const row = await db('slack_apps').first();
+    const row = await storedSlackApp();
     expect(row.nope).toBeUndefined();
   });
 });
@@ -87,7 +247,8 @@ describe('patch', () => {
     const result = await service().patch(created.id, { name: 'eng' }, params);
 
     expect(result.name).toBe('eng');
-    expect(result.bot_token).toMatch(/•/);
+    expect(result.has_bot_token).toBe(true);
+    expect(result).not.toHaveProperty('bot_token');
     const internal = await service().get(created.id, {});
     expect(internal.bot_token).toBe('xoxb-one');
   });
@@ -111,16 +272,13 @@ describe('remove', () => {
   it('deletes the app', async () => {
     const created = await service().create({ name: 'acme', bot_token: 'xoxb-one' }, params);
     await service().remove(created.id, params);
-    expect(await db('slack_apps').select()).toHaveLength(0);
+    expect(await db('integrations').where({ type: 'slack' }).select()).toHaveLength(0);
   });
 });
 
 describe('test', () => {
   it('refuses to call Slack when the stored token cannot be decrypted', async () => {
-    const [id] = await db('slack_apps').insert({
-      name: 'broken',
-      bot_token_encrypted: 'not-valid-ciphertext',
-    });
+    const id = await insertBrokenSlackApp();
     await expect(service().test(id, params)).rejects.toThrow(/No Slack bot token/);
   });
 
@@ -141,8 +299,43 @@ describe('test', () => {
     expect(await service().test(created.id, params)).toMatchObject({
       team: 'Acme',
       user: 'baguette',
+      socket_mode_configured: false,
+      socket_mode_ok: null,
+      socket_mode_error: null,
     });
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer xoxb-one');
+  });
+
+  it('reports missing scopes and Socket Mode token failures without failing the whole test', async () => {
+    const created = await service().create(
+      { name: 'acme', bot_token: 'xoxb-one', app_token: 'xapp-bad' },
+      params
+    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: new Headers({ 'x-oauth-scopes': 'chat:write' }),
+        json: async () => ({
+          ok: true,
+          team: 'Acme',
+          team_id: 'T1',
+          user: 'baguette',
+          user_id: 'U1',
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        json: async () => ({ ok: false, error: 'invalid_auth' }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await service().test(created.id, params);
+    expect(result.team).toBe('Acme');
+    expect(result.missing_scopes).toContain('app_mentions:read');
+    expect(result.socket_mode_configured).toBe(true);
+    expect(result.socket_mode_ok).toBe(false);
+    expect(result.socket_mode_error).toMatch(/invalid_auth/);
   });
 });
 
@@ -155,10 +348,125 @@ describe('internal get', () => {
   });
 
   it('treats an undecryptable token as null rather than throwing', async () => {
-    const [id] = await db('slack_apps').insert({
-      name: 'broken',
-      bot_token_encrypted: 'not-valid-ciphertext',
-    });
+    const id = await insertBrokenSlackApp();
     expect((await service().get(id, {})).bot_token).toBeNull();
+  });
+});
+
+describe('Socket Mode credentials', () => {
+  it('requires a bot_token on create', async () => {
+    await expect(service().create({ name: 'acme' }, params)).rejects.toThrow(
+      /bot_token is required/
+    );
+  });
+
+  it('stores and decrypts an app-level token for Socket Mode', async () => {
+    const created = await service().create(
+      { name: 'acme', bot_token: 'xoxb-one', app_token: 'xapp-one' },
+      params
+    );
+    expect(created.has_app_token).toBe(true);
+    expect(created).not.toHaveProperty('app_token');
+    const internal = await service().get(created.id, {});
+    expect(internal.app_token).toBe('xapp-one');
+    expect(internal.bot_token).toBe('xoxb-one');
+  });
+
+  it('adds an app token to an existing app', async () => {
+    const created = await service().create({ name: 'acme', bot_token: 'xoxb-one' }, params);
+    await service().patch(created.id, { app_token: 'xapp-two' }, params);
+    const internal = await service().get(created.id, {});
+    expect(internal.app_token).toBe('xapp-two');
+  });
+
+  it('reports whether the app is installed in a workspace', async () => {
+    const created = await service().create({ name: 'acme', bot_token: 'xoxb-one' }, params);
+    expect(created.installed).toBe(false);
+
+    await db('integrations')
+      .where({ id: created.id })
+      .update({
+        config_json: JSON.stringify({ team_id: 'T1', team_name: 'Acme' }),
+      });
+    const fetched = await service().get(created.id, params);
+    expect(fetched).toMatchObject({ installed: true, team_name: 'Acme' });
+    const listed = await service().find(params);
+    expect(listed[0].installed).toBe(true);
+  });
+
+  it('keeps install-time fields (workspace, bot user) out of what clients can set', async () => {
+    const created = await service().create(
+      { name: 'acme', bot_token: 'xoxb-one', team_id: 'T9', bot_user_id: 'UX', api_app_id: 'A9' },
+      params
+    );
+    expect(created.team_id).toBeNull();
+    expect(created.bot_user_id).toBeNull();
+    await service()
+      .patch(created.id, { team_id: 'T9' }, params)
+      .catch(() => {});
+    expect((await storedSlackApp()).team_id).toBeNull();
+  });
+});
+
+describe('linkUser', () => {
+  it('connects a Slack user to a Baguette user, and moves the link when asked again', async () => {
+    const created = await service().create({ name: 'acme', bot_token: 'xoxb-one' }, params);
+    const [first] = await db('users').insert({ github_id: 11, username: 'a', status: 'approved' });
+    const [second] = await db('users').insert({ github_id: 12, username: 'b', status: 'approved' });
+
+    await service().linkUser({ slack_app_id: created.id, slack_user_id: 'U1', user_id: first });
+    await service().linkUser({ slack_app_id: created.id, slack_user_id: 'U1', user_id: second });
+
+    const links = await db('slack_user_links');
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatchObject({ slack_user_id: 'U1', user_id: second });
+  });
+
+  it('refuses an unknown Slack app', async () => {
+    await expect(
+      service().linkUser({ slack_app_id: 999, slack_user_id: 'U1', user_id: 1 })
+    ).rejects.toThrow(/not found/);
+  });
+
+  it('is internal: it is not one of the service’s public methods', () => {
+    const { methods } = getServiceOptions(service());
+    expect(methods).toEqual(
+      expect.arrayContaining(['find', 'get', 'create', 'patch', 'remove', 'test'])
+    );
+    expect(methods).not.toContain('linkUser');
+  });
+});
+
+describe('saveIdentity', () => {
+  it('stores who the bot is in its workspace', async () => {
+    const created = await service().create({ name: 'acme', bot_token: 'xoxb-one' }, params);
+    await service().saveIdentity(created.id, {
+      bot_user_id: 'UBOT',
+      team_id: 'T1',
+      team_name: 'Acme',
+      api_app_id: 'A1',
+    });
+    expect(await storedSlackApp()).toMatchObject({
+      bot_user_id: 'UBOT',
+      team_id: 'T1',
+      team_name: 'Acme',
+      api_app_id: 'A1',
+    });
+  });
+
+  it('changes only what it is given', async () => {
+    const created = await service().create({ name: 'acme', bot_token: 'xoxb-one' }, params);
+    await service().saveIdentity(created.id, { bot_user_id: 'UBOT', team_name: 'Acme' });
+    await service().saveIdentity(created.id, { api_app_id: 'A1' });
+    await service().saveIdentity(created.id, {});
+    expect(await storedSlackApp()).toMatchObject({
+      bot_user_id: 'UBOT',
+      team_name: 'Acme',
+      api_app_id: 'A1',
+    });
+  });
+
+  it('is internal: not one of the service’s public methods', () => {
+    expect(getServiceOptions(service()).methods).not.toContain('saveIdentity');
   });
 });

@@ -4,6 +4,8 @@ import { createGitFetchTool } from '../tools/git-fetch.js';
 import { createGitPushTool } from '../tools/git-push.js';
 import { createCurrentSessionInfoMcpTool } from '../tools/current-session-info.js';
 import { createUpdateSessionTool } from '../tools/update-session.js';
+import { createSessionCostTool } from '../tools/session-cost.js';
+import { createSystemStatsTool } from '../tools/system-stats.js';
 import { createPrCommentsTool } from '../tools/pr-comments.js';
 import { createPrMarkCommentViewedTool } from '../tools/pr-mark-comment-viewed.js';
 import { createPrCommentTool } from '../tools/pr-comment.js';
@@ -23,15 +25,20 @@ import { createKillTaskTool } from '../tools/kill-task.js';
 import { createReadTaskOutputTool } from '../tools/read-task-output.js';
 import { createConfigRepoPromptTool } from '../tools/config-repo-prompt.js';
 import { createUploadImageTool } from '../tools/upload-image.js';
+import { createSlackPostMessageTool } from '../tools/slack-post-message.js';
+import { createSlackReadThreadTool } from '../tools/slack-read-thread.js';
+import { createSlackEditMessageTool } from '../tools/slack-edit-message.js';
+import { createSlackReadChannelTool } from '../tools/slack-read-channel.js';
+import { createSlackDownloadFileTool } from '../tools/slack-download-file.js';
 import {
   createDeleteSessionFileTool,
   createListSessionFilesTool,
   createReadSessionFileTool,
   createSaveSessionFileTool,
 } from '../tools/session-files.js';
-import { createSlackPostMessageTool } from '../tools/slack-post-message.js';
 import { createTelegramSendMessageTool } from '../tools/telegram-send-message.js';
 import { createSetTelegramOutboundSendModeTool } from '../tools/set-telegram-outbound-send-mode.js';
+import { isTelegramConversationSession, parseIntegrationContext } from '../lib/telegram.js';
 import { createIssueHandlers } from '../lib/issue-handlers.js';
 import { createCreateIssueTool } from '../tools/create-issue.js';
 import { createUpdateIssueTool } from '../tools/update-issue.js';
@@ -97,6 +104,8 @@ export function buildBuilderAgentTools(
     createGitPushTool(ctx),
     createCurrentSessionInfoMcpTool(ctx),
     createUpdateSessionTool(ctx),
+    createSessionCostTool(ctx),
+    createSystemStatsTool(),
     createPrCommentsTool(ctx),
     createPrMarkCommentViewedTool(ctx),
     createPrCommentTool(ctx),
@@ -125,20 +134,28 @@ export function buildBuilderAgentTools(
     createStartReviewTool(ctx),
     createContinueReviewTool(ctx),
   ];
-  if (slackApps.length) {
-    tools.push(createSlackPostMessageTool(ctx));
+  if (slackApps.length) tools.push(createSlackPostMessageTool(ctx));
+  const context = parseIntegrationContext(session?.integration_context_json);
+  const isSlackConversationSession = context.type === 'slack';
+  // Only Slack global session sessions read Slack and answer from it; other sessions skip the overhead.
+  if (isSlackConversationSession) {
+    tools.push(
+      createSlackEditMessageTool(ctx),
+      createSlackReadThreadTool(ctx),
+      createSlackReadChannelTool(ctx),
+      createSlackDownloadFileTool(ctx)
+    );
   }
-  const isTelegramConversationSession =
-    session?.integration_id != null && Boolean(session?.is_global);
+  const telegramConversation = isTelegramConversationSession(session, telegramIntegrations);
   const includeTelegramSendForConversation =
-    isTelegramConversationSession && telegramOutboundSendMode === 'mcp';
+    telegramConversation && telegramOutboundSendMode === 'mcp';
   if (
     telegramIntegrations.length &&
-    (!isTelegramConversationSession || includeTelegramSendForConversation)
+    (!telegramConversation || includeTelegramSendForConversation)
   ) {
     tools.push(createTelegramSendMessageTool(ctx));
   }
-  if (isTelegramConversationSession) {
+  if (telegramConversation) {
     tools.push(createSetTelegramOutboundSendModeTool(ctx));
   }
   return tools;

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
-import TelegramIcon from './svg/TelegramIcon.jsx';
+import IntegrationIcon from './IntegrationIcon.jsx';
 import { useIntegrationsContext } from '../context/IntegrationsContext.jsx';
+import { integrationDisplayName } from '../utils/integrationDisplay.js';
 
 const SESSION_INTEGRATION_ICON_CLASS = 'w-3 h-3 shrink-0 text-secondary';
 
@@ -10,7 +11,7 @@ const BADGE_CLASS =
 export function SessionIntegrationIcon({ integrationId, className = '' }) {
   const { getIntegrationById } = useIntegrationsContext();
   const integration = integrationId != null ? getIntegrationById(integrationId) : null;
-  const label = integration?.name ?? 'Telegram';
+  const label = integrationDisplayName(integration);
 
   return (
     <span
@@ -18,7 +19,10 @@ export function SessionIntegrationIcon({ integrationId, className = '' }) {
       className="inline-flex shrink-0 items-center"
       data-testid="session-integration-icon"
     >
-      <TelegramIcon className={`${SESSION_INTEGRATION_ICON_CLASS} ${className}`.trim()} />
+      <IntegrationIcon
+        type={integration?.type}
+        className={`${SESSION_INTEGRATION_ICON_CLASS} ${className}`.trim()}
+      />
     </span>
   );
 }
@@ -27,14 +31,14 @@ export function SessionIntegrationIcon({ integrationId, className = '' }) {
 export function SessionIntegrationBadge({ integrationId, to }) {
   const { getIntegrationById } = useIntegrationsContext();
   const integration = integrationId != null ? getIntegrationById(integrationId) : null;
-  const label = integration?.name ?? 'Telegram';
+  const label = integrationDisplayName(integration);
   const className = to
     ? `${BADGE_CLASS} hover:bg-control/80 hover:border-faint transition-colors`
     : BADGE_CLASS;
   const title = to ? `Filter by ${label}` : `Started via ${label}`;
   const content = (
     <>
-      <TelegramIcon className="w-3 h-3 shrink-0" />
+      <IntegrationIcon type={integration?.type} className="w-3 h-3 shrink-0" />
       <span className="truncate max-w-[10rem]">{label}</span>
     </>
   );

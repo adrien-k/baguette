@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { Users, GitBranch, KeyRound, MessageSquare, HardDrive } from 'lucide-react';
+import { Users, GitBranch, KeyRound, HardDrive } from 'lucide-react';
 import { toastError } from '../utils/toastError.jsx';
 import { instanceSettingsService } from '../feathers.js';
 import { useAuth } from '../hooks/useAuth.jsx';
@@ -15,6 +15,7 @@ import {
 import { SettingsSection, SettingsTabHeader } from '../components/SettingsSection.jsx';
 import TextInput from '../components/TextInput.jsx';
 import GithubIcon from '../components/svg/GithubIcon.jsx';
+import SlackIcon from '../components/svg/SlackIcon.jsx';
 import TelegramIcon from '../components/svg/TelegramIcon.jsx';
 import { PRIMARY_BUTTON_SIZED } from '../utils/buttonStyles.js';
 import PublicStorageTab from './admin/PublicStorageTab.jsx';
@@ -25,7 +26,7 @@ const TABS = [
   { id: 'repos', label: 'Repositories', icon: GitBranch },
   { id: 'github', label: 'GitHub App', icon: GithubIcon },
   { id: 'secrets', label: 'Secrets', icon: KeyRound },
-  { id: 'slack', label: 'Slack', icon: MessageSquare },
+  { id: 'slack', label: 'Slack', icon: SlackIcon },
   { id: 'telegram', label: 'Telegram', icon: TelegramIcon },
   { id: 'storage', label: 'Public storage', icon: HardDrive },
 ];

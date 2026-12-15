@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => {
     agentModelPresetsService: makeService(),
     usageModelPricingService: makeService(),
     integrationsService: makeService(),
+    userIntegrationSettingsService: makeService(),
     userTelegramSettingsService: makeService(),
   };
 });
@@ -57,6 +58,7 @@ vi.mock('../../feathers.js', () => ({
   agentModelPresetsService: mocks.agentModelPresetsService,
   usageModelPricingService: mocks.usageModelPricingService,
   integrationsService: mocks.integrationsService,
+  userIntegrationSettingsService: mocks.userIntegrationSettingsService,
   userTelegramSettingsService: mocks.userTelegramSettingsService,
 }));
 
@@ -71,6 +73,7 @@ import {
   agentModelPresetKeys,
   agentWatchKeys,
   integrationKeys,
+  userIntegrationSettingsKeys,
   userTelegramSettingsKeys,
 } from '../keys.js';
 
@@ -343,6 +346,20 @@ describe('sseCacheBridge', () => {
 
       mocks.userTelegramSettingsService.emit(event, { user_id: 1 });
       expect(queryClient.getQueryState(userTelegramSettingsKeys.me()).isInvalidated).toBe(true);
+    }
+  });
+
+  it('invalidates user-integration-settings entries on created and patched events', () => {
+    for (const event of ['created', 'patched']) {
+      queryClient.setQueryData(userIntegrationSettingsKeys.list(), []);
+      expect(queryClient.getQueryState(userIntegrationSettingsKeys.list()).isInvalidated).toBe(
+        false
+      );
+
+      mocks.userIntegrationSettingsService.emit(event, { user_id: 1, integration_id: 3 });
+      expect(queryClient.getQueryState(userIntegrationSettingsKeys.list()).isInvalidated).toBe(
+        true
+      );
     }
   });
 });

@@ -27,6 +27,19 @@ export async function loadConfiguredTelegramIntegrations(app) {
   }
 }
 
+/**
+ * True for a Telegram inbound conversation session (the global session serving a Telegram
+ * topic/chat). Slack-spawned children inherit a Slack `integration_id` without context type and
+ * must not be treated as Telegram conversations.
+ */
+export function isTelegramConversationSession(session, telegramIntegrations = []) {
+  if (!session?.is_global || session?.integration_id == null) return false;
+  const type = parseIntegrationContext(session.integration_context_json).type;
+  if (type === 'slack') return false;
+  if (type === 'telegram') return true;
+  return telegramIntegrations.some((row) => String(row.id) === String(session.integration_id));
+}
+
 /** Safely parse `session.integration_context_json` into a plain object. */
 export function parseIntegrationContext(raw) {
   if (!raw) return {};
@@ -143,17 +156,31 @@ export function createTelegramHelpers(ctx) {
     }
     if (!resolvedChatId && session?.user_id != null) {
       try {
-        const userSettings = await app
-          .service('user-telegram-settings')
-          .getForUser(session.user_id);
-        resolvedChatId = normalizeNonEmptyString(userSettings?.default_chat_id);
+        const perAppService = app.services?.['user-integration-settings'];
+        if (perAppService && integration?.id != null) {
+          const perApp = await perAppService.getForUserAndIntegration(
+            session.user_id,
+            integration.id
+          );
+          resolvedChatId = normalizeNonEmptyString(perApp?.default_chat_id);
+        }
       } catch {
         resolvedChatId = null;
+      }
+      if (!resolvedChatId) {
+        try {
+          const userSettings = await app
+            .service('user-telegram-settings')
+            .getForUser(session.user_id);
+          resolvedChatId = normalizeNonEmptyString(userSettings?.default_chat_id);
+        } catch {
+          resolvedChatId = null;
+        }
       }
     }
     if (!resolvedChatId) {
       throw new Error(
-        'Provide chat_id or configure a Default chat ID in Settings → Integrations (or send a DM to the bot).'
+        'Provide chat_id or configure a Default chat ID in Settings → Telegram (or send a DM to the bot).'
       );
     }
 
