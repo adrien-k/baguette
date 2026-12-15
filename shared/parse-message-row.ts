@@ -1,5 +1,6 @@
 import { normalizeUserPayloadForStorage } from './normalize-user-payload.js';
 import { isBashToolName } from './resolve-bash-command.js';
+import { unwrapMcpMetaToolCall } from './unwrap-mcp-meta-tool.js';
 import type {
   AssistantBlock,
   AssistantMessagePayload,
@@ -67,8 +68,24 @@ export function parseMessageRow(row: SessionMessageRow): ChatMessageView {
       tool_started_at?: string;
       tool_ended_at?: string | null;
     };
-    const kind =
-      call.kind === 'generic' && isBashToolName(call.name) ? ('bash' as const) : call.kind;
+    const unwrapped = unwrapMcpMetaToolCall(call.name, call.args ?? {});
+    let kind = call.kind === 'generic' && isBashToolName(call.name) ? ('bash' as const) : call.kind;
+    const name = unwrapped.name || call.name;
+    let args = unwrapped.args;
+    const short =
+      (typeof args.tool === 'string' && args.tool) || name.replace(/^mcp__baguette__/, '');
+    if (short === 'AskUserQuestions' || short === 'AskUserQuestion') {
+      kind = 'ask_user';
+      args = { questions: Array.isArray(args.questions) ? args.questions : [] };
+    } else if (
+      kind === 'generic' &&
+      (name === 'call_mcp_tool' ||
+        name === 'mcp' ||
+        name.startsWith('mcp__') ||
+        name.startsWith('mcp_'))
+    ) {
+      kind = 'mcp';
+    }
     const startedAt =
       call.started_at ??
       call.tool_started_at ??
@@ -81,12 +98,12 @@ export function parseMessageRow(row: SessionMessageRow): ChatMessageView {
       ...meta,
       type: 'tool_call',
       kind,
-      name: call.name,
+      name,
       status: call.status,
       started_at: startedAt,
       ended_at: endedAt ?? null,
       result: call.result ?? null,
-      args: call.args ?? {},
+      args,
       call_id:
         (typeof call.id === 'string' ? call.id : null) ??
         (typeof call.call_id === 'string' ? call.call_id : null) ??

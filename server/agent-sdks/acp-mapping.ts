@@ -18,6 +18,7 @@ import {
   baguetteMcpShortName,
   isBaguetteMcpToolName,
 } from '../../shared/baguette-mcp-tool-names.js';
+import { unwrapMcpMetaToolCall } from '../../shared/unwrap-mcp-meta-tool.js';
 import type { ToolCallBuilders } from '../../shared/message-stream-writer.ts';
 
 export type Dict = Record<string, unknown>;
@@ -724,9 +725,13 @@ export function mapAcpUpdate(
         title: update.title,
         kind: update.kind,
       });
-      const canonical = canonicalizeAcpToolName(rawName);
       const rawArgs = (update as { args?: unknown }).args;
-      const input = asInput(update.rawInput ?? rawArgs);
+      const unwrapped = unwrapMcpMetaToolCall(
+        canonicalizeAcpToolName(rawName),
+        asInput(update.rawInput ?? rawArgs)
+      );
+      const canonical = canonicalizeAcpToolName(unwrapped.name);
+      const input = unwrapped.args;
       const status = update.status ?? 'in_progress';
 
       if (PLAN_TOOL_NAMES.has(rawName) || PLAN_TOOL_NAMES.has(canonical)) {
@@ -758,9 +763,15 @@ export function mapAcpUpdate(
         typeof update.name === 'string' && update.name.trim()
           ? update.name.trim()
           : (trackedMeta?.name ?? '');
-      const canonical = rawName ? canonicalizeAcpToolName(rawName) : undefined;
       const rawArgs = (update as { args?: unknown }).args;
-      const updateInput = asInput(update.rawInput ?? rawArgs);
+      const unwrappedUpdate = unwrapMcpMetaToolCall(
+        rawName ? canonicalizeAcpToolName(rawName) : '',
+        asInput(update.rawInput ?? rawArgs)
+      );
+      const canonical = unwrappedUpdate.name
+        ? canonicalizeAcpToolName(unwrappedUpdate.name)
+        : undefined;
+      const updateInput = unwrappedUpdate.args;
       const mergedInput =
         trackedMeta?.input && Object.keys(updateInput).length === 0
           ? trackedMeta.input
@@ -834,8 +845,9 @@ export function acpBuildToolCallStart(
   args: Dict = {},
   startedAt: string = new Date().toISOString()
 ): ToolCallPayload {
-  const canonical = canonicalizeAcpToolName(name);
-  const kind = acpToolKindFromName(canonical, undefined, args);
+  const unwrapped = unwrapMcpMetaToolCall(canonicalizeAcpToolName(name), args);
+  const canonical = canonicalizeAcpToolName(unwrapped.name);
+  const kind = acpToolKindFromName(canonical, undefined, unwrapped.args);
   return {
     type: 'tool_call',
     id: callId,
@@ -845,7 +857,7 @@ export function acpBuildToolCallStart(
     started_at: startedAt,
     ended_at: null,
     result: null,
-    args: mapAcpToolArgs(kind, canonical, args),
+    args: mapAcpToolArgs(kind, canonical, unwrapped.args),
   } as ToolCallPayload;
 }
 
@@ -860,8 +872,12 @@ export function acpBuildToolCallComplete(
     endedAt?: string;
   } = {}
 ): ToolCallPayload {
-  const finalName = canonicalizeAcpToolName(opts.name ?? prev.name);
-  const effectiveArgs = opts.args ?? (prev.args as Dict);
+  const unwrapped = unwrapMcpMetaToolCall(
+    canonicalizeAcpToolName(opts.name ?? prev.name),
+    opts.args ?? (prev.args as Dict)
+  );
+  const finalName = canonicalizeAcpToolName(unwrapped.name);
+  const effectiveArgs = unwrapped.args;
   const kind = acpToolKindFromName(finalName, undefined, effectiveArgs);
   let status: ToolCallPayload['status'] = 'completed';
   if (opts.isError || opts.toolCallStatus === 'error' || opts.toolCallStatus === 'failed') {
@@ -878,7 +894,7 @@ export function acpBuildToolCallComplete(
     name: finalName,
     status,
     ended_at: opts.endedAt ?? new Date().toISOString(),
-    args: mapAcpToolArgs(kind, finalName, opts.args ?? (prev.args as Dict)),
+    args: mapAcpToolArgs(kind, finalName, effectiveArgs),
     result: mapAcpToolResult(kind, opts.rawResult, {
       isError: status === 'error',
     }),

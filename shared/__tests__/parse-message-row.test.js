@@ -155,6 +155,45 @@ describe('parseMessageRow', () => {
     expect(view.status).toBe('completed');
   });
 
+  it('rewrites persisted generic call_mcp_tool rows to baguette MCP', () => {
+    const view = parseMessageRow({
+      id: 8,
+      session_id: 2,
+      type: 'tool_call',
+      subtype: null,
+      message_json: JSON.stringify({
+        type: 'tool_call',
+        kind: 'generic',
+        name: 'call_mcp_tool',
+        status: 'completed',
+        args: {
+          label: 'call_mcp_tool',
+          detail: null,
+          input: {
+            Arguments: { label: 'run-e2e', args: ['e2e/slack.spec.js'] },
+            ServerName: 'baguette',
+            ToolName: 'RunTask',
+          },
+        },
+        result: {
+          status: 'ok',
+          error_message: null,
+          content: '{"ok":true,"taskId":84}',
+        },
+      }),
+      ...baseRow,
+      tool_status: 'completed',
+    });
+    expect(view.type).toBe('tool_call');
+    expect(view.kind).toBe('mcp');
+    expect(view.name).toBe('mcp__baguette__RunTask');
+    expect(view.args).toEqual({
+      tool: 'RunTask',
+      label: 'run-e2e',
+      args: ['e2e/slack.spec.js'],
+    });
+  });
+
   it('hides tool-result carrier user rows', () => {
     const view = parseMessageRow({
       id: 5,

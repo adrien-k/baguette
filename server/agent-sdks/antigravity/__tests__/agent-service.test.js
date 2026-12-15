@@ -405,6 +405,21 @@ describe('Antigravity on AcpProcessDriver + GenericAgentService', () => {
       sessionId: 'acp-new-1',
       update: {
         sessionUpdate: 'tool_call',
+        toolCallId: 'tc-mcp-nested',
+        name: 'call_mcp_tool',
+        rawInput: {
+          input: {
+            ServerName: 'baguette',
+            ToolName: 'RunTask',
+            Arguments: { label: 'run-e2e' },
+          },
+        },
+      },
+    });
+    emit({
+      sessionId: 'acp-new-1',
+      update: {
+        sessionUpdate: 'tool_call',
         toolCallId: 'tc-mcp-1',
         name: 'call_mcp_tool',
         rawInput: {
@@ -426,11 +441,13 @@ describe('Antigravity on AcpProcessDriver + GenericAgentService', () => {
     await driver.close();
 
     expect(bridge.consumeToolResult).toHaveBeenCalledWith('GitPush');
-    expect(updates[0].update.name).toBe('mcp__baguette__GitPush');
+    expect(updates[0].update.name).toBe('mcp__baguette__RunTask');
+    expect(updates[0].update.rawInput).toEqual({ label: 'run-e2e' });
     expect(updates[1].update.name).toBe('mcp__baguette__GitPush');
-    expect(updates[1].update.rawOutput).toEqual([{ type: 'text', text: '{"ok":true}' }]);
+    expect(updates[2].update.name).toBe('mcp__baguette__GitPush');
+    expect(updates[2].update.rawOutput).toEqual([{ type: 'text', text: '{"ok":true}' }]);
 
-    const [startOp] = mapAcpUpdate(updates[0].update);
+    const [startOp] = mapAcpUpdate(updates[1].update);
     expect(startOp).toMatchObject({
       op: 'tool_start',
       name: 'mcp__baguette__GitPush',

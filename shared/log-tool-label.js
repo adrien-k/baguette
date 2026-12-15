@@ -1,4 +1,5 @@
 import { isBashToolName, resolveBashCommand } from './resolve-bash-command.js';
+import { unwrapMcpMetaToolCall } from './unwrap-mcp-meta-tool.js';
 
 /**
  * Human-readable tool label for logs and debug views (chat uses richer blocks).
@@ -7,9 +8,13 @@ import { isBashToolName, resolveBashCommand } from './resolve-bash-command.js';
  */
 export function logToolDisplayName(name, args = {}) {
   const input = args && typeof args === 'object' ? args : {};
-  if (name === 'mcp') {
-    const toolName = input.toolName ?? input.tool ?? 'tool';
-    const namespace = input.namespace ?? input.server;
+  const unwrapped = unwrapMcpMetaToolCall(name, input);
+  if (unwrapped.name.startsWith('mcp__baguette__')) {
+    return `MCP · Baguette · ${unwrapped.name.slice('mcp__baguette__'.length)}`;
+  }
+  if (name === 'mcp' || name === 'call_mcp_tool') {
+    const toolName = unwrapped.args.tool ?? input.toolName ?? input.tool ?? 'tool';
+    const namespace = input.namespace ?? input.server ?? input.ServerName;
     if (namespace) return `MCP · ${namespace} · ${toolName}`;
     return `MCP · ${toolName}`;
   }

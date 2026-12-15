@@ -11,6 +11,7 @@ import {
   baguetteMcpShortName,
   isBaguetteMcpToolName,
 } from '../../../shared/baguette-mcp-tool-names.js';
+import { unwrapMcpMetaToolCall } from '../../../shared/unwrap-mcp-meta-tool.js';
 import { isGlobalSession } from '../../../shared/session-scope.js';
 import type { AgentSessionRow } from '../../services/feathers/agent-service-types.ts';
 import type {
@@ -194,29 +195,18 @@ export class AcpProcessDriver implements AgentDriver {
     if (isBaguetteMcpToolName(normalizedName)) {
       return baguetteMcpShortName(normalizedName);
     }
-    if (
-      (name === 'call_mcp_tool' || !name) &&
-      rawInput &&
-      typeof rawInput === 'object' &&
-      !Array.isArray(rawInput)
-    ) {
-      const rec = rawInput as Record<string, unknown>;
-      if (rec.ServerName === 'baguette' && typeof rec.ToolName === 'string' && rec.ToolName) {
-        return rec.ToolName;
-      }
+    const unwrapped = unwrapMcpMetaToolCall(name, rawInput);
+    if (unwrapped.name.startsWith('mcp__baguette__')) {
+      return baguetteMcpShortName(unwrapped.name);
     }
     return null;
   }
 
   private unwrapBaguetteCallMcpInput(rawInput: unknown): Record<string, unknown> | null {
-    if (!rawInput || typeof rawInput !== 'object' || Array.isArray(rawInput)) return null;
-    const rec = rawInput as Record<string, unknown>;
-    if (rec.ServerName !== 'baguette' || typeof rec.ToolName !== 'string') return null;
-    const args = rec.Arguments;
-    if (args && typeof args === 'object' && !Array.isArray(args)) {
-      return args as Record<string, unknown>;
-    }
-    return {};
+    const unwrapped = unwrapMcpMetaToolCall('call_mcp_tool', rawInput);
+    if (!unwrapped.name.startsWith('mcp__baguette__')) return null;
+    const { tool: _tool, ...fields } = unwrapped.args;
+    return fields;
   }
 
   private handleIncomingNotification(notification: SessionNotification): void {
@@ -233,17 +223,15 @@ export class AcpProcessDriver implements AgentDriver {
         const baguetteTool = this.extractBaguetteToolName(name, rawInput);
         if (baguetteTool) {
           this.baguetteToolNameById.set(toolCallId, baguetteTool);
-          if (name === 'call_mcp_tool') {
-            const unwrapped = this.unwrapBaguetteCallMcpInput(rawInput);
-            effective = {
-              ...notification,
-              update: {
-                ...update,
-                name: `mcp__baguette__${baguetteTool}`,
-                ...(unwrapped ? { rawInput: unwrapped } : {}),
-              } as SessionNotification['update'],
-            };
-          }
+          const unwrapped = this.unwrapBaguetteCallMcpInput(rawInput);
+          effective = {
+            ...notification,
+            update: {
+              ...update,
+              name: `mcp__baguette__${baguetteTool}`,
+              ...(unwrapped ? { rawInput: unwrapped } : {}),
+            } as SessionNotification['update'],
+          };
         }
       } else if (update.sessionUpdate === 'tool_call_update' && typeof toolCallId === 'string') {
         const origName = (update as { name?: string }).name;
@@ -255,14 +243,9 @@ export class AcpProcessDriver implements AgentDriver {
           this.baguetteToolNameById.get(toolCallId) ?? this.extractBaguetteToolName(name, rawInput);
         if (baguetteTool) {
           const patch: Record<string, unknown> = {};
-          if (
-            origName === 'call_mcp_tool' ||
-            this.toolNameById.get(toolCallId) === 'call_mcp_tool'
-          ) {
-            patch.name = `mcp__baguette__${baguetteTool}`;
-            const unwrapped = this.unwrapBaguetteCallMcpInput(rawInput);
-            if (unwrapped) patch.rawInput = unwrapped;
-          }
+          patch.name = `mcp__baguette__${baguetteTool}`;
+          const unwrapped = this.unwrapBaguetteCallMcpInput(rawInput);
+          if (unwrapped) patch.rawInput = unwrapped;
           if (this.mcpBridge && (update as { rawOutput?: unknown }).rawOutput == null) {
             const captured = this.mcpBridge.consumeToolResult(baguetteTool);
             if (captured) {

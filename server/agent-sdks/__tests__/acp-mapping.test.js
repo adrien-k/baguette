@@ -294,6 +294,22 @@ describe('unified acp-mapping', () => {
       args: { tool: 'get_issue', number: 42 },
     });
 
+    const baguetteCallMcp = builders.buildToolCallStart(
+      'tc-call-mcp-baguette',
+      'call_mcp_tool',
+      {
+        ServerName: 'baguette',
+        ToolName: 'RunTask',
+        Arguments: { label: 'run-e2e', args: ['e2e/foo.spec.js'] },
+      },
+      '2026-11-22T00:00:00.000Z'
+    );
+    expect(baguetteCallMcp).toMatchObject({
+      kind: 'mcp',
+      name: 'mcp__baguette__RunTask',
+      args: { tool: 'RunTask', label: 'run-e2e', args: ['e2e/foo.spec.js'] },
+    });
+
     expect(acpTurnResultOps('error', 'boom')).toEqual([
       {
         op: 'turn_result',

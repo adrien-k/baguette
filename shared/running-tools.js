@@ -6,6 +6,7 @@ import { findLastTurnStartIndex } from './turn-model.js';
 import { isInteractiveDockToolCall } from './interactive-tools-dock.js';
 import { toolCallViewId } from './tool-dock-ids.js';
 import { isBashToolName, resolveBashCommand } from './resolve-bash-command.js';
+import { unwrapMcpMetaToolCall } from './unwrap-mcp-meta-tool.js';
 
 function stripWorktreePath(filePath, sessionPath) {
   if (!filePath || !sessionPath) return filePath;
@@ -18,14 +19,14 @@ function stripWorktreePath(filePath, sessionPath) {
 
 function normalizeBlock(block) {
   // The block's `name` is already canonical PascalCase (the typed row stores
-  // it that way). The MCP meta-tool is the one exception: it was historically
-  // stored under the bare `mcp` name with the real tool nested inside the
-  // args payload.
-  if (block.name === 'mcp') {
-    const toolName = block.input?.toolName ?? block.input?.tool ?? 'mcp';
+  // it that way). Meta-tools (`mcp`, `call_mcp_tool`) nest the real tool in args.
+  const unwrapped = unwrapMcpMetaToolCall(block.name, block.input ?? {});
+  if (unwrapped.name.startsWith('mcp__baguette__') || unwrapped.name === 'mcp') {
+    const { tool, ...input } = unwrapped.args;
+    const toolName = tool ?? unwrapped.name.replace(/^mcp__baguette__/, '') ?? 'mcp';
     return {
       name: `mcp__baguette__${toolName}`,
-      input: block.input?.args ?? block.input ?? {},
+      input,
     };
   }
   return { name: block.name, kind: block.kind, input: block.input ?? {} };
@@ -181,7 +182,10 @@ function isPinnableRunningToolCallView(msg) {
   if (!isRunningToolCallView(msg)) return false;
   if (msg.kind === 'bash' || msg.name === 'Bash' || isBashToolName(msg.name)) return true;
   if (msg.kind === 'mcp') {
-    const tool = msg.args?.tool ?? msg.args?.toolName;
+    const tool =
+      msg.args?.tool ??
+      msg.args?.toolName ??
+      String(msg.name || '').replace(/^mcp__baguette__/, '');
     return tool === 'RunTask' || tool === 'AwaitDetachedTask';
   }
   return false;
