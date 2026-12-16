@@ -185,7 +185,7 @@ function SlackCard({ session, readonly }) {
             <>
               <span className="min-w-0 flex-1 break-words text-secondary">
                 {slack.allowed.length ? slack.allowed.join(', ') : '—'}
-                <SlackHelp help="Other people the owner allowed to talk to it in the threads it serves. Everyone else is ignored." />
+                <SlackHelp help="Other people the owner allowed to talk to it in the threads it serves. They still need to tag the bot or say baguette. Everyone else is ignored." />
               </span>
               {!readonly && (
                 <button

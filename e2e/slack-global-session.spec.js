@@ -296,7 +296,7 @@ test.describe('Slack global session', () => {
       }
     });
 
-    test('keeps talking in a served thread without a tag, or by saying "baguette"', async ({
+    test('ignores untagged talk in a served thread, and answers when addressed by name', async ({
       page,
     }) => {
       const { slackApp } = await janWorld(page);
@@ -304,20 +304,22 @@ test.describe('Slack global session', () => {
       await sendEvent(page.request, slackApp, mention('UJAN', 'C1', thread, ask()));
       await expectAnswers(page.request, 'C1', thread);
 
+      const mark = (await slackCalls(page.request)).length;
       await sendEvent(page.request, slackApp, threadMessage('UJAN', 'C1', thread, ask('untagged')));
-      await expectAnswers(page.request, 'C1', thread, 2);
+      await expectSilence(page.request, mark);
+      expect(await userMessagesOf((await soleGlobalSession(slackApp)).id)).toHaveLength(1);
 
       await sendEvent(
         page.request,
         slackApp,
         threadMessage('UJAN', 'C1', thread, `baguette, ${ask('by name')}`)
       );
-      await expectAnswers(page.request, 'C1', thread, 3);
+      await expectAnswers(page.request, 'C1', thread, 2);
 
       const globalSession = await soleGlobalSession(slackApp);
       const messages = (await userMessagesOf(globalSession.id)).map(textOf);
-      expect(messages[1]).toContain('Untagged message');
-      expect(messages[2]).not.toContain('Untagged message');
+      expect(messages[1]).not.toContain('Untagged message');
+      expect(messages[1]).toContain('by name');
     });
 
     test('starts talking in a new thread of the same channel with "baguette" at the top level', async ({
@@ -411,7 +413,11 @@ test.describe('Slack global session', () => {
           { ts: nextTs(), user: 'UEVA', text: 'fresh remark from Eva' },
         ],
       });
-      await sendEvent(page.request, slackApp, threadMessage('UJAN', channel, thread, ask('more')));
+      await sendEvent(
+        page.request,
+        slackApp,
+        threadMessage('UJAN', channel, thread, `baguette, ${ask('more')}`)
+      );
       await expectAnswers(page.request, channel, thread, 2);
 
       const globalSession = await soleGlobalSession(slackApp);
@@ -514,7 +520,11 @@ test.describe('Slack global session', () => {
       await expect(page.getByText('@eva')).toBeVisible();
 
       // Allowed: heard in the thread the global session serves, labelled as an allowed person.
-      await sendEvent(page.request, slackApp, threadMessage('UEVA', 'C1', thread, ask('as Eva')));
+      await sendEvent(
+        page.request,
+        slackApp,
+        threadMessage('UEVA', 'C1', thread, `baguette, ${ask('as Eva')}`)
+      );
       await expectAnswers(page.request, 'C1', thread, 2);
       const received = (await userMessagesOf(globalSession.id)).map(textOf);
       expect(received.at(-1)).toContain('allowed to talk to you');
@@ -572,12 +582,12 @@ test.describe('Slack global session', () => {
       expect((await userMessagesOf(jans.id)).map(textOf).join('\n')).not.toContain('from Bob');
       expect((await userMessagesOf(bobs.id)).map(textOf).join('\n')).not.toContain('from Jan');
 
-      // Jan's untagged follow-up in thread1 goes only to Jan's session.
+      // Jan's follow-up in thread1 (addressed by name) goes only to Jan's session.
       await devLogin(page, 'dev');
       await sendEvent(
         page.request,
         slackApp,
-        threadMessage('UJAN', 'C1', thread1, ask('follow-up'))
+        threadMessage('UJAN', 'C1', thread1, `baguette, ${ask('follow-up')}`)
       );
       await expectAnswers(page.request, 'C1', thread1, 2);
       expect(await userMessagesOf(bobs.id)).toHaveLength(1);
@@ -683,7 +693,7 @@ test.describe('Slack global session', () => {
       await expectSilence(page.request, before);
 
       // Slack redelivers an event it thinks was lost: handled once.
-      const repeated = threadMessage('UJAN', 'C1', thread, ask('once'));
+      const repeated = threadMessage('UJAN', 'C1', thread, `baguette, ${ask('once')}`);
       await sendEvent(page.request, slackApp, repeated, { eventId: `EvRepeat${RUN}` });
       await sendEvent(page.request, slackApp, repeated, { eventId: `EvRepeat${RUN}` });
       await expectAnswers(page.request, 'C1', thread, 2);

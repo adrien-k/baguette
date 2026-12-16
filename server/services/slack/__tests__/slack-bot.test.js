@@ -69,6 +69,7 @@ const talk = (overrides = {}) => ({
     ...overrides,
   },
 });
+const addressedTalk = (overrides = {}) => talk({ text: 'baguette, also add tests', ...overrides });
 
 /** An owner linked to Slack, a bot, and a stand-in for the CreateSession tool. */
 async function world({ linked = true, createFails = null } = {}) {
@@ -371,13 +372,20 @@ describe('one global session for every thread', () => {
     });
   });
 
-  it('lets the owner keep talking in a served thread without tagging', async () => {
+  it('ignores untagged talk in a served thread', async () => {
     const w = await world();
     const sessionId = await w.globalSessionInThread();
     await w.bot.handleEventCallback(w.slackApp, talk());
+    expect(w.messages).toHaveLength(0);
+    expect(w.bot.replyTarget(sessionId)).toBeNull();
+  });
+
+  it('delivers a served-thread follow-up only when addressed', async () => {
+    const w = await world();
+    const sessionId = await w.globalSessionInThread();
+    await w.bot.handleEventCallback(w.slackApp, addressedTalk());
     expect(w.messages).toHaveLength(1);
-    expect(w.messageText()).toContain('Untagged message');
-    expect(w.messageJson().slack.untagged).toBe(true);
+    expect(w.messageJson().slack.untagged).toBe(false);
     expect(w.bot.replyTarget(sessionId)).toEqual({ channel: 'C1', threadTs: '5.5' });
   });
 
@@ -392,15 +400,6 @@ describe('one global session for every thread', () => {
     const w = await world();
     await w.bot.handleEventCallback(w.slackApp, talk({ text: 'baguette, any news?' }));
     expect(w.toolCalls).toHaveLength(1);
-  });
-
-  it('tells the agent to answer an untagged message only when it should', async () => {
-    const w = await world();
-    const sessionId = await w.globalSessionInThread();
-    await w.bot.handleEventCallback(w.slackApp, talk());
-    expect(w.messageText()).toContain('Answer with SlackPostMessage only if it is meant for you');
-    await w.finishTurn(sessionId, 'Not for me');
-    expect(markdownPosts()).toHaveLength(0);
   });
 });
 
@@ -441,7 +440,7 @@ describe('who it listens to', () => {
 
     await w.bot.handleEventCallback(
       w.slackApp,
-      talk({ user: 'UFRIEND', ts: '6.2', text: 'can you check the build?' })
+      addressedTalk({ user: 'UFRIEND', ts: '6.2', text: 'baguette, can you check the build?' })
     );
 
     expect(w.messages).toHaveLength(1);
@@ -466,7 +465,7 @@ describe('delivery while the global session is busy', () => {
     const w = await world();
     await w.globalSessionInThread({ status: 'running' });
     await db('agents').update({ status: 'running' });
-    await w.bot.handleEventCallback(w.slackApp, talk());
+    await w.bot.handleEventCallback(w.slackApp, addressedTalk());
     expect(w.messages[0].data.force).toBe(true);
     expect(w.messageText()).toContain('middle of a turn');
   });
@@ -475,7 +474,7 @@ describe('delivery while the global session is busy', () => {
     const w = await world();
     const sessionId = await w.globalSessionInThread();
     await db('sessions').where({ id: sessionId }).update({ status: 'provisioning' });
-    await w.bot.handleEventCallback(w.slackApp, talk());
+    await w.bot.handleEventCallback(w.slackApp, addressedTalk());
     expect(w.messages).toHaveLength(0);
     expect(w.queued).toHaveLength(1);
     expect(JSON.parse(w.queued[0].data.message_json).message.content).toContain('queued');
@@ -486,10 +485,10 @@ describe('delivery while the global session is busy', () => {
     const w = await world();
     const sessionId = await w.globalSessionInThread({ threadTs: '5.5' });
     await insertThread(db, sessionId, { thread_ts: '8.8' });
-    await w.bot.handleEventCallback(w.slackApp, talk());
+    await w.bot.handleEventCallback(w.slackApp, addressedTalk());
     await w.bot.handleEventCallback(
       w.slackApp,
-      talk({ thread_ts: '8.8', ts: '8.9', text: 'me too' })
+      addressedTalk({ thread_ts: '8.8', ts: '8.9', text: 'baguette, me too' })
     );
     await w.finishTurn(sessionId, 'Both noted.');
     expect(markdownPosts()).toHaveLength(0);
@@ -500,7 +499,7 @@ describe('delivery while the global session is busy', () => {
     const w = await world();
     await w.globalSessionInThread();
     await db('agents').delete(); // no builder agent
-    await w.bot.handleEventCallback(w.slackApp, talk());
+    await w.bot.handleEventCallback(w.slackApp, addressedTalk());
     expect(slack.postMessage.mock.calls.at(-1)[1].text).toMatch(/isn't available/);
   });
 });
@@ -516,7 +515,7 @@ describe('answers', () => {
   it('posts nothing for a turn that answers a Slack message — the reply is the agent’s SlackPostMessage call', async () => {
     const w = await world();
     const sessionId = await w.globalSessionInThread();
-    await w.bot.handleEventCallback(w.slackApp, talk());
+    await w.bot.handleEventCallback(w.slackApp, addressedTalk());
 
     await w.finishTurn(sessionId, 'The key is sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789');
 
@@ -528,7 +527,7 @@ describe('answers', () => {
   it('keeps the reply target armed when a turn that said nothing ends (an older turn finishing)', async () => {
     const w = await world();
     const sessionId = await w.globalSessionInThread();
-    await w.bot.handleEventCallback(w.slackApp, talk());
+    await w.bot.handleEventCallback(w.slackApp, addressedTalk());
 
     await w.finishTurn(sessionId, null); // the older turn's completion arrives first
     expect(markdownPosts()).toHaveLength(0);
@@ -542,7 +541,7 @@ describe('answers', () => {
   it('retires the reply target once the turn that answered through it ends', async () => {
     const w = await world();
     const sessionId = await w.globalSessionInThread();
-    await w.bot.handleEventCallback(w.slackApp, talk());
+    await w.bot.handleEventCallback(w.slackApp, addressedTalk());
     expect(w.bot.replyTarget(sessionId, 'turn-1')).toEqual({ channel: 'C1', threadTs: '5.5' });
 
     // A SlackPostMessage that resolved through the target answered the message in that turn.
@@ -560,7 +559,7 @@ describe('answers', () => {
     try {
       const w = await world();
       const sessionId = await w.globalSessionInThread();
-      await w.bot.handleEventCallback(w.slackApp, talk());
+      await w.bot.handleEventCallback(w.slackApp, addressedTalk());
       expect(w.bot.replyTarget(sessionId)).not.toBeNull();
 
       vi.setSystemTime(Date.now() + 31 * 60 * 1000);
@@ -575,7 +574,7 @@ describe('answers', () => {
   it('clears the working status when the turn ends', async () => {
     const w = await world();
     const sessionId = await w.globalSessionInThread();
-    await w.bot.handleEventCallback(w.slackApp, talk());
+    await w.bot.handleEventCallback(w.slackApp, addressedTalk());
     await w.finishTurn(sessionId, 'Done');
     expect(slack.setThreadStatus).toHaveBeenLastCalledWith(
       'xoxb-test',

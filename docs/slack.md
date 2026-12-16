@@ -35,10 +35,9 @@ whoever tagged first; someone else tagging in it is ignored unless the owner all
   Baguette account (repos, GitHub token, agent defaults), so allow people you trust. Messages from
   allowed people are marked as such: it helps with the owner's work but never runs
   dangerous or destructive actions on their word.
-- **When it listens.** To a tag, or a message that says "baguette". In a thread the Slack global session
-  already serves, the owner and allowed people can also just keep talking without a tag; the
-  global session answers only if the message is meant for it (otherwise it stays silent). Channel
-  chatter and DMs are ignored. Untagged messages need the `message.channels` and `message.groups`
+- **When it listens.** To a tag, or a message that says "baguette". Follow-ups in a thread the Slack
+  global session already serves are ignored unless they address it that way. Channel chatter and DMs
+  are ignored. Addressing by name (without a tag) needs the `message.channels` and `message.groups`
   bot events (README, step 4).
 - **Which model.** It works without any model setup. The Slack global session and the sessions it
   starts use your default builder model (Settings → Agent) when you set one, otherwise the newest
@@ -57,7 +56,7 @@ whoever tagged first; someone else tagging in it is ignored unless the owner all
   with the `agent_session_stopped` event it also has a **Stop** button that interrupts the Slack global session —
   owner only).
 - **In the session chat.** Messages that come from Slack appear in the Slack global session's chat labelled
-  "Slack (name)" (with "allowed person" / "not tagged" notes); the Slack context the agent also
+  "Slack (name)" (with an "allowed person" note when relevant); the Slack context the agent also
   received is collapsed under the message.
 - **Full context with every message.** Whatever you send arrives with a "Slack context" block: who
   wrote it (name and mention), the channel (name, topic, purpose), the thread (`channel` and

@@ -369,7 +369,7 @@ export function createSlackBot(app) {
 
   // ── Events ──────────────────────────────────────────────────────────────────────────────
 
-  /** A message in a channel: tagged / "baguette" (`addressed`), or untagged talk in a thread. */
+  /** A message in a channel addressed to the bot: tagged (`app_mention`) or "baguette". */
   async function handleMessage({ slackApp, event, text, addressed }) {
     const threadTs = event.thread_ts ?? event.ts;
     const { routes, sender, serving } = await routesFor({ slackApp, event, threadTs, addressed });
@@ -457,9 +457,10 @@ export function createSlackBot(app) {
     const text = String(event.text ?? '');
     // A tag also fires app_mention, which handles it — don't process it twice.
     if (botId && text.includes(`<@${botId}`)) return;
-    // Saying "baguette" addresses the bot, same as a tag; other talk counts only in a thread.
+    // Saying "baguette" addresses the bot, same as a tag. Follow-ups in a thread it already
+    // serves are ignored unless they address it that way.
     const addressed = mentionsWord(text, BOT_NAME);
-    if (!addressed && !event.thread_ts) return;
+    if (!addressed) return;
     await handleMessage({ slackApp, event, text, addressed });
   }
 
