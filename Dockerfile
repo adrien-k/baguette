@@ -76,7 +76,8 @@ RUN curl -fsSL "https://github.com/coder/code-server/releases/download/v${CODE_S
 
 # Codex ACP adapter (`codex-acp`) bundles a compatible Codex CLI. npm only links bins of the
 # packages named on the install line, so expose the nested @openai/codex as `codex` on PATH manually.
-RUN npm install -g @anthropic-ai/claude-code@2.1.310 @agentclientprotocol/codex-acp@2.13.0 playwright \
+# pnpm is on PATH for session `.baguette.yaml` init/tasks (disk cache); the app itself uses npm.
+RUN npm install -g pnpm @anthropic-ai/claude-code@2.1.310 @agentclientprotocol/codex-acp@2.13.0 playwright \
     && ln -s /usr/local/lib/node_modules/@agentclientprotocol/codex-acp/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex
 
 # Install Antigravity CLI (agy)
