@@ -13,11 +13,18 @@ export const AGENT_MODEL_PRICING_DOC_URL = 'https://cursor.com/docs/models-and-p
 
 export const OPENROUTER_PRICING_DOC_URL = 'https://openrouter.ai/models';
 
+/** Official provider pricing pages agents can fetch for fresh list prices. */
+export const PROVIDER_PRICING_DOC_URLS = [
+  'https://developers.openai.com/api/docs/pricing',
+  'https://cloud.google.com/model-garden/pricing',
+  'https://platform.claude.com/docs/en/about-claude/pricing',
+];
+
 /** Opening prompt for a Global session that fills missing usage model prices. */
 export const FIX_MODEL_PRICING_PROMPT = [
   'Missing model prices were found on this Baguette instance.',
   'Call ListMissingModelPrices to list models with no cost.',
-  `Then ask me to paste a USD-per-1M-token listing from ${AGENT_MODEL_PRICING_DOC_URL}, ${OPENROUTER_PRICING_DOC_URL}, or another reasonable price reference — or fetch one of those pages.`,
+  `Then ask me to paste a USD-per-1M-token listing from ${AGENT_MODEL_PRICING_DOC_URL}, ${OPENROUTER_PRICING_DOC_URL}, ${PROVIDER_PRICING_DOC_URLS.join(', ')}, or another reasonable price reference — or fetch one of those pages.`,
   'Map listed rates onto the missing usage.model ids, call UpdateModelPricing, then RecomputeUsageCosts so stored usage costs update.',
 ].join(' ');
 
