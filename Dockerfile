@@ -22,7 +22,9 @@ FROM base AS runner
 
 # Add libs generally useful for development. Add your own to avoid re-installing them every time.
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y \
+RUN printf 'APT::Install-Recommends "false";\n' > /etc/apt/apt.conf.d/99no-recommends \
+  && apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
     build-essential \
     bubblewrap \
     cmake \
@@ -59,12 +61,12 @@ RUN apt-get update && apt-get install -y \
 # the machine is a full VM so the entrypoint starts dockerd directly.
 RUN curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/docker-archive-keyring.gpg] https://download.docker.com/linux/debian $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list \
-    && apt-get update && apt-get install -y docker-ce docker-ce-cli docker-compose-plugin && rm -rf /var/lib/apt/lists/*
+    && apt-get update && apt-get install -y --no-install-recommends docker-ce docker-ce-cli docker-compose-plugin && rm -rf /var/lib/apt/lists/*
 
 # Install mise
 RUN curl -fsSL https://mise.jdx.dev/gpg-key.pub | gpg --dearmor > /usr/share/keyrings/mise-archive-keyring.gpg \
     && echo "deb [signed-by=/usr/share/keyrings/mise-archive-keyring.gpg arch=$(dpkg --print-architecture)] https://mise.jdx.dev/deb stable main" > /etc/apt/sources.list.d/mise.list \
-    && apt-get update && apt-get install -y mise && rm -rf /var/lib/apt/lists/*
+    && apt-get update && apt-get install -y --no-install-recommends mise && rm -rf /var/lib/apt/lists/*
 
 
 # Install code-server for VS Code web access to session worktrees
@@ -77,15 +79,20 @@ RUN curl -fsSL "https://github.com/coder/code-server/releases/download/v${CODE_S
 # Codex ACP adapter (`codex-acp`) bundles a compatible Codex CLI. npm only links bins of the
 # packages named on the install line, so expose the nested @openai/codex as `codex` on PATH manually.
 # pnpm is on PATH for session `.baguette.yaml` init/tasks (disk cache); the app itself uses npm.
-RUN npm install -g pnpm @anthropic-ai/claude-code@2.1.310 @agentclientprotocol/codex-acp@2.13.0 playwright \
-    && ln -s /usr/local/lib/node_modules/@agentclientprotocol/codex-acp/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex
+RUN npm install -g pnpm @anthropic-ai/claude-code@2.1.310 @agentclientprotocol/codex-acp@2.13.0 \
+    && ln -s /usr/local/lib/node_modules/@agentclientprotocol/codex-acp/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex \
+    && npm cache clean --force
 
 # Install Antigravity CLI (agy)
 RUN curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin \
     && rm -rf /root/.cache/antigravity
 
-# Install Chromium and its system dependencies for Playwright
-RUN npx playwright install --with-deps chromium
+# OS libs for Playwright Chromium (needs root). Sessions download the matching
+# browser binary with `playwright install chromium` into ~/.cache/ms-playwright.
+# Pin to this repo's Playwright so dep lists stay reproducible; do not leave the
+# npm package or npx cache in the image.
+RUN npx --yes playwright@1.66.0 install-deps chromium \
+    && rm -rf /var/lib/apt/lists/* /root/.npm /tmp/*
 
 # Rename the existing node user (UID 1000) to baguette; docker-ce creates the docker group automatically
 # so we just ensure baguette is added to it; entrypoint adjusts the GID at runtime when socket is mounted
@@ -101,7 +108,8 @@ WORKDIR /app
 
 COPY --chown=baguette:baguette package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts \
-  && npm rebuild better-sqlite3
+  && npm rebuild better-sqlite3 \
+  && npm cache clean --force
 
 COPY --chown=baguette:baguette --from=builder /app/client/dist client/dist/
 COPY --chown=baguette:baguette --from=builder /app/dist dist/
