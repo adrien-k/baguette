@@ -133,9 +133,7 @@ export default function ConfigureMcpServerBlock({
               </a>
             ) : null}
             {server?.id != null && !failed && !oauthConnected ? (
-              <span className="text-faint">
-                Returns to Settings → Integrations after approving.
-              </span>
+              <span className="text-faint">Returns to Settings → MCP after approving.</span>
             ) : null}
           </div>
         ) : null}

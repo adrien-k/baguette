@@ -22,6 +22,7 @@ const PUBLIC_SERVICES = [
   'instance-settings',
   'integrations',
   'loops',
+  'mcp-clients',
   'mcp-servers',
   'messages',
   'queued-messages',

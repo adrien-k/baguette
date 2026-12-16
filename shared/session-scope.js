@@ -228,6 +228,18 @@ export const EXTERNAL_MCP_EXCLUDED_TOOLS = [
   'UnwatchAgent',
 ];
 
+/** Tools that mutate account or session state; omitted for read-only MCP clients. */
+export const EXTERNAL_MCP_WRITE_TOOLS = [
+  'UpsertSkill',
+  'DeleteSkill',
+  'CreateSession',
+  'UpdateModelPricing',
+  'RecomputeUsageCosts',
+  'CreateAgentMessage',
+  'UpsertLoop',
+  'DeleteLoop',
+];
+
 export const GLOBAL_SESSION_EXCLUDED_MCP_TOOLS = [
   'StartSubagent',
   'GitPull',

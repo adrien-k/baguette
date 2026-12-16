@@ -24,7 +24,13 @@ export function createGetGithubPrTool(ctx) {
         .describe('Pull request number on the session repo (coerced from string)'),
     },
     handler: async ({ session_id, pr_number }) => {
-      const session = await resolveTargetSession(app, session_id, userId, callerSession);
+      const session = await resolveTargetSession(
+        app,
+        session_id,
+        userId,
+        callerSession,
+        ctx.getAllowedRepoIds
+      );
       if (!session) {
         return fail('Session not found. Provide session_id.');
       }

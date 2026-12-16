@@ -46,9 +46,7 @@ export default function McpSessionServers({ session, readonly, onSessionUpdate }
 
   if (loading) return <p className="text-sm text-faint">Loading MCP servers…</p>;
   if (!catalog.length) {
-    return (
-      <p className="text-sm text-faint">No MCP servers yet. Add them in Settings → Integrations.</p>
-    );
+    return <p className="text-sm text-faint">No MCP servers yet. Add them in Settings → MCP.</p>;
   }
 
   const enabledMap = session?.mcp_servers || {};

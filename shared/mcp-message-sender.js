@@ -22,7 +22,7 @@
  * @typedef {object} ExternalMcpMessageSender
  * @property {'external'} kind
  * @property {string} label
- * @property {'integrations'} [settings_tab]
+ * @property {'mcp' | 'integrations'} [settings_tab]
  */
 
 /** @param {unknown} value */

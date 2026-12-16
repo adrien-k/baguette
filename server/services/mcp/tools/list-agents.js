@@ -39,7 +39,8 @@ export function createListAgentsTool(ctx) {
           app,
           session_id,
           userId,
-          callerSession
+          callerSession,
+          ctx.getAllowedRepoIds
         );
         if (error) return fail(error);
         targetSessionId = session.id;

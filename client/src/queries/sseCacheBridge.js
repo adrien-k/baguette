@@ -17,6 +17,7 @@ import {
   integrationsService,
   userIntegrationSettingsService,
   userTelegramSettingsService,
+  mcpClientsService,
   agentConfigsService,
   queuedMessagesService,
 } from '../feathers.js';
@@ -38,6 +39,7 @@ import {
   integrationKeys,
   userIntegrationSettingsKeys,
   userTelegramSettingsKeys,
+  mcpClientKeys,
   agentKeys,
   agentConfigKeys,
   queuedMessageKeys,
@@ -375,6 +377,12 @@ export function startSseCacheBridge(queryClient) {
       refetchType: 'active',
     });
   });
+  const onMcpClientsChange = live(() => {
+    void queryClient.invalidateQueries({
+      queryKey: mcpClientKeys.all,
+      refetchType: 'active',
+    });
+  });
   const onAgentConfigChange = live(() => invalidateAgentConfigs(queryClient));
   const onQueuedMessageCreated = live((item) => queuedMessageEvent(queryClient, item, 'created'));
   const onQueuedMessagePatched = live((item) => queuedMessageEvent(queryClient, item, 'patched'));
@@ -433,6 +441,9 @@ export function startSseCacheBridge(queryClient) {
   userTelegramSettingsService.on('patched', onUserTelegramSettingsChange);
   userIntegrationSettingsService.on('created', onUserIntegrationSettingsChange);
   userIntegrationSettingsService.on('patched', onUserIntegrationSettingsChange);
+  mcpClientsService.on('created', onMcpClientsChange);
+  mcpClientsService.on('patched', onMcpClientsChange);
+  mcpClientsService.on('removed', onMcpClientsChange);
   agentConfigsService.on('created', onAgentConfigChange);
   agentConfigsService.on('patched', onAgentConfigChange);
   agentConfigsService.on('updated', onAgentConfigChange);
@@ -491,6 +502,9 @@ export function startSseCacheBridge(queryClient) {
     userTelegramSettingsService.off('patched', onUserTelegramSettingsChange);
     userIntegrationSettingsService.off('created', onUserIntegrationSettingsChange);
     userIntegrationSettingsService.off('patched', onUserIntegrationSettingsChange);
+    mcpClientsService.off('created', onMcpClientsChange);
+    mcpClientsService.off('patched', onMcpClientsChange);
+    mcpClientsService.off('removed', onMcpClientsChange);
     agentConfigsService.off('created', onAgentConfigChange);
     agentConfigsService.off('patched', onAgentConfigChange);
     agentConfigsService.off('updated', onAgentConfigChange);

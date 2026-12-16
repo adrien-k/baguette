@@ -186,7 +186,7 @@ export type SessionMcpMessageSender = {
 export type ExternalMcpMessageSender = {
   kind: 'external';
   label: string;
-  settings_tab?: 'integrations';
+  settings_tab?: 'mcp' | 'integrations';
 };
 
 export type McpMessageSender = SessionMcpMessageSender | ExternalMcpMessageSender;

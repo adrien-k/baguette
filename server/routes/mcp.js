@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { findUserByMcpToken, parseBearerToken } from '../services/mcp-auth.js';
+import { findMcpClientAuth, parseBearerToken } from '../services/mcp-auth.js';
 import { unapprovedAccountError } from '../lib/unapproved-account.js';
 import { isApprovedUser } from '../../shared/user-status.js';
+import { parseAllowedRepoIds } from '../services/mcp/lib/integration-repo-access.js';
 import { createBaguetteExternalMcpServer } from '../services/baguette-external-mcp.js';
 
 function jsonRpcError(res, status, message) {
@@ -27,17 +28,26 @@ export default function createMcpRoutes(app) {
       jsonRpcError(res, 401, 'Missing or invalid Authorization header (Bearer token required)');
       return null;
     }
-    const row = await findUserByMcpToken(db, token);
-    if (!row) {
+    const auth = await findMcpClientAuth(db, token);
+    if (!auth) {
       jsonRpcError(res, 401, 'Invalid MCP token');
       return null;
     }
-    if (!isApprovedUser(row)) {
-      jsonRpcError(res, 403, unapprovedAccountError(row));
+    if (!isApprovedUser(auth.user)) {
+      jsonRpcError(res, 403, unapprovedAccountError(auth.user));
       return null;
     }
     try {
-      return await app.service('users').get(row.id, {});
+      const user = await app.service('users').get(auth.user.id, {});
+      return {
+        user,
+        mcpClient: {
+          id: auth.client.id,
+          label: auth.client.label,
+          readOnly: !!auth.client.read_only,
+          allowedRepoIds: parseAllowedRepoIds(auth.client.allowed_repo_ids_json),
+        },
+      };
     } catch {
       jsonRpcError(res, 401, 'Invalid MCP token');
       return null;
@@ -45,10 +55,10 @@ export default function createMcpRoutes(app) {
   };
 
   router.post('/api/mcp', async (req, res) => {
-    const user = await authenticate(req, res);
-    if (!user) return;
+    const auth = await authenticate(req, res);
+    if (!auth) return;
 
-    const server = createBaguetteExternalMcpServer(user, app);
+    const server = createBaguetteExternalMcpServer(auth.user, app, auth.mcpClient);
     try {
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,

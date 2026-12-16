@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => {
     integrationsService: makeService(),
     userIntegrationSettingsService: makeService(),
     userTelegramSettingsService: makeService(),
+    mcpClientsService: makeService(),
     agentConfigsService: makeService(),
     queuedMessagesService: makeService(),
   };
@@ -62,6 +63,7 @@ vi.mock('../../feathers.js', () => ({
   integrationsService: mocks.integrationsService,
   userIntegrationSettingsService: mocks.userIntegrationSettingsService,
   userTelegramSettingsService: mocks.userTelegramSettingsService,
+  mcpClientsService: mocks.mcpClientsService,
   agentConfigsService: mocks.agentConfigsService,
   queuedMessagesService: mocks.queuedMessagesService,
 }));
@@ -79,6 +81,7 @@ import {
   integrationKeys,
   userIntegrationSettingsKeys,
   userTelegramSettingsKeys,
+  mcpClientKeys,
   agentKeys,
   agentConfigKeys,
   queuedMessageKeys,
@@ -424,6 +427,16 @@ describe('sseCacheBridge', () => {
       expect(queryClient.getQueryState(userIntegrationSettingsKeys.list()).isInvalidated).toBe(
         true
       );
+    }
+  });
+
+  it('invalidates mcp-clients entries on created, patched, and removed events', () => {
+    for (const event of ['created', 'patched', 'removed']) {
+      queryClient.setQueryData(mcpClientKeys.list(), []);
+      expect(queryClient.getQueryState(mcpClientKeys.list()).isInvalidated).toBe(false);
+
+      mocks.mcpClientsService.emit(event, { id: 1 });
+      expect(queryClient.getQueryState(mcpClientKeys.list()).isInvalidated).toBe(true);
     }
   });
 });

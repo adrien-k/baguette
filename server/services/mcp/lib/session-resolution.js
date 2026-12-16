@@ -26,16 +26,37 @@ export const SESSION_LIST_COLUMNS = [
   'archived_at',
 ];
 
-async function requireSession(app, sessionId, userId, callerSession = null) {
+async function resolveSessionAllowedRepoIds(app, callerSession, getAllowedRepoIds) {
+  if (typeof getAllowedRepoIds === 'function') {
+    return getAllowedRepoIds();
+  }
+  if (callerSession?.integration_id != null) {
+    return resolveAllowedRepoIdsForSession(app?.get?.('db'), callerSession);
+  }
+  return null;
+}
+
+async function requireSession(
+  app,
+  sessionId,
+  userId,
+  callerSession = null,
+  getAllowedRepoIds = null
+) {
   try {
     const session = await app.service('sessions').get(sessionId, { user: { id: userId } });
     // `short_id` is internal (branch/worktree naming only) — never exposed to agents.
     if (!session) return null;
-    if (callerSession?.integration_id != null) {
-      const allowedRepoIds = await resolveAllowedRepoIdsForSession(app?.get?.('db'), callerSession);
-      if (!isSessionAccessibleUnderRepoRestriction(allowedRepoIds, session, callerSession)) {
-        return null;
-      }
+    const allowedRepoIds = await resolveSessionAllowedRepoIds(
+      app,
+      callerSession,
+      getAllowedRepoIds
+    );
+    if (
+      allowedRepoIds != null &&
+      !isSessionAccessibleUnderRepoRestriction(allowedRepoIds, session, callerSession)
+    ) {
+      return null;
     }
     const { short_id: _shortId, ...rest } = session;
     return rest;
@@ -44,24 +65,42 @@ async function requireSession(app, sessionId, userId, callerSession = null) {
   }
 }
 
-export async function resolveOwnedSession(app, { session_id }, userId, callerSession = null) {
+export async function resolveOwnedSession(
+  app,
+  { session_id },
+  userId,
+  callerSession = null,
+  getAllowedRepoIds = null
+) {
   if (session_id == null) return null;
-  return requireSession(app, session_id, userId, callerSession);
+  return requireSession(app, session_id, userId, callerSession, getAllowedRepoIds);
 }
 
-export async function resolveTargetSession(app, session_id, userId, callerSession = null) {
+export async function resolveTargetSession(
+  app,
+  session_id,
+  userId,
+  callerSession = null,
+  getAllowedRepoIds = null
+) {
   if (session_id != null) {
-    return requireSession(app, session_id, userId, callerSession);
+    return requireSession(app, session_id, userId, callerSession, getAllowedRepoIds);
   }
   if (callerSession?.id != null) {
-    return requireSession(app, callerSession.id, userId, callerSession);
+    return requireSession(app, callerSession.id, userId, callerSession, getAllowedRepoIds);
   }
   return null;
 }
 
-export async function requireOwnedSessionById(app, session_id, userId, callerSession = null) {
+export async function requireOwnedSessionById(
+  app,
+  session_id,
+  userId,
+  callerSession = null,
+  getAllowedRepoIds = null
+) {
   if (session_id == null) return { session: null, error: 'Provide session_id' };
-  const session = await requireSession(app, session_id, userId, callerSession);
+  const session = await requireSession(app, session_id, userId, callerSession, getAllowedRepoIds);
   if (!session) return { session: null, error: 'Session not found' };
   return { session, error: null };
 }

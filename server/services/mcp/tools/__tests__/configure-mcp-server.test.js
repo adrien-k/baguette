@@ -78,8 +78,8 @@ describe('ConfigureMcpServer', () => {
     expect(result.server.bearer_token_configured).toBe(true);
     expect(result.server.url).toBe('https://mcp.example/mcp');
     expect(JSON.stringify(result)).not.toContain('super-secret-token-value');
-    expect(result.user_guidance).toContain('Settings → Integrations');
-    expect(result.settings_url).toContain('/settings?tab=integrations');
+    expect(result.user_guidance).toContain('Settings → MCP');
+    expect(result.settings_url).toContain('/settings?tab=mcp');
 
     const stored = decryptMcpServerRow(
       await db('user_mcp_servers').where({ id: result.server.id }).first()
@@ -171,10 +171,10 @@ describe('ConfigureMcpServer', () => {
     expect(result.authorization_url).toContain('state=state-1');
     expect(result.user_guidance).toContain(result.authorization_url);
     expect(result.user_guidance).toContain('same browser');
-    expect(result.user_guidance).toContain('Settings → Integrations');
+    expect(result.user_guidance).toContain('Settings → MCP');
     expect(result.user_guidance).toContain('Do not ask them to paste a code');
     expect(result.user_guidance).toContain('Pi sessions skip SSE');
-    expect(result.settings_url).toContain('tab=integrations');
+    expect(result.settings_url).toContain('tab=mcp');
   });
 
   it('says no browser step is needed when OAuth is already connected', async () => {

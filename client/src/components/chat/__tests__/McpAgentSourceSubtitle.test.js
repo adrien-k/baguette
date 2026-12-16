@@ -8,15 +8,24 @@ vi.mock('react-router-dom', () => ({
 }));
 
 describe('McpAgentSourceSubtitle', () => {
-  it('renders external MCP link to integrations settings', () => {
+  it('renders external MCP link to MCP settings', () => {
     const html = renderToStaticMarkup(
       createElement(McpAgentSourceSubtitle, {
-        sender: { kind: 'external', label: 'Baguette MCP', settings_tab: 'integrations' },
+        sender: { kind: 'external', label: 'Cursor', settings_tab: 'mcp' },
       })
     );
     expect(html).toContain('From');
-    expect(html).toContain('Baguette MCP');
-    expect(html).toContain('/settings?tab=integrations');
+    expect(html).toContain('Cursor');
+    expect(html).toContain('/settings?tab=mcp');
+  });
+
+  it('defaults missing settings_tab to the MCP settings tab', () => {
+    const html = renderToStaticMarkup(
+      createElement(McpAgentSourceSubtitle, {
+        sender: { kind: 'external', label: 'Baguette MCP' },
+      })
+    );
+    expect(html).toContain('/settings?tab=mcp');
   });
 
   it('renders session and agent links', () => {

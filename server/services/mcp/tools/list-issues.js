@@ -10,7 +10,7 @@ const DESCRIPTION =
   'session_id is required (from CurrentSessionInfo or GetSession). Issues are numbered by ref within the session.';
 
 export function createListIssuesTool(ctx) {
-  const { app, userId, callerSession } = ctx;
+  const { app, userId, callerSession, getAllowedRepoIds } = ctx;
   return {
     name: 'ListIssues',
     description: DESCRIPTION,
@@ -29,7 +29,8 @@ export function createListIssuesTool(ctx) {
         app,
         args.session_id,
         userId,
-        callerSession
+        callerSession,
+        getAllowedRepoIds
       );
       if (sessionError) return sessionError;
       return createIssueHandlers(session, app).listIssues(args);

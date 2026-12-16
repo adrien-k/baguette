@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { normalizeSubagentDefaultMode } from '../../../../shared/subagent-default-mode.js';
-import { ok, fail } from '../lib/result.js';
+import { ok, fail, mcpReadOnlyBlocked } from '../lib/result.js';
 import { loopPatchSchema } from '../lib/loop-schemas.js';
 import { applyLoopPresetModel } from '../lib/apply-loop-preset-model.js';
 import { agentCreatedModelClause } from '../lib/agent-created-model-fields.js';
@@ -38,6 +38,8 @@ export function createUpsertLoopTool(ctx) {
       ...loopPatchSchema(mode),
     },
     handler: async ({ loop_id, ...data }) => {
+      const blocked = mcpReadOnlyBlocked(ctx);
+      if (blocked) return blocked;
       try {
         const allowedRepoIds = getAllowedRepoIds ? await getAllowedRepoIds() : null;
         if (allowedRepoIds != null) {

@@ -4,7 +4,7 @@ import { sessionHref } from '@baguette/shared/session-scope.js';
 import { isMcpMessageSender } from '@baguette/shared/mcp-message-sender.js';
 
 function settingsHref(sender: { settings_tab?: string }) {
-  const tab = sender.settings_tab ?? 'integrations';
+  const tab = sender.settings_tab ?? 'mcp';
   return `/settings?tab=${tab}`;
 }
 

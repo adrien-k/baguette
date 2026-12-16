@@ -57,6 +57,13 @@ function loopPublishPayload(data) {
   return stripShareNotify(data);
 }
 
+/** One-time plaintext tokens must not go out over SSE. */
+function sanitizeMcpClientForPublish(data) {
+  if (!data || typeof data !== 'object') return data;
+  const { token: _token, token_encrypted: _tokenEncrypted, message: _message, ...rest } = data;
+  return rest;
+}
+
 function channelForUserId(app, userId) {
   if (!userId) return null;
   return app.channel(`user/${userId}`);
@@ -252,6 +259,16 @@ export function registerFeathersRealtime(app) {
       app
         .service('user-integration-settings')
         .publish(event, (data) => channelForUserId(app, data?.user_id));
+    }
+  }
+
+  if (app.services['mcp-clients']) {
+    for (const event of CRUD_EVENTS) {
+      app.service('mcp-clients').publish(event, (data) => {
+        const channel = channelForUserId(app, data?.user_id);
+        if (!channel) return null;
+        return channel.send(sanitizeMcpClientForPublish(data));
+      });
     }
   }
 

@@ -17,7 +17,7 @@ import {
   agentCreatedModelClause,
   agentCreatedModelSchemaFields,
 } from '../lib/agent-created-model-fields.js';
-import { ok, fail } from '../lib/result.js';
+import { ok, fail, mcpReadOnlyBlocked } from '../lib/result.js';
 import { createGlobalSessionModelResolver } from '../../slack/slack-global-session-model.js';
 import { isRepoAllowed } from '../lib/integration-repo-access.js';
 
@@ -252,15 +252,25 @@ export function createCreateSessionTool(ctx) {
       is_shared,
       notify_parent = false,
     }) => {
+      const blocked = mcpReadOnlyBlocked(ctx);
+      if (blocked) return blocked;
       if (!is_global && repo_id == null) {
         return fail('repo_id is required unless is_global is true');
       }
       const allowedRepoIds = getAllowedRepoIds ? await getAllowedRepoIds() : null;
+      if (is_global && allowedRepoIds != null && ctx.mcpClient) {
+        return fail(
+          'This MCP client cannot create global sessions because repository access is restricted.'
+        );
+      }
       if (!is_global && !isRepoAllowed(allowedRepoIds, repo_id)) {
         if (isSlackGlobalSession) {
           return fail(
             `Repository ${repo_id} is outside what this Slack global session may work in.`
           );
+        }
+        if (ctx.mcpClient) {
+          return fail(`Repository ${repo_id} is not allowed for this MCP client.`);
         }
         return fail(`Repository ${repo_id} is not allowed for this integration.`);
       }

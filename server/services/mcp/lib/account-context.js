@@ -7,12 +7,24 @@ import {
 /**
  * Account-scoped context for MCP tools (repos, sessions, loops).
  */
-export function createAccountContext(user, app, { callerSession = null, callerAgent = null } = {}) {
+export function createAccountContext(
+  user,
+  app,
+  {
+    callerSession = null,
+    callerAgent = null,
+    allowedRepoIds: allowedRepoIdsOverride = undefined,
+    readOnly = false,
+    mcpClient = null,
+  } = {}
+) {
   const userId = user.id;
   const userParams = { provider: undefined, user: { id: userId } };
 
-  const getAllowedRepoIds = async () =>
-    resolveAllowedRepoIdsForSession(app?.get?.('db'), callerSession);
+  const getAllowedRepoIds = async () => {
+    if (allowedRepoIdsOverride !== undefined) return allowedRepoIdsOverride;
+    return resolveAllowedRepoIdsForSession(app?.get?.('db'), callerSession);
+  };
 
   const requireSessionAllowed = async (targetSession) => {
     const allowedRepoIds = await getAllowedRepoIds();
@@ -53,6 +65,8 @@ export function createAccountContext(user, app, { callerSession = null, callerAg
     app,
     callerSession,
     callerAgent,
+    readOnly: !!readOnly,
+    mcpClient,
     getAllowedRepoIds,
     requireSessionAllowed,
     requireRepoAccess,

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ok, fail } from '../lib/result.js';
+import { ok, fail, mcpReadOnlyBlocked } from '../lib/result.js';
 
 function userParams(userId) {
   return { provider: 'rest', user: { id: userId } };
@@ -64,6 +64,8 @@ export function createUpdateModelPricingTool(ctx) {
         .describe('One entry per model_id to insert or replace'),
     },
     handler: async ({ prices }) => {
+      const blocked = mcpReadOnlyBlocked(ctx);
+      if (blocked) return blocked;
       const svc = pricingService(ctx);
       const params = userParams(userId);
       const updated = [];
@@ -109,6 +111,8 @@ export function createRecomputeUsageCostsTool(ctx) {
         .describe('If set, only recompute usage rows for this model id'),
     },
     handler: async ({ model_id } = {}) => {
+      const blocked = mcpReadOnlyBlocked(ctx);
+      if (blocked) return blocked;
       try {
         const result = await pricingService(ctx).recompute(
           model_id ? { model_id } : {},

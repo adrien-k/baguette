@@ -23,7 +23,7 @@ import { useSessionsContext } from '../context/SessionsContext.jsx';
 import { repoDisplayName, repoAccessModeLabel } from '../utils/repoDisplayName.js';
 import Alert from '../components/Alert.jsx';
 import { LoadingState } from '../components/Spinner.jsx';
-import McpAccessSection from '../components/McpAccessSection.jsx';
+import McpClientsSection from '../components/McpClientsSection.jsx';
 import McpServersSection from '../components/McpServersSection.jsx';
 import SlackIntegrationsSection from '../components/SlackIntegrationsSection.jsx';
 import TelegramIntegrationsSection from '../components/TelegramIntegrationsSection.jsx';
@@ -572,20 +572,16 @@ function NotificationsSection() {
 
 // ─── McpTab ───────────────────────────────────────────────────────────────────
 
-function McpTab({ settings, onRefreshSettings }) {
+function McpTab() {
   return (
     <div>
       <SettingsTabHeader title="MCP">
-        Let external agents call this account, and add MCP servers your agents can call.
+        MCP clients connect to Baguette (Cursor, Claude Desktop). External MCP servers are tools
+        your Baguette agents call.
       </SettingsTabHeader>
 
       <div className="space-y-6">
-        <McpAccessSection
-          configured={Boolean(settings?.mcp_token_configured)}
-          maskedToken={settings?.mcp_api_token}
-          endpoint={settings?.mcp_endpoint}
-          onTokenChange={onRefreshSettings}
-        />
+        <McpClientsSection />
         <McpServersSection />
       </div>
     </div>
@@ -625,7 +621,7 @@ const TAB_GROUPS = [
 
 const TABS = TAB_GROUPS.flatMap((group) => group.tabs);
 const DEFAULT_TAB = TABS[0].id;
-const SETTINGS_DEPENDENT_TABS = new Set(['agent', 'mcp', 'repos', 'account']);
+const SETTINGS_DEPENDENT_TABS = new Set(['agent', 'repos', 'account']);
 
 export default function Settings() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -635,7 +631,6 @@ export default function Settings() {
     currentUser: settings,
     loading: settingsLoading,
     error: settingsError,
-    refetch: refetchSettings,
     updateCurrentUser,
   } = useCurrentUser();
   const error = settingsError?.message ?? null;
@@ -675,9 +670,7 @@ export default function Settings() {
         <AgentSettingsTab settings={settings} onSave={updateCurrentUser} />
       )}
       {activeTab === 'prompts' && <PromptsSettingsTab />}
-      {activeTab === 'mcp' && settings && (
-        <McpTab settings={settings} onRefreshSettings={refetchSettings} />
-      )}
+      {activeTab === 'mcp' && <McpTab />}
       {activeTab === 'slack' && <SlackIntegrationsSection />}
       {activeTab === 'telegram' && <TelegramIntegrationsSection />}
       {activeTab === 'repos' && settings && (

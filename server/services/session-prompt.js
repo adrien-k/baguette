@@ -118,7 +118,7 @@ async function userMcpSection(sessionRow, { db = null, agentSdk = null } = {}) {
   return [
     '## User MCP servers',
     '',
-    `These MCP servers are attached to this session's agents (tool names like \`mcp__${described[0].name}__<tool>\`). The user wrote this guidance in Settings → Integrations about when and why to use them:`,
+    `These MCP servers are attached to this session's agents (tool names like \`mcp__${described[0].name}__<tool>\`). The user wrote this guidance in Settings → MCP about when and why to use them:`,
     '',
     ...lines,
     '',

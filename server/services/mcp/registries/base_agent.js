@@ -62,8 +62,24 @@ export function buildSessionIssueReadTools(session, app) {
 }
 
 /** Account- and cross-session MCP tools (external MCP + in-session base layer). */
-export function buildBaseAgentTools(user, app, { callerSession = null, callerAgent = null } = {}) {
-  const ctx = createAccountContext(user, app, { callerSession, callerAgent });
+export function buildBaseAgentTools(
+  user,
+  app,
+  {
+    callerSession = null,
+    callerAgent = null,
+    allowedRepoIds = undefined,
+    readOnly = false,
+    mcpClient = null,
+  } = {}
+) {
+  const ctx = createAccountContext(user, app, {
+    callerSession,
+    callerAgent,
+    allowedRepoIds,
+    readOnly,
+    mcpClient,
+  });
   return [
     createListSkillsTool(ctx),
     createReadSkillTool(ctx),

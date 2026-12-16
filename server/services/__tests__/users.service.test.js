@@ -321,19 +321,6 @@ describe('Users service - patch', () => {
     });
   });
 
-  it('generateMcpToken returns plaintext once and sets encrypted column', async () => {
-    const result = await app.service('users').generateMcpToken(null, params(user1));
-    expect(result.token).toMatch(/^bgmcp_/);
-    expect(result.endpoint).toContain('/api/mcp');
-    const row = await db('users').where({ id: user1.id }).first();
-    expect(row.mcp_api_token_encrypted).toBeTruthy();
-    const external = await app.service('users').get(user1.id, params(user1));
-    expect(external.mcp_token_configured).toBe(true);
-    expect(external.mcp_api_token).toBeTruthy();
-    expect(external.mcp_api_token).not.toBe(result.token);
-    expect(external.mcp_endpoint).toContain('/api/mcp');
-  });
-
   it('merges partial agent_preferences patches', async () => {
     await app
       .service('users')
@@ -821,7 +808,6 @@ describe('Users service - owner', () => {
         last_ip: '1.2.3.4',
         access_token_encrypted: 'forged-access',
         github_token_encrypted: 'forged-gh',
-        mcp_api_token_encrypted: 'forged-mcp',
         color_scheme: 'light',
       },
       params(user2)
@@ -832,7 +818,6 @@ describe('Users service - owner', () => {
     expect(row.last_ip).toBeNull();
     expect(row.access_token_encrypted).toBeNull();
     expect(row.github_token_encrypted).toBeNull();
-    expect(row.mcp_api_token_encrypted).toBeNull();
     expect(row.color_scheme).toBe('light');
   });
 
@@ -840,7 +825,6 @@ describe('Users service - owner', () => {
     await db('users').where({ id: pendingUser.id }).update({
       access_token_encrypted: 'enc-access',
       github_token_encrypted: 'enc-gh',
-      mcp_api_token_encrypted: 'enc-mcp',
       invite_token_hash: 'secret-hash',
       invite_expires_at: '2099-01-01T00:00:00.000Z',
     });
@@ -850,7 +834,6 @@ describe('Users service - owner', () => {
     expect(approvedRes.access_token).toBeUndefined();
     expect(approvedRes.access_token_encrypted).toBeUndefined();
     expect(approvedRes.github_token_encrypted).toBeUndefined();
-    expect(approvedRes.mcp_api_token_encrypted).toBeUndefined();
     expect(approvedRes.invite_token_hash).toBeUndefined();
     expect(approvedRes.invite_expires_at).toBeUndefined();
     expect(approvedRes.invite_pending).toBe(true);
@@ -861,7 +844,6 @@ describe('Users service - owner', () => {
     expect(rejectedRes.access_token).toBeUndefined();
     expect(rejectedRes.access_token_encrypted).toBeUndefined();
     expect(rejectedRes.github_token_encrypted).toBeUndefined();
-    expect(rejectedRes.mcp_api_token_encrypted).toBeUndefined();
     expect(rejectedRes.invite_token_hash).toBeUndefined();
 
     const removedRes = await app.service('users').remove(pendingUser.id, params(user1));
@@ -869,7 +851,6 @@ describe('Users service - owner', () => {
     expect(removedRes.access_token).toBeUndefined();
     expect(removedRes.access_token_encrypted).toBeUndefined();
     expect(removedRes.github_token_encrypted).toBeUndefined();
-    expect(removedRes.mcp_api_token_encrypted).toBeUndefined();
     expect(removedRes.invite_token_hash).toBeUndefined();
   });
 });

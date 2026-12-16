@@ -4,7 +4,7 @@ import { buildExternalMcpToolList } from './baguette-account-mcp-tools.js';
 /**
  * Stateless MCP server exposing account-level Baguette tools for an authenticated user.
  */
-export function createBaguetteExternalMcpServer(user, app) {
+export function createBaguetteExternalMcpServer(user, app, mcpClient = null) {
   const server = new McpServer(
     {
       name: 'baguette',
@@ -13,7 +13,11 @@ export function createBaguetteExternalMcpServer(user, app) {
     { capabilities: { tools: {} } }
   );
 
-  const toolList = buildExternalMcpToolList(user, app);
+  const toolList = buildExternalMcpToolList(user, app, {
+    allowedRepoIds: mcpClient?.allowedRepoIds,
+    readOnly: !!mcpClient?.readOnly,
+    mcpClient,
+  });
   for (const { name, description, schema, handler } of toolList) {
     server.registerTool(
       name,

@@ -301,7 +301,7 @@ class McpServersService extends KnexService {
     throw new BadRequest(
       'The authorization server does not advertise dynamic client registration. ' +
         'Pre-register a client id with the provider and paste it under OAuth client ID ' +
-        'in Settings → Integrations (plus the client secret when one was issued).'
+        'in Settings → MCP (plus the client secret when one was issued).'
     );
   }
 

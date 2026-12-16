@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { isGlobalSession } from '../../../../shared/session-scope.js';
-import { ok, fail } from '../lib/result.js';
+import { ok, fail, mcpReadOnlyBlocked } from '../lib/result.js';
 import { requireOwnedSessionById, buildMcpUserMessageJson } from '../lib/session-resolution.js';
 import { resolveMcpMessageSender } from '../lib/mcp-message-sender.js';
 import { getAgentById, getAgentBySessionRef } from '../../agents-db.js';
@@ -148,10 +148,18 @@ export function createCreateAgentMessageTool(ctx, { toolName = 'CreateAgentMessa
         ),
     },
     handler: async (args) => {
+      const blocked = mcpReadOnlyBlocked(ctx);
+      if (blocked) return blocked;
       const { session_id, text, send_at, force, agent_id, agent_ref, notify_parent } = args;
       const body = String(text ?? '').trim();
       if (!body) return fail('text is required');
-      const owned = await requireOwnedSessionById(app, session_id, userId, callerSession);
+      const owned = await requireOwnedSessionById(
+        app,
+        session_id,
+        userId,
+        callerSession,
+        ctx.getAllowedRepoIds
+      );
       if (owned.error) return fail(owned.error);
 
       const db = app.get('db');

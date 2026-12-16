@@ -4,7 +4,7 @@ import { ok, fail } from '../lib/result.js';
 
 function mcpSettingsUrl() {
   const url = new URL('/settings', PUBLIC_HOST);
-  url.searchParams.set('tab', 'integrations');
+  url.searchParams.set('tab', 'mcp');
   return url.toString();
 }
 
@@ -34,13 +34,13 @@ function mcpOAuthUserGuidance({
     return (
       `Send the user this link and ask them to open it in the same browser where they are signed in to Baguette: ${authorizationUrl}. ` +
       'Do not ask them to paste a code. After they approve, Baguette stores the tokens and returns them to ' +
-      `Settings → Integrations (${settingsUrl}).${nextTurn}${piNote}`
+      `Settings → MCP (${settingsUrl}).${nextTurn}${piNote}`
     );
   }
   if (bearerConfigured) {
-    return `Saved with a bearer token.${nextTurn} To use OAuth instead, call ConfigureMcpServer with start_oauth true, or send the user to Settings → Integrations (${settingsUrl}) and press Connect.${piNote}`;
+    return `Saved with a bearer token.${nextTurn} To use OAuth instead, call ConfigureMcpServer with start_oauth true, or send the user to Settings → MCP (${settingsUrl}) and press Connect.${piNote}`;
   }
-  return `Saved. OAuth is not started. Call ConfigureMcpServer with start_oauth true, or send the user to Settings → Integrations (${settingsUrl}) and press Connect.${nextTurn}${piNote}`;
+  return `Saved. OAuth is not started. Call ConfigureMcpServer with start_oauth true, or send the user to Settings → MCP (${settingsUrl}) and press Connect.${nextTurn}${piNote}`;
 }
 
 function publicServer(row) {
@@ -83,7 +83,7 @@ export function createConfigureMcpServerTool(ctx) {
       'Add or update an outbound HTTP or SSE MCP server for the signed-in user. ' +
       'Pass start_oauth true to begin MCP OAuth. When the result includes authorization_url, ' +
       'send that URL and tell the user to open it in the same browser where they are signed in to Baguette. ' +
-      'Do not ask them to paste a code. After they approve, tokens show up under Settings → Integrations (settings_url). ' +
+      'Do not ask them to paste a code. After they approve, tokens show up under Settings → MCP (settings_url). ' +
       'The server attaches on the next turn, not this one. Pi skips SSE servers. The name baguette is reserved. ' +
       'Omit secrets on update to leave them unchanged. An empty description or bearer_token clears that field.',
     schema: {

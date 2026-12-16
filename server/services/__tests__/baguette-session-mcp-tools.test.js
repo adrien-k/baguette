@@ -413,7 +413,7 @@ describe('baguette session MCP tools', () => {
     expect(parsed.mcp_sender).toEqual({
       kind: 'external',
       label: 'Baguette MCP',
-      settings_tab: 'integrations',
+      settings_tab: 'mcp',
     });
   });
 

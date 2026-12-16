@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { resolveDataDirRelativePath } from '../../../config.js';
 import { listSkillEntries, readSkillByLabel } from '../../skill-resolution.js';
-import { fail, ok } from '../lib/result.js';
+import { fail, ok, mcpReadOnlyBlocked } from '../lib/result.js';
 
 const LIST_DESCRIPTION =
   'List skills available: Settings → Skills (`settings`), repo `.baguette/skills/*.md` (`project`), and Baguette built-ins (`builtin`). Returns id (settings only), label, description, and source. Call ReadSkill with the label to load the content. Skill bodies are not included in the prompt.';
@@ -132,6 +132,8 @@ export function createUpsertSkillTool(ctx) {
         ),
     },
     handler: async ({ skill_id, label, description, content }) => {
+      const blocked = mcpReadOnlyBlocked(ctx);
+      if (blocked) return blocked;
       if (skill_id == null) {
         if (typeof label !== 'string' || !label.trim()) return fail('label is required');
         if (typeof description !== 'string') return fail('description is required');
@@ -176,6 +178,8 @@ export function createDeleteSkillTool(ctx) {
       label: z.string().optional().describe('Label of the skill to delete'),
     },
     handler: async (params) => {
+      const blocked = mcpReadOnlyBlocked(ctx);
+      if (blocked) return blocked;
       const identifierErr = identifierError(params ?? {});
       if (identifierErr) return fail(identifierErr);
 

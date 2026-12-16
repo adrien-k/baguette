@@ -12,6 +12,7 @@ import { registerInstanceSettingsService } from './instance-settings.service.js'
 import { registerPublicStorageService } from './public-storage.service.js';
 import { registerAgentConfigsService } from './agent-configs.service.js';
 import { registerMcpServersService } from './mcp-servers.service.js';
+import { registerMcpClientsService } from './mcp-clients.service.js';
 import { registerAgentModelPresetsService } from './agent-model-presets.service.js';
 import { registerPluginsService } from './plugins.service.js';
 import { registerSkillsService } from './skills.service.js';
@@ -48,6 +49,7 @@ export function registerFeathersServices(app, { realtime = true } = {}) {
   registerQueuedMessagesService(app);
   registerAgentConfigsService(app);
   registerMcpServersService(app);
+  registerMcpClientsService(app);
   registerSdkServices(app);
   registerInstanceSettingsService(app);
   registerPublicStorageService(app);

@@ -45,6 +45,7 @@ function registerStubServices(app) {
   app.use('session-images', makeCrudService());
   app.use('session-files', makeCrudService());
   app.use('users', makeCrudService(['github:bad-credentials']));
+  app.use('mcp-clients', makeCrudService());
 }
 
 function makeRealtimeApp() {
@@ -118,6 +119,33 @@ describe('registerFeathersRealtime', () => {
     const payload = payloadForConnection(channel, app.channel('user/1').connections[0], hook);
     expect(payload).toMatchObject({ id: 10, user_id: 1, label: 'Test' });
     expect(payload).not.toHaveProperty('short_id');
+  });
+
+  it('publishes mcp-clients CRUD to the owner and strips tokens', async () => {
+    const app = makeRealtimeApp();
+    const owner = joinUserOnConnect(app, 1);
+    const other = joinUserOnConnect(app, 2);
+
+    const publishPromise = waitForPublish(app);
+    await app.service('mcp-clients').create({
+      id: 9,
+      user_id: 1,
+      label: 'Cursor',
+      token: 'bgmcp_plaintext_should_not_broadcast_xxxx',
+      token_encrypted: 'enc',
+      message: 'Copy this token now',
+      read_only: false,
+    });
+    const { event, channel, hook } = await publishPromise;
+
+    expect(event).toBe('created');
+    expect(channel.connections).toContain(owner);
+    expect(channel.connections).not.toContain(other);
+    const payload = payloadForConnection(channel, owner, hook);
+    expect(payload).toMatchObject({ id: 9, user_id: 1, label: 'Cursor', read_only: false });
+    expect(payload).not.toHaveProperty('token');
+    expect(payload).not.toHaveProperty('token_encrypted');
+    expect(payload).not.toHaveProperty('message');
   });
 
   it('publishes a minimal payload when a session is unshared', async () => {

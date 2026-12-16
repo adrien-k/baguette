@@ -58,7 +58,13 @@ export function createGetAgentMessagesTool(ctx) {
       const validationError = validateLogByteRange({ startByte, endByte });
       if (validationError) return fail(validationError);
 
-      const { error } = await requireOwnedSessionById(app, session_id, userId, callerSession);
+      const { error } = await requireOwnedSessionById(
+        app,
+        session_id,
+        userId,
+        callerSession,
+        ctx.getAllowedRepoIds
+      );
       if (error) return fail(error);
 
       const db = app.get('db');

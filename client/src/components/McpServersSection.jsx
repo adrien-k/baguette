@@ -663,8 +663,8 @@ export default function McpServersSection() {
 
   return (
     <SettingsSection
-      title="MCP servers"
-      description="HTTP and SSE servers your agents can call. Pi sessions use HTTP only and skip SSE. The enable switch is the default for new sessions. Override it from More options or the session Details tab. OAuth tokens are used instead of a bearer token when both are set."
+      title="External MCP servers"
+      description="Outbound: HTTP and SSE servers your Baguette agents can call. Pi sessions use HTTP only and skip SSE. The enable switch is the default for new sessions. Override it from More options or the session Details tab. OAuth tokens are used instead of a bearer token when both are set."
       headerAside={<ConfigAddButton onClick={() => setAdding(true)}>Add server</ConfigAddButton>}
     >
       {loading ? <LoadingState size="sm" className="py-2" /> : null}

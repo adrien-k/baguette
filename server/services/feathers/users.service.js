@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import { KnexService } from '@feathersjs/knex';
 import { BadRequest, Forbidden, NotAuthenticated, NotFound } from 'feathers/errors';
 import {
@@ -9,8 +8,6 @@ import {
   decryptFields,
   only,
 } from './hooks.js';
-import { encrypt } from '../../lib/encrypt.js';
-import { MCP_HTTP_ENDPOINT } from '../../config.js';
 import { getGithubAppConfig } from '../../lib/instance-settings.js';
 import {
   generateInviteToken,
@@ -215,30 +212,6 @@ class UsersService extends KnexService {
       expires_at: invite_expires_at,
       message: 'Copy this invite link now — it will not be shown again.',
     };
-  }
-
-  /** Generate a new MCP API token (plaintext returned once). Replaces any previous token. */
-  async generateMcpToken(_data, params) {
-    assertSelfOnly(params);
-    const token = `bgmcp_${crypto.randomBytes(32).toString('base64url')}`;
-    const db = this.options.Model;
-    await db('users')
-      .where({ id: params.user.id })
-      .update({ mcp_api_token_encrypted: encrypt(token) });
-    return {
-      token,
-      endpoint: MCP_HTTP_ENDPOINT,
-      message:
-        'Copy this token now — it will not be shown again. Use Authorization: Bearer <token> when connecting external MCP clients.',
-    };
-  }
-
-  /** Remove the MCP API token (external access disabled until regenerated). */
-  async revokeMcpToken(_data, params) {
-    assertSelfOnly(params);
-    const db = this.options.Model;
-    await db('users').where({ id: params.user.id }).update({ mcp_api_token_encrypted: null });
-    return { ok: true };
   }
 
   async passkeyRegisterOptions(data, params) {
@@ -461,8 +434,6 @@ function formatUserExternal(context) {
     user.invite_pending = Boolean(user.invite_token_hash);
     delete user.invite_token_hash;
     delete user.invite_expires_at;
-    user.mcp_token_configured = Boolean(user.mcp_api_token);
-    user.mcp_endpoint = MCP_HTTP_ENDPOINT;
     user.agent_preferences = parseCursorModelPrefsJson(user.agent_preferences);
     user.agent_default_model = parseAgentDefaultModelJson(user.agent_default_model);
     user.reviewer_default_model = parseAgentDefaultModelJson(user.reviewer_default_model);
@@ -487,13 +458,11 @@ function formatUserExternal(context) {
 const encryptUserSecrets = encryptFields({
   access_token: 'access_token_encrypted',
   github_token: 'github_token_encrypted',
-  mcp_api_token: 'mcp_api_token_encrypted',
 });
 
 const decryptUserSecrets = decryptFields({
   access_token: 'access_token_encrypted',
   github_token: 'github_token_encrypted',
-  mcp_api_token: 'mcp_api_token_encrypted',
 });
 
 function restrictPatchToSelf(context) {
@@ -632,8 +601,6 @@ export function registerUsersService(app, path = 'users') {
       'setAdmin',
       'transferOwner',
       'invite',
-      'generateMcpToken',
-      'revokeMcpToken',
       'passkeyRegisterOptions',
       'passkeyRegisterVerify',
       'passkeyList',

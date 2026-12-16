@@ -55,7 +55,7 @@ test.describe('MCP agent message source subtitle', () => {
       mcpSender: {
         kind: 'external',
         label: 'Baguette MCP',
-        settings_tab: 'integrations',
+        settings_tab: 'mcp',
       },
     });
 
@@ -84,7 +84,7 @@ test.describe('MCP agent message source subtitle', () => {
       .filter({ hasText: 'External MCP steering message' });
     const settingsLink = externalBlock.getByRole('link', { name: 'Baguette MCP', exact: true });
     await expect(settingsLink).toBeVisible();
-    await expect(settingsLink).toHaveAttribute('href', '/settings?tab=integrations');
+    await expect(settingsLink).toHaveAttribute('href', '/settings?tab=mcp');
 
     await saveE2eScreenshot(page, 'mcp-agent-source-subtitle.png', { fullPage: true });
   });

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ok, fail } from '../lib/result.js';
+import { ok, fail, mcpReadOnlyBlocked } from '../lib/result.js';
 import {
   isLoopAllowedUnderRepoRestriction,
   resolveAllowedRepoFullNames,
@@ -13,6 +13,8 @@ export function createDeleteLoopTool(ctx) {
     description: 'Delete a loop permanently.',
     schema: { loop_id: z.number().int() },
     handler: async ({ loop_id }) => {
+      const blocked = mcpReadOnlyBlocked(ctx);
+      if (blocked) return blocked;
       try {
         const allowedRepoIds = getAllowedRepoIds ? await getAllowedRepoIds() : null;
         if (allowedRepoIds != null) {

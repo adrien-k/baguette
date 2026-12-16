@@ -14,13 +14,17 @@ const EXTERNAL_MCP_ACCESS_LABEL = 'Baguette MCP';
  */
 export async function resolveMcpMessageSender(
   db,
-  { callerSession = null, callerAgent = null } = {}
+  { callerSession = null, callerAgent = null, mcpClient = null } = {}
 ) {
   if (callerSession?.id == null) {
+    const label =
+      typeof mcpClient?.label === 'string' && mcpClient.label.trim()
+        ? mcpClient.label.trim()
+        : EXTERNAL_MCP_ACCESS_LABEL;
     return {
       kind: 'external',
-      label: EXTERNAL_MCP_ACCESS_LABEL,
-      settings_tab: 'integrations',
+      label,
+      settings_tab: 'mcp',
     };
   }
 

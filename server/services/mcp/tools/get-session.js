@@ -56,7 +56,8 @@ export function createGetSessionTool(ctx) {
         app,
         args.session_id,
         userId,
-        callerSession
+        callerSession,
+        ctx.getAllowedRepoIds
       );
       if (!session) return fail(error);
 

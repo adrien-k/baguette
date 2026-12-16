@@ -27,7 +27,7 @@ test.describe('outbound MCP servers', () => {
     await devLogin(page);
 
     await page.goto('/settings?tab=integrations');
-    await expect(page.getByRole('heading', { name: 'MCP servers' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'External MCP servers' })).toBeVisible({
       timeout: 30_000,
     });
     await page.getByRole('button', { name: 'Add server' }).click();
@@ -63,7 +63,7 @@ test.describe('outbound MCP servers', () => {
     await expect(panel).toBeHidden();
     const saved = page
       .locator('section')
-      .filter({ has: page.getByRole('heading', { name: 'MCP servers' }) });
+      .filter({ has: page.getByRole('heading', { name: 'External MCP servers' }) });
     await expect(saved.getByText('docs http')).toBeVisible();
     await expect(saved.getByText('Bearer token', { exact: true })).toBeVisible();
     await expect(saved.getByText(mock.url)).toBeVisible();

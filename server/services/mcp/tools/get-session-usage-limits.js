@@ -14,7 +14,13 @@ export function createGetSessionUsageLimitsTool(ctx) {
       session_id: z.number().int().optional().describe('Target session id (default: current)'),
     },
     handler: async ({ session_id }) => {
-      const session = await resolveTargetSession(app, session_id, userId, callerSession);
+      const session = await resolveTargetSession(
+        app,
+        session_id,
+        userId,
+        callerSession,
+        ctx.getAllowedRepoIds
+      );
       if (!session) return fail('Session not found. Provide session_id.');
       try {
         const { providers } = await app

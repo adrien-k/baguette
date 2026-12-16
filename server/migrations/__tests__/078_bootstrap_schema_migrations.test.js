@@ -106,8 +106,9 @@ describe('bootstrap schema migrations (078+)', () => {
     expect(await fkTargets(db, 'agent_configs')).toContain('users');
     expect(await fkTargets(db, 'secrets')).toContain('users');
     const usersOutbound = await fkTargets(db, 'users');
-    // agent/reviewer/subagent/utility default config references (055 + 069 + 092).
-    expect(usersOutbound.filter((t) => t === 'agent_configs')).toHaveLength(4);
+    // agent/reviewer/subagent/utility/global default config references
+    // (055 + 069 + 092 + 120).
+    expect(usersOutbound.filter((t) => t === 'agent_configs')).toHaveLength(5);
 
     expect(await db.raw('PRAGMA foreign_key_check')).toHaveLength(0);
 

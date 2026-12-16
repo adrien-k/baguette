@@ -218,6 +218,11 @@ export const userTelegramSettingsKeys = {
   me: () => ['user-telegram-settings', 'me'],
 };
 
+export const mcpClientKeys = {
+  all: ['mcp-clients'],
+  list: () => ['mcp-clients', 'list'],
+};
+
 export const sessionImageKeys = {
   all: ['session-images'],
   session: (sessionId) => ['session-images', idPart(sessionId)],

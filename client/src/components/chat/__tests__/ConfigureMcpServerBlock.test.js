@@ -18,7 +18,7 @@ const SERVER_RESULT = toolResult({
   ok: true,
   created: false,
   session_enabled: true,
-  settings_url: 'https://baguette.example/settings?tab=integrations',
+  settings_url: 'https://baguette.example/settings?tab=mcp',
   server: {
     id: 7,
     name: 'fabricate',
