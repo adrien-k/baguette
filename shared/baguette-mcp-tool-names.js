@@ -94,7 +94,9 @@ export function isTurnEndingBaguetteTool(name) {
 /** CreatePlan/EditPlan `interactive` flag (default true). When false, persist plan without pausing for user approval. */
 export function baguettePlanToolIsInteractive(args) {
   if (!args || typeof args !== 'object') return true;
-  return args.interactive !== false;
+  const nested = args.arguments;
+  const fields = nested && typeof nested === 'object' && !Array.isArray(nested) ? nested : args;
+  return fields.interactive !== false;
 }
 
 /** Telegram inline-keyboard wiring: see `shared/telegram-interactive-approvals.js`. */

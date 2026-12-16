@@ -1,6 +1,7 @@
 import { normalizeUserPayloadForStorage } from './normalize-user-payload.js';
 import { isBashToolName } from './resolve-bash-command.js';
-import { unwrapMcpMetaToolCall } from './unwrap-mcp-meta-tool.js';
+import { parseMcpJsonResult } from './parse-mcp-json-result.js';
+import { questionsFromMcpToolArgs, unwrapMcpMetaToolCall } from './unwrap-mcp-meta-tool.js';
 import type {
   AssistantBlock,
   AssistantMessagePayload,
@@ -95,7 +96,11 @@ export function parseMessageRow(row: SessionMessageRow): ChatMessageView {
       (typeof args.tool === 'string' && args.tool) || name.replace(/^mcp__baguette__/, '');
     if (short === 'AskUserQuestions' || short === 'AskUserQuestion') {
       kind = 'ask_user';
-      args = { questions: Array.isArray(args.questions) ? args.questions : [] };
+      let questions = questionsFromMcpToolArgs(args);
+      if (questions.length === 0) {
+        questions = questionsFromMcpToolArgs(parseMcpJsonResult(call.result) ?? {});
+      }
+      args = { questions };
     } else if (
       kind === 'generic' &&
       (name === 'call_mcp_tool' ||

@@ -43,11 +43,21 @@ export function peelGenericToolArgs(args) {
   return args;
 }
 
+function parseJsonDict(value) {
+  if (typeof value !== 'string' || !value.trim().startsWith('{')) return null;
+  try {
+    const parsed = JSON.parse(value);
+    return isDict(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 function nestedArgsDict(inp) {
   if (isDict(inp.arguments)) return inp.arguments;
   if (isDict(inp.Arguments)) return inp.Arguments;
   if (isDict(inp.args)) return inp.args;
-  return null;
+  return parseJsonDict(inp.arguments) ?? parseJsonDict(inp.Arguments);
 }
 
 /**
@@ -68,6 +78,30 @@ export function flattenMcpToolArgs(args) {
     out.args = strippedArgs;
   }
   return out;
+}
+
+/**
+ * AskUserQuestions payload from MCP args. Codex ACP nests fields under
+ * `arguments`; Cursor uses `args`. Also accepts a JSON-string `questions`
+ * value and `{ questions: [...] }` double-wrap.
+ *
+ * @param {unknown} args
+ * @returns {unknown[]}
+ */
+export function questionsFromMcpToolArgs(args) {
+  const flat = flattenMcpToolArgs(args);
+  let questions = flat.questions;
+  if (typeof questions === 'string') {
+    try {
+      questions = JSON.parse(questions);
+    } catch {
+      return [];
+    }
+  }
+  if (isDict(questions) && Array.isArray(questions.questions)) {
+    questions = questions.questions;
+  }
+  return Array.isArray(questions) ? questions : [];
 }
 
 function innerToolFields(inp) {

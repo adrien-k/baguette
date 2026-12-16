@@ -194,6 +194,64 @@ describe('parseMessageRow', () => {
     });
   });
 
+  it('lifts Codex nested AskUserQuestions arguments into args.questions', () => {
+    const questions = [{ question: 'Address the review?', options: [{ label: 'Yes' }] }];
+    const view = parseMessageRow({
+      id: 9,
+      session_id: 2,
+      type: 'tool_call',
+      subtype: null,
+      message_json: JSON.stringify({
+        type: 'tool_call',
+        kind: 'ask_user',
+        name: 'mcp__baguette__AskUserQuestions',
+        status: 'completed',
+        args: { tool: 'AskUserQuestions', arguments: { questions } },
+        result: { status: 'ok', error_message: null },
+      }),
+      ...baseRow,
+      tool_status: 'completed',
+    });
+    expect(view.kind).toBe('ask_user');
+    expect(view.args.questions).toEqual(questions);
+  });
+
+  it('recovers AskUserQuestions from a Codex MCP result when args.questions is empty', () => {
+    const questions = [{ question: 'Proceed?' }];
+    const view = parseMessageRow({
+      id: 10,
+      session_id: 2,
+      type: 'tool_call',
+      subtype: null,
+      message_json: JSON.stringify({
+        type: 'tool_call',
+        kind: 'ask_user',
+        name: 'mcp__baguette__AskUserQuestions',
+        status: 'completed',
+        args: { questions: [] },
+        result: {
+          status: 'ok',
+          error_message: null,
+          content: JSON.stringify({
+            result: {
+              content: [{ type: 'text', text: JSON.stringify({ ok: true, questions }) }],
+            },
+            error: null,
+          }),
+          data: {
+            result: {
+              content: [{ type: 'text', text: JSON.stringify({ ok: true, questions }) }],
+            },
+            error: null,
+          },
+        },
+      }),
+      ...baseRow,
+      tool_status: 'completed',
+    });
+    expect(view.args.questions).toEqual(questions);
+  });
+
   it('hides tool-result carrier user rows', () => {
     const view = parseMessageRow({
       id: 5,

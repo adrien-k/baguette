@@ -21,7 +21,10 @@ import CreateSessionToolBlock from './CreateSessionToolBlock.jsx';
 import CreateAgentMessageBlock from './CreateAgentMessageBlock.tsx';
 import { parseMcpJsonResult, type McpResultData } from '../../utils/parseMcpJsonResult.ts';
 import { formatSessionFileSize } from '@baguette/shared/session-files.js';
-import { flattenMcpToolArgs } from '../../../../shared/unwrap-mcp-meta-tool.js';
+import {
+  flattenMcpToolArgs,
+  questionsFromMcpToolArgs,
+} from '../../../../shared/unwrap-mcp-meta-tool.js';
 
 const ISSUE_SEVERITY_CLASS: Record<string, string> = {
   critical: 'bg-danger/15 text-danger border-danger/35',
@@ -355,9 +358,13 @@ export default function BaguetteMcpToolBlock({
   // args.tool) and historically was kind: 'mcp'; render the question card for
   // both shapes instead of a quiet MCP row.
   if (toolShortName === 'AskUserQuestion' || toolShortName === 'AskUserQuestions') {
+    let questions = questionsFromMcpToolArgs(args);
+    if (questions.length === 0) {
+      questions = questionsFromMcpToolArgs(mcpResult ?? {});
+    }
     return (
       <AskUserQuestionBlock
-        questions={args.questions}
+        questions={questions}
         sessionId={sessionId != null ? Number(sessionId) : null}
         agentId={agentId}
         userReplied={userReplied}

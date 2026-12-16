@@ -106,7 +106,10 @@ export type ToolResultByKind = {
     steps?: import('./cursor-task-conversation.ts').TaskConversationStep[];
     step_count?: number;
   };
-  ask_user: ToolResultBase;
+  ask_user: ToolResultBase & {
+    content?: string | null;
+    data?: Record<string, unknown> | null;
+  };
   exit_plan: ToolResultBase;
   mcp: ToolResultBase & {
     content?: string | null;

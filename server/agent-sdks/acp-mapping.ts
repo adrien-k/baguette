@@ -18,7 +18,11 @@ import {
   baguetteMcpShortName,
   isBaguetteMcpToolName,
 } from '../../shared/baguette-mcp-tool-names.js';
-import { flattenMcpToolArgs, unwrapMcpMetaToolCall } from '../../shared/unwrap-mcp-meta-tool.js';
+import {
+  flattenMcpToolArgs,
+  questionsFromMcpToolArgs,
+  unwrapMcpMetaToolCall,
+} from '../../shared/unwrap-mcp-meta-tool.js';
 import type { ToolCallBuilders } from '../../shared/message-stream-writer.ts';
 
 export type Dict = Record<string, unknown>;
@@ -311,9 +315,8 @@ export function mapAcpToolArgs<K extends ToolCallKind>(
         subagent_type: str(inp.subagent_type ?? inp.subagentType ?? 'subagent'),
       } as ToolArgsByKind[K];
     case 'ask_user': {
-      const unwrapped = unwrapMetaToolInput(canonical, inp);
       return {
-        questions: Array.isArray(unwrapped.questions) ? unwrapped.questions : [],
+        questions: questionsFromMcpToolArgs(unwrapMetaToolInput(canonical, inp)),
       } as ToolArgsByKind[K];
     }
     case 'exit_plan':
@@ -614,7 +617,7 @@ export function mapAcpToolResult(
     } as AnyToolResult;
   }
 
-  if (kind === 'mcp') {
+  if (kind === 'mcp' || kind === 'ask_user') {
     const { content, isError: contentIsError } = resultToText(rawResult, isError);
     let data: Dict | null = null;
     if (typeof content === 'string' && content.trim().startsWith('{')) {

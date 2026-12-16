@@ -15,7 +15,11 @@ import QuietToolBlock from './QuietToolBlock.tsx';
 import BashToolBlock from './BashToolBlock.tsx';
 import AskUserQuestionBlock from './AskUserQuestionBlock.tsx';
 import PlanReviewBlock from './PlanReviewBlock.tsx';
-import { flattenMcpToolArgs } from '../../../../shared/unwrap-mcp-meta-tool.js';
+import { parseMcpJsonResult } from '../../utils/parseMcpJsonResult.ts';
+import {
+  flattenMcpToolArgs,
+  questionsFromMcpToolArgs,
+} from '../../../../shared/unwrap-mcp-meta-tool.js';
 import BaguetteMcpToolBlock from './BaguetteMcpToolBlock.tsx';
 import TodoBlock from './TodoBlock.tsx';
 
@@ -349,15 +353,20 @@ function ToolCallSwitch({
       return <TodoBlock todos={message.args.todos} />;
     case 'task':
       return <TaskToolBlock message={message} />;
-    case 'ask_user':
+    case 'ask_user': {
+      let questions = questionsFromMcpToolArgs(message.args ?? {});
+      if (questions.length === 0) {
+        questions = questionsFromMcpToolArgs(parseMcpJsonResult(message.result) ?? {});
+      }
       return (
         <AskUserQuestionBlock
-          questions={message.args.questions}
+          questions={questions}
           sessionId={sessionId}
           agentId={message.agent_id}
           userReplied={userReplied}
         />
       );
+    }
     case 'exit_plan':
       return (
         <PlanReviewBlock

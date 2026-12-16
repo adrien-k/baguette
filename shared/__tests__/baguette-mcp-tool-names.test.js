@@ -16,6 +16,21 @@ describe('baguettePlanToolIsInteractive', () => {
   it('is non-interactive when interactive is false', () => {
     expect(baguettePlanToolIsInteractive({ interactive: false })).toBe(false);
   });
+
+  it('reads nested Codex arguments.interactive', () => {
+    expect(
+      baguettePlanToolIsInteractive({
+        tool: 'CreatePlan',
+        arguments: { interactive: false, markdown: '# x' },
+      })
+    ).toBe(false);
+    expect(
+      baguettePlanToolIsInteractive({
+        tool: 'CreatePlan',
+        arguments: { markdown: '# x' },
+      })
+    ).toBe(true);
+  });
 });
 
 describe('baguetteToolPausesForUserAfterSuccess', () => {

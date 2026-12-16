@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { parseMcpJsonResult } from '../../../shared/parse-mcp-json-result.js';
 import {
   acpBuildToolCallComplete,
   acpToolCallBuilders,
@@ -362,5 +363,72 @@ describe('unified acp-mapping', () => {
       name: 'mcp',
       args: { questions: [{ question: 'Proceed?' }] },
     });
+  });
+
+  it('flattens Codex nested arguments for AskUserQuestions and CreatePlan', () => {
+    const builders = acpToolCallBuilders();
+    const questions = [
+      {
+        question: 'Address thehansys’s review?',
+        options: [{ label: 'Yes, implement all nine' }, { label: 'No, skip' }],
+      },
+    ];
+    const askStart = builders.buildToolCallStart(
+      'tc-codex-ask',
+      'mcp__baguette__AskUserQuestions',
+      {
+        tool: 'AskUserQuestions',
+        arguments: { questions },
+      },
+      '2026-12-16T15:57:24.000Z'
+    );
+    expect(askStart).toMatchObject({
+      kind: 'ask_user',
+      name: 'mcp__baguette__AskUserQuestions',
+      args: { questions },
+    });
+
+    const planStart = builders.buildToolCallStart(
+      'tc-codex-plan',
+      'mcp__baguette__CreatePlan',
+      {
+        tool: 'CreatePlan',
+        arguments: {
+          interactive: false,
+          markdown: '## Address thehansys’s review\n\n1. Apply the 64 KiB cap.',
+        },
+      },
+      '2026-12-16T15:56:45.000Z'
+    );
+    expect(planStart).toMatchObject({
+      kind: 'mcp',
+      name: 'mcp__baguette__CreatePlan',
+      args: {
+        tool: 'CreatePlan',
+        interactive: false,
+        markdown: '## Address thehansys’s review\n\n1. Apply the 64 KiB cap.',
+      },
+    });
+  });
+
+  it('keeps AskUserQuestions in the mapped MCP result so the UI can recover them', () => {
+    const builders = acpToolCallBuilders();
+    const questions = [{ question: 'Proceed?' }];
+    const start = builders.buildToolCallStart('tc-ask-result', 'mcp__baguette__AskUserQuestions', {
+      tool: 'AskUserQuestions',
+      arguments: { questions },
+    });
+    const done = builders.buildToolCallComplete(start, {
+      rawResult: {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({ ok: true, questions, status: 'awaiting_user_answer' }),
+          },
+        ],
+      },
+    });
+    expect(done.args).toEqual({ questions });
+    expect(parseMcpJsonResult(done.result)?.questions).toEqual(questions);
   });
 });

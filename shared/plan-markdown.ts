@@ -18,7 +18,15 @@ function isDict(v: unknown): v is Dict {
 
 export function planMarkdownFromToolInput(input: unknown): string {
   if (!isDict(input)) return '';
-  for (const key of ['plan', 'planContent', 'description', 'content', 'text', 'summary']) {
+  for (const key of [
+    'markdown',
+    'plan',
+    'planContent',
+    'description',
+    'content',
+    'text',
+    'summary',
+  ]) {
     const v = input[key];
     if (typeof v === 'string' && v.trim()) return v;
   }

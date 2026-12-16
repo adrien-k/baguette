@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   flattenMcpToolArgs,
   peelGenericToolArgs,
+  questionsFromMcpToolArgs,
   unwrapMcpMetaToolCall,
 } from '../unwrap-mcp-meta-tool.js';
 
@@ -153,5 +154,36 @@ describe('peelGenericToolArgs', () => {
         input: { ServerName: 'baguette', ToolName: 'ListSkills', Arguments: {} },
       })
     ).toEqual({ ServerName: 'baguette', ToolName: 'ListSkills', Arguments: {} });
+  });
+});
+
+describe('questionsFromMcpToolArgs', () => {
+  const questions = [{ question: 'Proceed?', options: [{ label: 'Yes' }] }];
+
+  it('reads top-level questions', () => {
+    expect(questionsFromMcpToolArgs({ questions })).toEqual(questions);
+  });
+
+  it('lifts Codex nested arguments.questions', () => {
+    expect(
+      questionsFromMcpToolArgs({
+        tool: 'AskUserQuestions',
+        arguments: { questions },
+      })
+    ).toEqual(questions);
+  });
+
+  it('parses JSON-string arguments used by some ACP envelopes', () => {
+    expect(
+      questionsFromMcpToolArgs({
+        tool: 'AskUserQuestions',
+        arguments: JSON.stringify({ questions }),
+      })
+    ).toEqual(questions);
+  });
+
+  it('returns [] when questions are missing', () => {
+    expect(questionsFromMcpToolArgs({ tool: 'AskUserQuestions', arguments: {} })).toEqual([]);
+    expect(questionsFromMcpToolArgs({})).toEqual([]);
   });
 });

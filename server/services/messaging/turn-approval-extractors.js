@@ -3,6 +3,8 @@
  */
 import { PUBLIC_HOST } from '../../config.js';
 import { baguetteMcpShortName } from '../../../shared/baguette-mcp-tool-names.js';
+import { parseMcpJsonResult } from '../../../shared/parse-mcp-json-result.js';
+import { questionsFromMcpToolArgs } from '../../../shared/unwrap-mcp-meta-tool.js';
 import {
   extractPendingMcpToolApproval,
   extractPendingSessionActionApproval,
@@ -52,8 +54,11 @@ export function extractAskUserQuestionsPayload(messages) {
     if (!isToolCall) continue;
     if (parsed.kind !== 'ask_user' && !isAskUserQuestionsToolName(parsed.name)) continue;
 
-    const questions = parsed.args?.questions ?? parsed.result?.data?.questions;
-    if (Array.isArray(questions) && questions.length > 0) {
+    let questions = questionsFromMcpToolArgs(parsed.args ?? {});
+    if (questions.length === 0) {
+      questions = questionsFromMcpToolArgs(parseMcpJsonResult(parsed.result) ?? {});
+    }
+    if (questions.length > 0) {
       return { rowId: row?.id ?? null, questions };
     }
   }
