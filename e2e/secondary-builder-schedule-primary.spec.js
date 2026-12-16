@@ -5,19 +5,17 @@ import {
   devLogin,
   expectMockQuickTurnComplete,
   fillComposerForSchedule,
-  hoverAgentTreeRow,
   listQueuedMessagesForPage,
   listSessionAgentsForPage,
   MOCK_E2E_QUICK_TURN_PROMPT,
   saveE2eLocatorScreenshot,
   saveE2eScreenshot,
   scheduleComposerPreset,
-  sessionAgentTreeRow,
+  sessionAgentTreeRowById,
   settleForScreenshot,
   startMockBuilderSession,
 } from './helpers.js';
 
-const SECONDARY_BUILDER_NAME = 'Schedule E2E builder';
 const SCHEDULED_PROMPT = 'Follow up from secondary builder';
 
 test.describe('secondary builder schedule and primary switch', () => {
@@ -30,10 +28,10 @@ test.describe('secondary builder schedule and primary switch', () => {
     await startMockBuilderSession(page, repoId, MOCK_E2E_QUICK_TURN_PROMPT);
     await expectMockQuickTurnComplete(page);
 
-    const manualName = await addIdleSecondaryBuilder(page, SECONDARY_BUILDER_NAME);
+    const created = await addIdleSecondaryBuilder(page);
 
     const agents = await listSessionAgentsForPage(page);
-    const secondary = agents.find((a) => a.name === manualName);
+    const secondary = agents.find((a) => a.id === created.id);
     expect(secondary?.id).toBeTruthy();
     expect(Number(secondary.is_primary)).toBe(0);
 
@@ -63,8 +61,8 @@ test.describe('secondary builder schedule and primary switch', () => {
     const primaryBefore = agents.find((a) => Number(a.is_primary) === 1);
     expect(primaryBefore?.id).toBeTruthy();
 
-    await hoverAgentTreeRow(page, manualName);
-    const setPrimaryControl = sessionAgentTreeRow(page, manualName).getByTestId(
+    await sessionAgentTreeRowById(page, created.id).hover();
+    const setPrimaryControl = sessionAgentTreeRowById(page, created.id).getByTestId(
       'agent-tree-set-primary'
     );
     await expect(setPrimaryControl).toBeVisible();

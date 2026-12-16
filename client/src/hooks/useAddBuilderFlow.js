@@ -127,7 +127,6 @@ export function useAddBuilderFlow({ session, modelAgent, onSelectAgent }) {
     modalKey,
     initialPrompt,
     initialFiles,
-    initialLabel: '',
     adding,
     composerClearNonce,
     recipes,

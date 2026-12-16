@@ -35,15 +35,13 @@ test.describe('session agents (mock)', () => {
     await startMockBuilderSession(page, repoId, MOCK_E2E_QUICK_TURN_PROMPT);
     await expectMockQuickTurnComplete(page);
 
-    await addManualBuilderAgent(page, MANUAL_BUILDER_NAME);
+    const manualName = await addManualBuilderAgent(page, MANUAL_BUILDER_NAME);
     // The primary builder has no subagent children yet, so it has no tree row — use the composer switcher.
     await selectAgentViaComposer(page, 'Builder');
     await sendSessionChatMessage(page, FULL_MOCK_TURN_PROMPT);
 
     const dialog = await expectComposerAgentSwitcherSections(page);
-    await expect(
-      dialog.getByRole('button', { name: new RegExp(MANUAL_BUILDER_NAME) })
-    ).toBeVisible();
+    await expect(dialog.getByRole('button', { name: new RegExp(manualName) })).toBeVisible();
 
     await saveE2eScreenshot(page, 'composer-agent-switcher-sections.png');
 

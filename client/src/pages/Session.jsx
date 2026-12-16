@@ -728,7 +728,6 @@ export default function Session() {
             key={addBuilder.addBuilderModalKey}
             initialPrompt={addBuilder.addBuilderInitialPrompt}
             initialFiles={addBuilder.addBuilderInitialFiles}
-            defaultLabel={addBuilder.addBuilderInitialLabel}
             recipes={addBuilder.addBuilderRecipes}
             initialAgentConfigId={
               gitSession.agent_config_id ?? primaryBuilderForChat?.agent_config_id ?? null

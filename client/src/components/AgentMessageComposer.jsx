@@ -28,7 +28,14 @@ const TEXTAREA_CLASS =
   'block w-full bg-transparent px-2 sm:px-3 py-2.5 text-sm text-fg placeholder-faint focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed rounded-t-lg';
 
 function composerSubmitContent(sending, submitSubtitle, submitLabel) {
-  if (sending) return '...';
+  if (sending) {
+    return (
+      <span role="status" className="inline-flex">
+        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+        <span className="sr-only">Sending</span>
+      </span>
+    );
+  }
   if (submitSubtitle) {
     return (
       <span className="flex flex-col items-center justify-center gap-px whitespace-nowrap leading-none">
@@ -155,6 +162,7 @@ export default function AgentMessageComposer({
   modelsLoading = false,
   formClassName = 'relative z-[2] shrink-0 bg-page pb-3 sm:pb-4 pt-1',
   skipColumn = false,
+  skipForm = false,
   textareaId,
   canSend: canSendProp,
   submitDisabled = false,
@@ -437,9 +445,13 @@ export default function AgentMessageComposer({
     </div>
   );
 
+  const body = skipColumn ? box : <div className={CHAT_COLUMN_CLASS}>{box}</div>;
+  if (skipForm) {
+    return <div className={formClassName}>{body}</div>;
+  }
   return (
     <form onSubmit={handleSubmit} className={formClassName}>
-      {skipColumn ? box : <div className={CHAT_COLUMN_CLASS}>{box}</div>}
+      {body}
     </form>
   );
 }
