@@ -14,6 +14,7 @@ describe('128_instance_retention_settings', () => {
   });
 
   it('adds nullable retention columns and drops them with native ALTER TABLE', async () => {
+    await up(db);
     expect(await db.schema.hasColumn('instance_settings', 'auto_archive_merged_days')).toBe(true);
     expect(await db.schema.hasColumn('instance_settings', 'event_log_retention_days')).toBe(true);
 

@@ -6,11 +6,10 @@ import { useSystemInfo } from '../hooks/useSystemInfo.js';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { systemMaintenanceService } from '../feathers.js';
 import { systemMaintenanceKeys } from '../queries/keys.js';
-import { NEUTRAL_BUTTON_CLASS, PRIMARY_BUTTON_SIZED } from '../utils/buttonStyles.js';
-import TextInput from '../components/TextInput.jsx';
+import { NEUTRAL_BUTTON_CLASS } from '../utils/buttonStyles.js';
 import { LoadingState } from '../components/Spinner.jsx';
 import { BANNER_DANGER } from '../utils/ui.js';
-import { formatBytes, formatUptime } from '../utils/systemInfoMetrics.js';
+import { cpuLoadPercent, formatBytes, formatUptime } from '../utils/systemInfoMetrics.js';
 
 function UsageMeter({ used, total }) {
   const pct = total > 0 ? Math.min(100, (used / total) * 100) : 0;
@@ -52,42 +51,30 @@ function SystemStat({ label, value, sub }) {
   );
 }
 
-function parseOptionalDays(raw) {
-  const trimmed = String(raw ?? '').trim();
-  if (!trimmed) return null;
-  const n = Number(trimmed);
-  if (!Number.isInteger(n) || n < 1) return undefined;
-  return n;
-}
-
-function retentionFieldValue(value) {
-  if (value == null) return '';
-  return String(value);
-}
-
-function StorageSummaryCard({ label, bytes }) {
+function StorageSummaryCard({ label, bytes, sub }) {
   return (
     <div className="rounded-lg border border-line px-3 py-2">
       <div className="text-xs text-faint">{label}</div>
       <div className="text-sm text-heading mt-0.5">{formatBytes(bytes)}</div>
+      {sub ? <div className="text-xs text-faint mt-0.5">{sub}</div> : null}
     </div>
   );
+}
+
+function dockerUsageSub(usage, noun) {
+  if (!usage) return null;
+  const count = usage.total_count ?? 0;
+  const reclaimable = usage.reclaimable_bytes ?? 0;
+  const countLabel = `${count} ${noun}${count === 1 ? '' : 's'}`;
+  if (reclaimable > 0) {
+    return `${countLabel} · ${formatBytes(reclaimable)} reclaimable`;
+  }
+  return countLabel;
 }
 
 function StorageHygieneSection({ isAdmin }) {
   const queryClient = useQueryClient();
   const [refreshNonce, setRefreshNonce] = useState(0);
-  const [pruneDays, setPruneDays] = useState('30');
-  const [eventRetention, setEventRetention] = useState('');
-  const [archiveRetention, setArchiveRetention] = useState('');
-  const [retentionReady, setRetentionReady] = useState(false);
-
-  const retentionQuery = useQuery({
-    queryKey: systemMaintenanceKeys.retention(),
-    queryFn: () => systemMaintenanceService.retentionSettings(),
-    enabled: isAdmin,
-    staleTime: 60_000,
-  });
 
   const breakdownQuery = useQuery({
     queryKey: systemMaintenanceKeys.breakdown(refreshNonce),
@@ -100,6 +87,20 @@ function StorageHygieneSection({ isAdmin }) {
     staleTime: 60_000,
   });
 
+  const dockerQuery = useQuery({
+    queryKey: systemMaintenanceKeys.docker(refreshNonce),
+    queryFn: () => systemMaintenanceService.dockerStorage(),
+    enabled: isAdmin,
+    staleTime: 60_000,
+  });
+
+  const homeCachesQuery = useQuery({
+    queryKey: systemMaintenanceKeys.homeCaches(refreshNonce),
+    queryFn: () => systemMaintenanceService.homeCaches(),
+    enabled: isAdmin,
+    staleTime: 60_000,
+  });
+
   useEffect(() => {
     if (breakdownQuery.error) {
       toastError('Failed to load storage breakdown', breakdownQuery.error);
@@ -107,18 +108,16 @@ function StorageHygieneSection({ isAdmin }) {
   }, [breakdownQuery.error]);
 
   useEffect(() => {
-    if (retentionQuery.error) {
-      toastError('Failed to load retention settings', retentionQuery.error);
+    if (dockerQuery.error) {
+      toastError('Failed to load Docker storage', dockerQuery.error);
     }
-  }, [retentionQuery.error]);
+  }, [dockerQuery.error]);
 
   useEffect(() => {
-    const retention = retentionQuery.data ?? breakdownQuery.data?.retention;
-    if (!retention || retentionReady) return;
-    setEventRetention(retentionFieldValue(retention.event_log_retention_days));
-    setArchiveRetention(retentionFieldValue(retention.auto_archive_merged_days));
-    setRetentionReady(true);
-  }, [retentionQuery.data, breakdownQuery.data, retentionReady]);
+    if (homeCachesQuery.error) {
+      toastError('Failed to load home caches', homeCachesQuery.error);
+    }
+  }, [homeCachesQuery.error]);
 
   const invalidateStorage = () =>
     queryClient.invalidateQueries({ queryKey: systemMaintenanceKeys.all });
@@ -129,48 +128,24 @@ function StorageHygieneSection({ isAdmin }) {
     onError: (err) => toastError('Failed to prune orphan worktrees', err),
   });
 
-  const pruneLogs = useMutation({
-    mutationFn: (olderThanDays) =>
-      systemMaintenanceService.pruneEventLogs({ older_than_days: olderThanDays }),
+  const pruneDocker = useMutation({
+    mutationFn: () => systemMaintenanceService.pruneDockerSystem(),
     onSuccess: () => invalidateStorage(),
-    onError: (err) => toastError('Failed to prune old event logs', err),
+    onError: (err) => toastError('Failed to prune Docker system', err),
   });
 
-  const saveRetention = useMutation({
-    mutationFn: (payload) => systemMaintenanceService.updateRetentionSettings(payload),
+  const wipeHomeCache = useMutation({
+    mutationFn: (id) => systemMaintenanceService.wipeHomeCache({ id }),
     onSuccess: () => invalidateStorage(),
-    onError: (err) => toastError('Failed to save retention settings', err),
+    onError: (err) => toastError('Failed to wipe home cache', err),
   });
 
   if (!isAdmin) return null;
 
   const breakdown = breakdownQuery.data;
   const orphanCount = breakdown?.orphans?.length ?? 0;
-
-  const handlePruneLogs = () => {
-    const days = parseOptionalDays(pruneDays);
-    if (days == null) {
-      toastError('Failed to prune old event logs', new Error('Enter a whole number of days >= 1'));
-      return;
-    }
-    pruneLogs.mutate(days);
-  };
-
-  const handleSaveRetention = () => {
-    const eventDays = parseOptionalDays(eventRetention);
-    const archiveDays = parseOptionalDays(archiveRetention);
-    if (eventDays === undefined || archiveDays === undefined) {
-      toastError(
-        'Failed to save retention settings',
-        new Error('Retention days must be empty or a whole number >= 1')
-      );
-      return;
-    }
-    saveRetention.mutate({
-      event_log_retention_days: eventDays,
-      auto_archive_merged_days: archiveDays,
-    });
-  };
+  const docker = dockerQuery.data;
+  const homeCaches = homeCachesQuery.data;
 
   let breakdownBody = null;
   if (breakdownQuery.isPending && !breakdown) {
@@ -198,6 +173,7 @@ function StorageHygieneSection({ isAdmin }) {
           <StorageSummaryCard label="Images" bytes={breakdown.images_bytes} />
           <StorageSummaryCard label="Session files" bytes={breakdown.session_files_bytes} />
           <StorageSummaryCard label="Agent events" bytes={breakdown.agent_events_bytes} />
+          <StorageSummaryCard label="Global sessions" bytes={breakdown.global_sessions_bytes} />
         </div>
 
         <div>
@@ -258,103 +234,182 @@ function StorageHygieneSection({ isAdmin }) {
     );
   }
 
+  let dockerBody = null;
+  if (dockerQuery.isPending && !docker) {
+    dockerBody = <p className="text-sm text-faint">Reading Docker disk usage…</p>;
+  } else if (dockerQuery.error && !docker) {
+    dockerBody = (
+      <div role="alert" className={`rounded-lg px-3 py-3 text-sm ${BANNER_DANGER}`}>
+        <p>Failed to load Docker storage.</p>
+        <button
+          type="button"
+          onClick={() => dockerQuery.refetch()}
+          className={`${NEUTRAL_BUTTON_CLASS} mt-3`}
+        >
+          Retry
+        </button>
+      </div>
+    );
+  } else if (!docker?.available) {
+    dockerBody = (
+      <p className="text-sm text-faint">
+        Docker is not available
+        {docker?.error ? `: ${docker.error}` : '.'}
+      </p>
+    );
+  } else {
+    dockerBody = (
+      <div className="grid grid-cols-2 gap-2">
+        <StorageSummaryCard
+          label="Containers"
+          bytes={docker.containers?.size_bytes ?? 0}
+          sub={dockerUsageSub(docker.containers, 'container')}
+        />
+        <StorageSummaryCard
+          label="Images"
+          bytes={docker.images?.size_bytes ?? 0}
+          sub={dockerUsageSub(docker.images, 'image')}
+        />
+      </div>
+    );
+  }
+
+  const wipingAll = wipeHomeCache.isPending && wipeHomeCache.variables === 'all';
+  const cacheRows = homeCaches?.caches ?? [];
+  let homeCachesBody = null;
+  if (homeCachesQuery.isPending && !homeCaches) {
+    homeCachesBody = <p className="text-sm text-faint">Scanning home caches…</p>;
+  } else if (homeCachesQuery.error && !homeCaches) {
+    homeCachesBody = (
+      <div role="alert" className={`rounded-lg px-3 py-3 text-sm ${BANNER_DANGER}`}>
+        <p>Failed to load home caches.</p>
+        <button
+          type="button"
+          onClick={() => homeCachesQuery.refetch()}
+          className={`${NEUTRAL_BUTTON_CLASS} mt-3`}
+        >
+          Retry
+        </button>
+      </div>
+    );
+  } else if (cacheRows.length === 0) {
+    homeCachesBody = <p className="text-sm text-faint">No tool caches found in the home folder.</p>;
+  } else {
+    homeCachesBody = (
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-faint border-b border-line">
+              <th className="py-1.5 pr-3 font-medium">Cache</th>
+              <th className="py-1.5 pr-3 font-medium">Size</th>
+              <th className="py-1.5 font-medium"> </th>
+            </tr>
+          </thead>
+          <tbody>
+            {cacheRows.map((cache) => {
+              const wipingThis = wipeHomeCache.isPending && wipeHomeCache.variables === cache.id;
+              return (
+                <tr key={cache.id} className="border-b border-line last:border-0">
+                  <td className="py-1.5 pr-3">
+                    <div className="text-heading">{cache.label}</div>
+                    <div className="text-xs text-faint font-mono break-all">
+                      {(cache.paths ?? []).join(', ')}
+                    </div>
+                  </td>
+                  <td className="py-1.5 pr-3">{formatBytes(cache.size_bytes)}</td>
+                  <td className="py-1.5 text-right">
+                    <button
+                      type="button"
+                      onClick={() => wipeHomeCache.mutate(cache.id)}
+                      disabled={wipeHomeCache.isPending}
+                      className={NEUTRAL_BUTTON_CLASS}
+                    >
+                      {wipingThis ? 'Wiping…' : `Wipe ${cache.label}`}
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  const homeCachesSection = (
+    <div className="space-y-2">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <h4 className="text-sm font-semibold text-heading">Home caches</h4>
+        <button
+          type="button"
+          onClick={() => wipeHomeCache.mutate('all')}
+          disabled={wipeHomeCache.isPending || cacheRows.length === 0}
+          className={NEUTRAL_BUTTON_CLASS}
+        >
+          {wipingAll ? 'Wiping…' : 'Wipe all caches'}
+        </button>
+      </div>
+      <p className="text-xs text-faint">
+        Package and toolchain caches in the home folder. Wiping them frees disk; tools re-download
+        on next use. Auth and the data directory are not touched.
+      </p>
+      {homeCaches?.home ? (
+        <p className="text-xs text-faint font-mono break-all">{homeCaches.home}</p>
+      ) : null}
+      {homeCachesBody}
+    </div>
+  );
+
   const body = (
     <div className="space-y-6">
       {breakdownBody}
 
       <div className="space-y-2">
-        <h4 className="text-sm font-semibold text-heading">Event logs</h4>
-        <label className="block text-sm text-fg-muted" htmlFor="event-log-prune-days">
-          Delete event logs older than (days)
-        </label>
-        <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
-          <TextInput
-            id="event-log-prune-days"
-            type="number"
-            min="1"
-            value={pruneDays}
-            onChange={(event) => setPruneDays(event.target.value)}
-            className="sm:max-w-[10rem]"
-          />
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <h4 className="text-sm font-semibold text-heading">Docker</h4>
           <button
             type="button"
-            onClick={handlePruneLogs}
-            disabled={pruneLogs.isPending}
+            onClick={() => pruneDocker.mutate()}
+            disabled={pruneDocker.isPending || !docker?.available}
             className={NEUTRAL_BUTTON_CLASS}
           >
-            {pruneLogs.isPending ? 'Pruning…' : 'Prune old event logs'}
+            {pruneDocker.isPending ? 'Pruning…' : 'System prune'}
           </button>
         </div>
+        <p className="text-xs text-faint">
+          Removes stopped containers, unused networks, dangling images, and unused build cache.
+        </p>
+        {dockerBody}
       </div>
 
-      <div className="space-y-2">
-        <h4 className="text-sm font-semibold text-heading">Retention policy</h4>
-        <p className="text-xs text-faint">
-          Leave a field empty to disable that automatic cleanup. Housekeeping runs daily.
-        </p>
-        <div className="grid sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-sm text-fg-muted mb-1" htmlFor="event-log-retention-days">
-              Event log retention (days)
-            </label>
-            <TextInput
-              id="event-log-retention-days"
-              type="number"
-              min="1"
-              value={eventRetention}
-              onChange={(event) => setEventRetention(event.target.value)}
-              placeholder="disabled"
-            />
-          </div>
-          <div>
-            <label className="block text-sm text-fg-muted mb-1" htmlFor="auto-archive-merged-days">
-              Auto-archive merged sessions (days)
-            </label>
-            <TextInput
-              id="auto-archive-merged-days"
-              type="number"
-              min="1"
-              value={archiveRetention}
-              onChange={(event) => setArchiveRetention(event.target.value)}
-              placeholder="disabled"
-            />
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={handleSaveRetention}
-          disabled={saveRetention.isPending}
-          className={PRIMARY_BUTTON_SIZED}
-        >
-          {saveRetention.isPending ? 'Saving…' : 'Save retention settings'}
-        </button>
-      </div>
+      {homeCachesSection}
     </div>
   );
 
+  const storageRefreshing =
+    breakdownQuery.isFetching || dockerQuery.isFetching || homeCachesQuery.isFetching;
+
   return (
-    <SettingsSection
-      title="Storage & Hygiene"
-      description="Per-repo disk usage, orphan worktrees, event-log cleanup, and retention."
-      headerAside={
+    <div className="space-y-4 border-t border-line pt-4">
+      <div className="flex justify-end">
         <button
           type="button"
           onClick={() => setRefreshNonce((n) => n + 1)}
-          disabled={breakdownQuery.isFetching}
+          disabled={storageRefreshing}
           className="text-xs text-accent hover:underline disabled:text-faint"
         >
-          {breakdownQuery.isFetching ? 'Refreshing…' : 'Refresh storage'}
+          {storageRefreshing ? 'Refreshing…' : 'Refresh storage'}
         </button>
-      }
-    >
+      </div>
       {body}
-    </SettingsSection>
+    </div>
   );
 }
 
 export default function System() {
   const { user } = useAuth();
   const isAdmin = Boolean(user?.admin);
+  const [showDiskDetails, setShowDiskDetails] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const onLoadError = useCallback(
     (err) => toastError('Failed to load system information', err),
@@ -374,6 +429,7 @@ export default function System() {
   const mem = info?.memory;
   const disk = info?.disk;
   const loadAvg = info?.load_avg;
+  const cpuPct = cpuLoadPercent(info);
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-6 sm:py-8 space-y-6">
@@ -430,7 +486,7 @@ export default function System() {
           />
         </SettingsSection>
 
-        <SettingsSection title="Host" description="Kernel uptime and CPU load averages.">
+        <SettingsSection title="Host" description="Hostname, architecture, and kernel uptime.">
           <SystemSectionBody
             loading={loading}
             refreshing={refreshing}
@@ -444,21 +500,36 @@ export default function System() {
                   sub={`${loaded.platform} · ${loaded.arch}`}
                 />
                 <SystemStat label="Host uptime" value={formatUptime(loaded.uptime_seconds)} />
-                <SystemStat
-                  label="CPU"
-                  value={`${loaded.cpu.count} core${loaded.cpu.count === 1 ? '' : 's'}`}
-                  sub={[
-                    loaded.cpu.model,
-                    loaded.cpu.speed_mhz ? `${loaded.cpu.speed_mhz} MHz` : null,
-                    loadAvg?.length ? `Load ${loadAvg.map((n) => n.toFixed(2)).join(' / ')}` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                />
               </div>
             )}
           />
         </SettingsSection>
+
+        {info && loadAvg?.length && info.cpu ? (
+          <SettingsSection title="CPU">
+            <div className="space-y-2">
+              <div className="flex justify-between text-sm">
+                <span className="text-fg-muted">Load (1 min)</span>
+                <span className="text-heading">
+                  {loadAvg[0].toFixed(2)} / {info.cpu.count} core
+                  {info.cpu.count === 1 ? '' : 's'}
+                </span>
+              </div>
+              <UsageMeter used={loadAvg[0]} total={info.cpu.count} />
+              <p className="text-xs text-faint">
+                {[
+                  loadAvg.length > 1 ? `5 min ${loadAvg[1].toFixed(2)}` : null,
+                  loadAvg.length > 2 ? `15 min ${loadAvg[2].toFixed(2)}` : null,
+                  cpuPct != null ? `${cpuPct}% of capacity` : null,
+                  info.cpu.model,
+                  info.cpu.speed_mhz ? `${info.cpu.speed_mhz} MHz` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            </div>
+          </SettingsSection>
+        ) : null}
 
         {info && mem ? (
           <SettingsSection title="Memory">
@@ -477,23 +548,40 @@ export default function System() {
           </SettingsSection>
         ) : null}
 
-        <StorageHygieneSection isAdmin={isAdmin} />
-
-        {info && disk ? (
+        {disk || isAdmin ? (
           <SettingsSection title="Disk">
-            <div className="space-y-2">
-              <p className="text-xs text-faint font-mono break-all">{disk.path}</p>
-              <div className="flex justify-between text-sm">
-                <span className="text-fg-muted">Used</span>
-                <span className="text-heading">
-                  {formatBytes(disk.total_bytes - disk.available_bytes)} /{' '}
-                  {formatBytes(disk.total_bytes)}
-                </span>
-              </div>
-              <UsageMeter used={disk.total_bytes - disk.available_bytes} total={disk.total_bytes} />
-              <p className="text-xs text-faint">
-                {formatBytes(disk.available_bytes)} available on this filesystem
-              </p>
+            <div className="space-y-4">
+              {disk ? (
+                <div className="space-y-2">
+                  <p className="text-xs text-faint font-mono break-all">{disk.path}</p>
+                  <div className="flex justify-between text-sm">
+                    <span className="text-fg-muted">Used</span>
+                    <span className="text-heading">
+                      {formatBytes(disk.total_bytes - disk.available_bytes)} /{' '}
+                      {formatBytes(disk.total_bytes)}
+                    </span>
+                  </div>
+                  <UsageMeter
+                    used={disk.total_bytes - disk.available_bytes}
+                    total={disk.total_bytes}
+                  />
+                  <p className="text-xs text-faint">
+                    {formatBytes(disk.available_bytes)} available on this filesystem
+                  </p>
+                </div>
+              ) : null}
+              {isAdmin ? (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowDiskDetails((open) => !open)}
+                    className="text-xs text-accent hover:underline"
+                  >
+                    {showDiskDetails ? 'Hide details' : 'Show details'}
+                  </button>
+                </div>
+              ) : null}
+              {isAdmin && showDiskDetails ? <StorageHygieneSection isAdmin /> : null}
             </div>
           </SettingsSection>
         ) : null}

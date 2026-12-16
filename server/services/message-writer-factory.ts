@@ -30,6 +30,7 @@ export type MessageWriterOpts = {
   agentId: number;
   channel: 'chat' | 'review';
   sessionPath?: string | null;
+  isGlobal?: boolean;
   /** Which provider is producing this turn's stream. */
   agentType: string;
   model: string;
@@ -80,6 +81,7 @@ export function createMessageStreamWriter(app: WriterFactoryApp, opts: MessageWr
   const logPath = agentEventLogPath({
     sessionId: opts.sessionId,
     sessionPath: opts.sessionPath,
+    isGlobal: opts.isGlobal,
     channel: opts.channel,
     turnId: opts.turnId,
   });

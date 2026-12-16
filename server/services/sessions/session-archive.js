@@ -35,6 +35,7 @@ import { gitAuthFromRepo } from '../../../shared/repo-origin.js';
 
 import { deleteAllSessionImagesForArchive } from '../feathers/session-images.service.js';
 import { deleteAllSessionFilesForArchive } from '../feathers/session-files.service.js';
+import { removeGlobalSessionHome } from '../global-agent-workspace.js';
 
 import { teardownSubagentWorktreesForSessionArchive } from '../subagent-worktree.js';
 
@@ -230,6 +231,7 @@ export async function _finalizeRemoval(service, sessionId) {
     await teardownSubagentWorktreesForSessionArchive(service.app, sessionId, session, repo);
     await removeWorktree(session, repo, { keepLocalBranch: true });
   }
+  await removeGlobalSessionHome(session);
   service.app.service('tasks').deleteSessionTasks(sessionId);
   if (session?.short_id) {
     await removeSessionDockerResources(session.short_id).catch((err) =>

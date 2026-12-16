@@ -1,16 +1,23 @@
 import { appendFile, mkdir } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
-import { DATA_DIR, resolveDataDirRelativePath } from '../config.js';
+import { dirname, join } from 'node:path';
+import { sessionAgentEventsDir } from './session-home.js';
 
 /**
- * @param {{ sessionId: number; sessionPath?: string | null; channel: 'chat' | 'review'; turnId: number }} opts
+ * @param {{
+ *   sessionId: number;
+ *   sessionPath?: string | null;
+ *   isGlobal?: boolean;
+ *   channel: 'chat' | 'review';
+ *   turnId: number;
+ * }} opts
  */
-export function agentEventLogPath({ sessionId, sessionPath, channel, turnId }) {
-  const absolute = sessionPath ? resolveDataDirRelativePath(sessionPath) : null;
-  let sessionDir = join(DATA_DIR, 'agent-events', String(sessionId));
-  if (absolute && basename(absolute) === 'worktree') sessionDir = dirname(absolute);
-  else if (absolute) sessionDir = absolute;
-  return join(sessionDir, 'agent-events', `${channel}-${turnId}.jsonl`);
+export function agentEventLogPath({ sessionId, sessionPath, isGlobal, channel, turnId }) {
+  const dir = sessionAgentEventsDir({
+    id: sessionId,
+    session_path: sessionPath,
+    is_global: isGlobal,
+  });
+  return join(dir, `${channel}-${turnId}.jsonl`);
 }
 
 /**

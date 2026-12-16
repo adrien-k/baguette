@@ -14,6 +14,9 @@ minimumReleaseAgeExclude:
   - '@cursor/sdk-win32-x64@1.0.30'
   - '@cursor/sdk@1.0.30'
   - '@lobehub/icons-static-avatar@2.9.0'
+  - '@rollup/rollup-linux-arm64-musl@4.71.1'
+  - '@rollup/rollup-openbsd-x64@4.71.1'
+  - '@rollup/rollup-win32-arm64-msvc@4.71.1'
 packages:
   - '.'
 peerDependencyRules:

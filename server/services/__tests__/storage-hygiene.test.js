@@ -1,4 +1,4 @@
-import { mkdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,12 +6,9 @@ import {
   STORAGE_CACHE_TTL_MS,
   findOrphanSessionDirs,
   invalidateStorageCache,
-  pruneOldEventLogs,
   pruneOrphanWorktreeDirs,
   scanStorage,
 } from '../storage-hygiene.js';
-
-const MS_PER_DAY = 86_400_000;
 
 let dataDir;
 
@@ -53,6 +50,7 @@ describe('scanStorage', () => {
     await write(path.join(dataDir, 'agent-events', '1', 'agent-events', 'chat-1.jsonl'), 'ev');
     await write(path.join(dataDir, 'repos', 'acme', 'HEAD'), 'ref');
     await write(path.join(dataDir, 'repos', 'acme', 'sessions', 's1', 'file.txt'), 'repo');
+    await write(path.join(dataDir, 'global-sessions', '9', 'files', 'a.txt'), 'g');
 
     const scan = await scanStorage(dataDir);
     expect(scan.cached).toBe(false);
@@ -60,8 +58,9 @@ describe('scanStorage', () => {
     expect(scan.images_bytes).toBe(3);
     expect(scan.session_files_bytes).toBe(2);
     expect(scan.agent_events_bytes).toBe(2);
+    expect(scan.global_sessions_bytes).toBe(1);
     expect(scan.repos_bytes).toBe(7);
-    expect(scan.total_bytes).toBe(5 + 3 + 2 + 2 + 7);
+    expect(scan.total_bytes).toBe(5 + 3 + 2 + 2 + 1 + 7);
     expect(scan.repos).toEqual([
       expect.objectContaining({
         name: 'acme',
@@ -133,6 +132,25 @@ describe('findOrphanSessionDirs', () => {
     });
     expect(orphans[0].mtime_iso).toEqual(expect.any(String));
   });
+
+  it('flags leftover global-sessions directories that are not active', async () => {
+    const active = path.join(dataDir, 'global-sessions', '11');
+    const orphan = path.join(dataDir, 'global-sessions', '12');
+    await write(path.join(active, 'workspace', 'keep.txt'), 'keep');
+    await write(path.join(orphan, 'files', 'gone.txt'), 'gone');
+
+    const { orphans } = await findOrphanSessionDirs({
+      dataDir,
+      activeSessionDirs: [active],
+    });
+
+    expect(orphans.map((row) => row.session_dir)).toEqual(['12']);
+    expect(orphans[0]).toMatchObject({
+      repo_name: 'global',
+      path: orphan,
+      size_bytes: 4,
+    });
+  });
 });
 
 describe('pruneOrphanWorktreeDirs', () => {
@@ -165,56 +183,18 @@ describe('pruneOrphanWorktreeDirs', () => {
     expect(result.freed_bytes).toBe(Buffer.byteLength('orphan-bytes'));
     expect(result.deleted_paths).toEqual([orphan]);
     expect(await exists(orphan)).toBe(false);
+
+    const globalOrphan = path.join(dataDir, 'global-sessions', '99');
+    await write(path.join(globalOrphan, 'files', 'x.txt'), 'x');
+    const globalResult = await pruneOrphanWorktreeDirs({
+      dataDir,
+      orphanPaths: [globalOrphan],
+    });
+    expect(globalResult.deleted_count).toBe(1);
+    expect(await exists(globalOrphan)).toBe(false);
     expect(await exists(active)).toBe(true);
 
     const cached = await scanStorage(dataDir);
     expect(cached.cached).toBe(false);
-  });
-});
-
-describe('pruneOldEventLogs', () => {
-  it('deletes only aged chat/review jsonl files under agent-events directories', async () => {
-    const globalDir = path.join(dataDir, 'agent-events', '9', 'agent-events');
-    const sessionDir = path.join(dataDir, 'repos', 'acme', 'sessions', 'active');
-    const sessionLogs = path.join(sessionDir, 'agent-events');
-    const old = new Date(Date.now() - 10 * MS_PER_DAY);
-    const recent = new Date();
-
-    const oldGlobal = path.join(globalDir, 'chat-old.jsonl');
-    const recentGlobal = path.join(globalDir, 'review-new.jsonl');
-    const notes = path.join(globalDir, 'notes.txt');
-    const oldSession = path.join(sessionLogs, 'review-turn_1.jsonl');
-    const stray = path.join(sessionDir, 'chat-not-here.jsonl');
-    await write(oldGlobal, 'old-global');
-    await write(recentGlobal, 'new');
-    await write(notes, 'keep-notes');
-    await write(oldSession, 'old-session');
-    await write(stray, 'stray');
-    await utimes(oldGlobal, old, old);
-    await utimes(oldSession, old, old);
-    await utimes(notes, old, old);
-    await utimes(recentGlobal, recent, recent);
-
-    const outside = path.join(os.tmpdir(), `outside-events-${Date.now()}`, 'agent-events');
-    await write(path.join(outside, 'chat-old.jsonl'), 'nope');
-    await utimes(path.join(outside, 'chat-old.jsonl'), old, old);
-
-    const result = await pruneOldEventLogs({
-      dataDir,
-      sessionDirs: [sessionDir, path.dirname(outside)],
-      olderThanDays: 7,
-    });
-
-    expect(result).toEqual({
-      deleted_count: 2,
-      freed_bytes: Buffer.byteLength('old-global') + Buffer.byteLength('old-session'),
-    });
-    expect(await exists(oldGlobal)).toBe(false);
-    expect(await exists(oldSession)).toBe(false);
-    expect(await exists(recentGlobal)).toBe(true);
-    expect(await exists(notes)).toBe(true);
-    expect(await exists(stray)).toBe(true);
-    expect(await exists(path.join(outside, 'chat-old.jsonl'))).toBe(true);
-    await rm(path.dirname(outside), { recursive: true, force: true });
   });
 });

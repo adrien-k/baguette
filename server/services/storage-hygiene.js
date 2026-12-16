@@ -9,8 +9,6 @@ import path from 'node:path';
 const DIR_WALK_CONCURRENCY = 16;
 const TREE_SIZE_CONCURRENCY = 8;
 export const STORAGE_CACHE_TTL_MS = 60_000;
-const MS_PER_DAY = 86_400_000;
-const EVENT_LOG_NAME = /^(chat|review)-[A-Za-z0-9_-]+\.jsonl$/;
 const SQLITE_FILES = ['baguette.sqlite3', 'baguette.sqlite3-wal', 'baguette.sqlite3-shm'];
 const FIND_TIMEOUT_MS = 300_000;
 
@@ -194,7 +192,7 @@ function findDirectorySize(root) {
   });
 }
 
-async function directorySize(root) {
+export async function directorySize(root) {
   try {
     const st = await lstat(root);
     if (st.isSymbolicLink() || st.isFile()) return st.size;
@@ -282,12 +280,20 @@ async function listRepoRecords(dataDir) {
 }
 
 async function computeStorage(dataDir) {
-  const [repos, sqliteSizes, imagesBytes, sessionFilesBytes, agentEventsBytes] = await Promise.all([
+  const [
+    repos,
+    sqliteSizes,
+    imagesBytes,
+    sessionFilesBytes,
+    agentEventsBytes,
+    globalSessionsBytes,
+  ] = await Promise.all([
     listRepoRecords(dataDir),
     Promise.all(SQLITE_FILES.map((name) => fileSize(path.join(dataDir, name)))),
     directorySize(path.join(dataDir, 'images')),
     directorySize(path.join(dataDir, 'session-files')),
     directorySize(path.join(dataDir, 'agent-events')),
+    directorySize(path.join(dataDir, 'global-sessions')),
   ]);
   let reposBytes = 0;
   for (const repo of repos) reposBytes += repo.total_bytes;
@@ -299,8 +305,15 @@ async function computeStorage(dataDir) {
     images_bytes: imagesBytes,
     session_files_bytes: sessionFilesBytes,
     agent_events_bytes: agentEventsBytes,
+    global_sessions_bytes: globalSessionsBytes,
     repos_bytes: reposBytes,
-    total_bytes: databaseBytes + imagesBytes + sessionFilesBytes + agentEventsBytes + reposBytes,
+    total_bytes:
+      databaseBytes +
+      imagesBytes +
+      sessionFilesBytes +
+      agentEventsBytes +
+      globalSessionsBytes +
+      reposBytes,
     repos,
   };
 }
@@ -378,6 +391,17 @@ export async function findOrphanSessionDirs({
       });
     }
   }
+  const globalSessions = await listSessionRecords(path.join(dataDir, 'global-sessions'));
+  for (const session of globalSessions) {
+    if (isProtectedSessionDir(session.path, activeDirs, worktreePaths)) continue;
+    orphans.push({
+      path: session.path,
+      repo_name: 'global',
+      session_dir: session.session_dir,
+      size_bytes: session.size_bytes,
+      mtime_iso: session.mtime_iso,
+    });
+  }
   await mapPool(orphans, TREE_SIZE_CONCURRENCY, async (orphan) => {
     orphan.size_bytes = await directorySize(orphan.path);
     return orphan;
@@ -412,6 +436,9 @@ function assertSafeSessionDir(dataDir, candidate) {
   if (resolved === repoRoot) {
     throw new Error('Refusing to delete a repository root');
   }
+  if (parts.length === 2 && parts[0] === 'global-sessions' && isSafeSegment(parts[1])) {
+    return resolved;
+  }
   if (parts.length !== 4 || parts[0] !== 'repos' || parts[2] !== 'sessions') {
     throw new Error('Refusing to delete a path that is not a session directory');
   }
@@ -423,7 +450,7 @@ function assertSafeSessionDir(dataDir, candidate) {
 
 /**
  * Delete orphan session directories that resolve directly to
- * `DATA_DIR/repos/<repo>/sessions/<dir>`.
+ * `DATA_DIR/repos/<repo>/sessions/<dir>` or `DATA_DIR/global-sessions/<id>`.
  *
  * @param {{ dataDir: string, orphanPaths?: string[] }} opts
  */
@@ -459,72 +486,4 @@ export async function pruneOrphanWorktreeDirs({ dataDir, orphanPaths }) {
     freed_bytes: freedBytes,
     deleted_paths: deletedPaths,
   };
-}
-
-async function eventLogDirectories(dataDir, sessionDirs) {
-  const dirs = [];
-  const globalRoot = path.resolve(dataDir, 'agent-events');
-  let children = [];
-  try {
-    children = await readdir(globalRoot, { withFileTypes: true });
-  } catch {
-    children = [];
-  }
-  for (const child of children) {
-    if (child.isSymbolicLink() || !child.isDirectory()) continue;
-    const childPath = path.join(globalRoot, child.name);
-    dirs.push(childPath);
-    dirs.push(path.join(childPath, 'agent-events'));
-  }
-
-  const root = path.resolve(dataDir);
-  for (const sessionDir of sessionDirs ?? []) {
-    if (typeof sessionDir !== 'string' || sessionDir === '') continue;
-    const resolved = path.resolve(sessionDir);
-    if (!isInside(root, resolved)) continue;
-    dirs.push(path.join(resolved, 'agent-events'));
-  }
-  return dirs;
-}
-
-/**
- * Delete `chat-*.jsonl` / `review-*.jsonl` event logs older than `olderThanDays`.
- *
- * @param {{ dataDir: string, sessionDirs?: string[], olderThanDays: number }} opts
- */
-export async function pruneOldEventLogs({ dataDir, sessionDirs, olderThanDays }) {
-  if (!Number.isFinite(olderThanDays) || olderThanDays < 0) {
-    throw new Error('olderThanDays must be a finite number of days');
-  }
-  const cutoff = Date.now() - olderThanDays * MS_PER_DAY;
-  const dirs = await eventLogDirectories(dataDir, sessionDirs);
-  let deletedCount = 0;
-  let freedBytes = 0;
-
-  for (const dir of dirs) {
-    let dirents;
-    try {
-      dirents = await readdir(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const dirent of dirents) {
-      if (dirent.isSymbolicLink() || !dirent.isFile()) continue;
-      if (!EVENT_LOG_NAME.test(dirent.name)) continue;
-      const full = path.join(dir, dirent.name);
-      let st;
-      try {
-        st = await lstat(full);
-      } catch {
-        continue;
-      }
-      if (st.mtimeMs >= cutoff) continue;
-      await rm(full, { force: true });
-      deletedCount += 1;
-      freedBytes += st.size;
-    }
-  }
-
-  invalidateStorageCache();
-  return { deleted_count: deletedCount, freed_bytes: freedBytes };
 }

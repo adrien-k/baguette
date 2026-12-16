@@ -153,6 +153,18 @@ describe('SessionFiles MCP tools', () => {
     );
     expect(saved).toMatchObject({ ok: true });
     expect(saved.file.mime_type).toBe('text/markdown; charset=utf-8');
+    const globalRow = await db('session_files').where({ id: saved.file.id }).first();
+    expect(
+      fs.existsSync(
+        path.join(
+          filesDirCfg.dataDir,
+          'global-sessions',
+          String(globalSessionId),
+          'files',
+          globalRow.file_slug
+        )
+      )
+    ).toBe(true);
 
     const repoCtx = makeCtx({ isGlobal: false });
     const repoSave = createSaveSessionFileTool(repoCtx);
@@ -205,5 +217,34 @@ describe('SessionFiles MCP tools', () => {
     // Must land in the private global workspace, NOT in shared REPOS_DIR.
     expect(fs.readFileSync(sharedRepoFile, 'utf8')).toBe('shared-repo-secret');
     expect(copyToSharedRepos.copied_to).toBe('acme-app/main/README.md');
+  });
+
+  it('stores repo session files in sessions/<id>/files next to the worktree', async () => {
+    const relWorktree = path.join('repos', 'acme', 'sessions', 'abc', 'worktree');
+    const absWorktree = path.join(filesDirCfg.dataDir, relWorktree);
+    fs.mkdirSync(absWorktree, { recursive: true });
+    const id = await insertTestSession(db, {
+      user_id: userId,
+      label: 'Home',
+      repo_full_name: 'acme/app',
+      base_branch: 'main',
+      initial_prompt: 'test',
+      session_path: relWorktree,
+    });
+    const ctx = {
+      app,
+      db,
+      callerAgent: { id: 7 },
+      getSession: async () => db('sessions').where({ id }).first(),
+    };
+    const saveTool = createSaveSessionFileTool(ctx);
+    const saved = payload(await saveTool.handler({ filename: 'out.txt', content: 'hi' }));
+    expect(saved.ok).toBe(true);
+    const row = await db('session_files').where({ id: saved.file.id }).first();
+    expect(
+      fs.existsSync(
+        path.join(filesDirCfg.dataDir, 'repos', 'acme', 'sessions', 'abc', 'files', row.file_slug)
+      )
+    ).toBe(true);
   });
 });

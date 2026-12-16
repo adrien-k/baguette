@@ -10,7 +10,7 @@ import {
   sanitizeSessionFileName,
   sessionFileDownloadPath,
 } from '../../../../shared/session-files.js';
-import { sessionFileDiskPath } from '../../feathers/session-files.service.js';
+import { sessionFileDiskPath } from '../../session-home.js';
 import { agentWorktreeCwd } from '../../subagent-worktree.js';
 import { ensureGlobalAgentWorkspace } from '../../global-agent-workspace.js';
 import { isGlobalSession } from '../../../../shared/session-scope.js';
@@ -136,7 +136,10 @@ export function createReadSessionFileTool(ctx) {
         return fail('Session file not found.');
       }
 
-      const diskPath = sessionFileDiskPath(session.id, row.file_slug);
+      const diskPath = sessionFileDiskPath(session, row.file_slug);
+      if (!diskPath) {
+        return fail('Stored file is missing from disk.');
+      }
 
       if (copy_to) {
         const workspaceRoot = resolveSessionWorkspaceRoot(session, callerAgent);

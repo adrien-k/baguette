@@ -156,16 +156,6 @@ expressApp.use(createExpressErrorHandler(feathersApp));
 const loopScheduler = new LoopScheduler(feathersApp);
 feathersApp.set('loopScheduler', loopScheduler);
 
-const HOUSEKEEPING_INTERVAL_MS = 24 * 60 * 60 * 1000;
-const housekeepingTimer = setInterval(() => {
-  feathersApp
-    .service('system-maintenance')
-    .runHousekeeping()
-    .catch((err) => {
-      logger.error({ err }, 'Storage housekeeping failed');
-    });
-}, HOUSEKEEPING_INTERVAL_MS);
-housekeepingTimer.unref();
 const telegramPoller = new TelegramPoller(feathersApp);
 feathersApp.set('telegramPoller', telegramPoller);
 feathersApp.setup(server).then(
@@ -205,7 +195,6 @@ async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info('Shutting down');
-  clearInterval(housekeepingTimer);
   loopScheduler.stop();
   try {
     await telegramPoller.stop();

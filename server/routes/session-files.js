@@ -96,9 +96,9 @@ export default function createSessionFileRoutes(feathersApp, requireAuth) {
       const mimeType = String(rawMime || '').trim() || inferMimeTypeFromFilename(filename);
 
       const fileSlug = randomUUID();
-      const dir = sessionFileDir(sessionId);
+      const dir = sessionFileDir(session);
       const tempPath = path.join(dir, `.tmp-${fileSlug}`);
-      const finalPath = sessionFileDiskPath(sessionId, fileSlug);
+      const finalPath = sessionFileDiskPath(session, fileSlug);
 
       let sizeBytes;
       try {
@@ -147,7 +147,7 @@ export default function createSessionFileRoutes(feathersApp, requireAuth) {
         return res.status(404).json({ error: 'File not found' });
       }
 
-      const filePath = sessionFileDiskPath(row.session_id, row.file_slug);
+      const filePath = sessionFileDiskPath(session, row.file_slug);
       res.set('Content-Type', row.mime_type || 'application/octet-stream');
       res.set('Content-Disposition', contentDispositionAttachment(row.filename));
       res.set('X-Content-Type-Options', 'nosniff');

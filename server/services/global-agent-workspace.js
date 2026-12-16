@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { DATA_DIR } from '../config.js';
+import { globalSessionHomePath } from './session-home.js';
 
 /**
  * Private empty directory for a global session's agent process.
@@ -8,8 +8,7 @@ import { DATA_DIR } from '../config.js';
  * @param {{ id?: number | string | null }} session
  */
 export function globalAgentWorkspacePath(session) {
-  const id = session?.id != null ? String(session.id) : 'unknown';
-  return path.join(DATA_DIR, 'global-sessions', id, 'workspace');
+  return path.join(globalSessionHomePath(session), 'workspace');
 }
 
 /** @param {{ id?: number | string | null }} session */
@@ -17,4 +16,10 @@ export function ensureGlobalAgentWorkspace(session) {
   const dir = globalAgentWorkspacePath(session);
   fs.mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+/** @param {{ id?: number | string | null, is_global?: unknown }} session */
+export async function removeGlobalSessionHome(session) {
+  if (session?.id == null) return;
+  await fs.promises.rm(globalSessionHomePath(session), { recursive: true, force: true });
 }

@@ -6,10 +6,11 @@ import { createTestQueryClient, makeQueryClientWrapper } from '../../queries/tes
 const mocks = vi.hoisted(() => ({
   systemInfo: vi.fn(),
   storageBreakdown: vi.fn(),
-  retentionSettings: vi.fn(),
+  dockerStorage: vi.fn(),
+  homeCaches: vi.fn(),
   pruneOrphanWorktrees: vi.fn(),
-  pruneEventLogs: vi.fn(),
-  updateRetentionSettings: vi.fn(),
+  pruneDockerSystem: vi.fn(),
+  wipeHomeCache: vi.fn(),
   toastError: vi.fn(),
   authUser: { current: null },
 }));
@@ -20,10 +21,11 @@ vi.mock('../../feathers.js', () => ({
   },
   systemMaintenanceService: {
     storageBreakdown: (...args) => mocks.storageBreakdown(...args),
-    retentionSettings: (...args) => mocks.retentionSettings(...args),
+    dockerStorage: (...args) => mocks.dockerStorage(...args),
+    homeCaches: (...args) => mocks.homeCaches(...args),
     pruneOrphanWorktrees: (...args) => mocks.pruneOrphanWorktrees(...args),
-    pruneEventLogs: (...args) => mocks.pruneEventLogs(...args),
-    updateRetentionSettings: (...args) => mocks.updateRetentionSettings(...args),
+    pruneDockerSystem: (...args) => mocks.pruneDockerSystem(...args),
+    wipeHomeCache: (...args) => mocks.wipeHomeCache(...args),
   },
 }));
 
@@ -57,6 +59,10 @@ function renderSystem() {
   return render(<System />, { wrapper: QueryWrapper });
 }
 
+async function openDiskDetails() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Show details' }));
+}
+
 afterEach(() => {
   cleanup();
 });
@@ -69,7 +75,8 @@ const STORAGE = {
   images_bytes: 50,
   session_files_bytes: 25,
   agent_events_bytes: 10,
-  repos_bytes: 815,
+  global_sessions_bytes: 5,
+  repos_bytes: 810,
   repos: [{ name: 'acme', total_bytes: 815, session_count: 2, orphan_count: 1 }],
   orphans: [
     {
@@ -80,7 +87,31 @@ const STORAGE = {
       mtime_iso: '2026-01-01T00:00:00.000Z',
     },
   ],
-  retention: { auto_archive_merged_days: 14, event_log_retention_days: 30 },
+};
+
+const HOME_CACHES = {
+  home: '/home/baguette',
+  total_bytes: 120,
+  caches: [
+    { id: 'npm', label: 'npm', paths: ['.npm'], size_bytes: 40 },
+    { id: 'mise', label: 'mise', paths: ['.local/share/mise/installs'], size_bytes: 80 },
+  ],
+};
+
+const DOCKER = {
+  available: true,
+  containers: {
+    size_bytes: 50,
+    reclaimable_bytes: 10,
+    total_count: 2,
+    active_count: 1,
+  },
+  images: {
+    size_bytes: 200,
+    reclaimable_bytes: 80,
+    total_count: 3,
+    active_count: 1,
+  },
 };
 
 beforeEach(() => {
@@ -88,17 +119,15 @@ beforeEach(() => {
   mocks.authUser.current = null;
   mocks.systemInfo.mockResolvedValue(SYSTEM_INFO);
   mocks.storageBreakdown.mockResolvedValue(STORAGE);
-  mocks.retentionSettings.mockResolvedValue(STORAGE.retention);
+  mocks.dockerStorage.mockResolvedValue(DOCKER);
+  mocks.homeCaches.mockResolvedValue(HOME_CACHES);
+  mocks.wipeHomeCache.mockResolvedValue({ deleted_count: 1, freed_bytes: 40, deleted_paths: [] });
   mocks.pruneOrphanWorktrees.mockResolvedValue({
     deleted_count: 1,
     freed_bytes: 40,
     deleted_paths: ['/data/repos/acme/sessions/orphan'],
   });
-  mocks.pruneEventLogs.mockResolvedValue({ deleted_count: 2, freed_bytes: 8 });
-  mocks.updateRetentionSettings.mockResolvedValue({
-    auto_archive_merged_days: 21,
-    event_log_retention_days: 30,
-  });
+  mocks.pruneDockerSystem.mockResolvedValue({ reclaimed_bytes: 90, stdout: '', stderr: '' });
 });
 
 describe('System', () => {
@@ -123,20 +152,26 @@ describe('System', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(mocks.systemInfo).toHaveBeenCalledTimes(2);
     expect(mocks.storageBreakdown).not.toHaveBeenCalled();
-    expect(mocks.retentionSettings).not.toHaveBeenCalled();
-    expect(screen.queryByRole('heading', { name: 'Storage & Hygiene' })).toBeNull();
+    expect(mocks.dockerStorage).not.toHaveBeenCalled();
+    expect(mocks.homeCaches).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Show details' })).toBeNull();
   });
 
   it('does not call admin maintenance endpoints for non-admins', async () => {
     mocks.authUser.current = { id: 2, admin: false };
     renderSystem();
     expect(await screen.findByText('baguette-host')).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Storage & Hygiene' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'CPU' })).toBeTruthy();
+    expect(screen.getByText('0.10 / 2 cores')).toBeTruthy();
+    expect(screen.getByText(/5 min 0.20 · 15 min 0.30 · 5% of capacity/)).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Disk' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show details' })).toBeNull();
     expect(mocks.storageBreakdown).not.toHaveBeenCalled();
-    expect(mocks.retentionSettings).not.toHaveBeenCalled();
+    expect(mocks.dockerStorage).not.toHaveBeenCalled();
+    expect(mocks.homeCaches).not.toHaveBeenCalled();
   });
 
-  it('shows event log and retention controls before the disk scan finishes', async () => {
+  it('shows Docker storage before the disk scan finishes', async () => {
     mocks.authUser.current = { id: 1, admin: true };
     let resolveBreakdown;
     mocks.storageBreakdown.mockImplementation(
@@ -148,21 +183,26 @@ describe('System', () => {
 
     renderSystem();
 
-    expect(await screen.findByRole('heading', { name: 'Storage & Hygiene' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Disk' })).toBeTruthy();
+    expect(mocks.storageBreakdown).not.toHaveBeenCalled();
+    await openDiskDetails();
     expect(await screen.findByText('Scanning disk usage…')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Prune old event logs' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Save retention settings' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'System prune' })).toBeTruthy();
+    expect(await screen.findByText('2 containers · 10 B reclaimable')).toBeTruthy();
     expect(screen.queryByText('acme')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Event logs' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Retention policy' })).toBeNull();
 
     resolveBreakdown(STORAGE);
     expect(await screen.findByText('acme')).toBeTruthy();
   });
 
-  it('shows the storage breakdown and runs cleanup and retention actions for admins', async () => {
+  it('shows the storage breakdown and runs cleanup and Docker prune for admins', async () => {
     mocks.authUser.current = { id: 1, admin: true };
     renderSystem();
 
-    expect(await screen.findByRole('heading', { name: 'Storage & Hygiene' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Disk' })).toBeTruthy();
+    await openDiskDetails();
     expect(await screen.findByText('acme')).toBeTruthy();
     expect(screen.getByText('acme/orphan · 40 B')).toBeTruthy();
     expect(mocks.storageBreakdown).toHaveBeenCalledWith({ force_refresh: false });
@@ -177,26 +217,21 @@ describe('System', () => {
       expect(mocks.pruneOrphanWorktrees).toHaveBeenCalledTimes(1);
     });
 
-    fireEvent.change(screen.getByLabelText('Delete event logs older than (days)'), {
-      target: { value: '45' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Prune old event logs' }));
+    expect(screen.getByText('3 images · 80 B reclaimable')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'System prune' }));
     await waitFor(() => {
-      expect(mocks.pruneEventLogs).toHaveBeenCalledWith({ older_than_days: 45 });
+      expect(mocks.pruneDockerSystem).toHaveBeenCalledTimes(1);
     });
 
+    expect(await screen.findByRole('heading', { name: 'Home caches' })).toBeTruthy();
+    expect(screen.getByText('.npm')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Wipe npm' }));
     await waitFor(() => {
-      expect(screen.getByLabelText('Event log retention (days)').value).toBe('30');
+      expect(mocks.wipeHomeCache).toHaveBeenCalledWith({ id: 'npm' });
     });
-    fireEvent.change(screen.getByLabelText('Auto-archive merged sessions (days)'), {
-      target: { value: '21' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save retention settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Wipe all caches' }));
     await waitFor(() => {
-      expect(mocks.updateRetentionSettings).toHaveBeenCalledWith({
-        event_log_retention_days: 30,
-        auto_archive_merged_days: 21,
-      });
+      expect(mocks.wipeHomeCache).toHaveBeenCalledWith({ id: 'all' });
     });
   });
 
@@ -204,6 +239,7 @@ describe('System', () => {
     mocks.authUser.current = { id: 1, admin: true };
     mocks.pruneOrphanWorktrees.mockRejectedValueOnce(new Error('disk busy'));
     renderSystem();
+    await openDiskDetails();
     await screen.findByText('acme');
     fireEvent.click(screen.getByRole('button', { name: 'Prune orphan worktrees' }));
     await waitFor(() => {

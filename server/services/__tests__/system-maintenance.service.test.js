@@ -1,23 +1,34 @@
-import { access, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { feathers } from 'feathers';
 import { createTestDb, insertTestSession } from '../../test-utils/db.js';
 import { requirePublicService } from '../feathers/public-services.js';
 import { registerSystemMaintenanceService } from '../feathers/system-maintenance.service.js';
 import { invalidateStorageCache } from '../storage-hygiene.js';
+import { dockerDiskUsage, dockerSystemPrune } from '../docker-storage.js';
+
+vi.mock('../docker-storage.js', () => ({
+  dockerDiskUsage: vi.fn(),
+  dockerSystemPrune: vi.fn(),
+}));
 
 const db = createTestDb();
-const MS_PER_DAY = 86_400_000;
 
 const adminParams = { provider: 'rest', user: { id: 1, admin: 1 } };
 const userParams = { provider: 'rest', user: { id: 2, admin: 0 } };
 
+const DOCKER_USAGE = {
+  available: true,
+  images: { size_bytes: 100, reclaimable_bytes: 10, total_count: 2, active_count: 1 },
+  containers: { size_bytes: 50, reclaimable_bytes: 5, total_count: 3, active_count: 1 },
+};
+
 let app;
 let dataDir;
+let homeDir;
 let repoName;
-let archivedIds;
 
 async function write(filePath, contents) {
   await mkdir(path.dirname(filePath), { recursive: true });
@@ -39,8 +50,16 @@ function repoRoot() {
 
 beforeEach(async () => {
   invalidateStorageCache();
-  archivedIds = [];
+  vi.mocked(dockerDiskUsage).mockReset();
+  vi.mocked(dockerSystemPrune).mockReset();
+  vi.mocked(dockerDiskUsage).mockResolvedValue(DOCKER_USAGE);
+  vi.mocked(dockerSystemPrune).mockResolvedValue({
+    reclaimed_bytes: 15,
+    stdout: 'Total reclaimed space: 15B',
+    stderr: '',
+  });
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'baguette-sysmaint-'));
+  homeDir = await mkdtemp(path.join(os.tmpdir(), 'baguette-syshome-'));
   repoName = `feat007-${Math.random().toString(36).slice(2)}`;
 
   await db('users').insert([
@@ -50,27 +69,16 @@ beforeEach(async () => {
 
   app = feathers();
   app.set('db', db);
-  app.use(
-    'sessions',
-    {
-      async archive(id) {
-        archivedIds.push(id);
-        await db('sessions').where({ id }).update({
-          archived_at: new Date().toISOString(),
-          status: 'archived',
-        });
-        return { id };
-      },
-    },
-    { methods: ['archive'] }
-  );
-  registerSystemMaintenanceService(app, 'system-maintenance', { dataDir });
+  registerSystemMaintenanceService(app, 'system-maintenance', { dataDir, homeDir });
   await app.setup();
 });
 
 afterEach(async () => {
   if (dataDir) {
     await rm(dataDir, { recursive: true, force: true });
+  }
+  if (homeDir) {
+    await rm(homeDir, { recursive: true, force: true });
   }
 });
 
@@ -83,16 +91,12 @@ describe('system-maintenance access', () => {
     ).not.toThrow();
 
     const calls = [
-      () => service().retentionSettings({}, userParams),
       () => service().storageBreakdown({}, userParams),
       () => service().pruneOrphanWorktrees({}, userParams),
-      () => service().pruneEventLogs({ older_than_days: 7 }, userParams),
-      () =>
-        service().updateRetentionSettings(
-          { auto_archive_merged_days: 1, event_log_retention_days: 1 },
-          userParams
-        ),
-      () => service().runHousekeeping({}, userParams),
+      () => service().dockerStorage({}, userParams),
+      () => service().pruneDockerSystem({}, userParams),
+      () => service().homeCaches({}, userParams),
+      () => service().wipeHomeCache({ id: 'npm' }, userParams),
     ];
     for (const call of calls) {
       await expect(call()).rejects.toMatchObject({ code: 403 });
@@ -141,14 +145,7 @@ describe('storage breakdown and orphan prune', () => {
     const repo = breakdown.repos.find((row) => row.name === repoName);
     expect(repo).toMatchObject({ session_count: 4, orphan_count: 2 });
     expect(breakdown.orphans.map((row) => row.session_dir).sort()).toEqual(['archived', 'orphan']);
-    expect(await service().retentionSettings({}, adminParams)).toEqual({
-      auto_archive_merged_days: null,
-      event_log_retention_days: null,
-    });
-    expect(breakdown.retention).toEqual({
-      auto_archive_merged_days: null,
-      event_log_retention_days: null,
-    });
+    expect(breakdown.retention).toBeUndefined();
     expect(breakdown.cached).toBe(false);
     expect(typeof breakdown.total_bytes).toBe('number');
 
@@ -158,150 +155,58 @@ describe('storage breakdown and orphan prune', () => {
     expect(await exists(path.join(activeWorktree, 'keep.txt'))).toBe(true);
     expect(await exists(path.join(subagent, 'keep.txt'))).toBe(true);
     expect(await exists(orphan)).toBe(false);
+
+    const liveGlobalId = await insertTestSession(db, {
+      user_id: 1,
+      is_global: 1,
+      repo_full_name: '',
+      base_branch: '',
+      initial_prompt: 'global',
+      session_path: 'repos',
+    });
+    const liveGlobal = path.join(dataDir, 'global-sessions', String(liveGlobalId));
+    const orphanGlobal = path.join(dataDir, 'global-sessions', '9999');
+    await write(path.join(liveGlobal, 'files', 'keep.txt'), 'keep');
+    await write(path.join(orphanGlobal, 'files', 'gone.txt'), 'gone');
+    const globalBreakdown = await service().storageBreakdown({ force_refresh: true }, adminParams);
+    expect(globalBreakdown.orphans.some((row) => row.path === orphanGlobal)).toBe(true);
+    expect(globalBreakdown.orphans.some((row) => row.path === liveGlobal)).toBe(false);
+    await service().pruneOrphanWorktrees({}, adminParams);
+    expect(await exists(liveGlobal)).toBe(true);
+    expect(await exists(orphanGlobal)).toBe(false);
     expect(await exists(archivedDir)).toBe(false);
 
     await rm(repoRoot(), { recursive: true, force: true });
   });
 });
 
-describe('event log prune and retention', () => {
-  it('rejects invalid thresholds and deletes only aged matching logs', async () => {
-    await expect(
-      service().pruneEventLogs({ older_than_days: 0 }, adminParams)
-    ).rejects.toMatchObject({ code: 400 });
-    await expect(
-      service().pruneEventLogs({ older_than_days: 1.5 }, adminParams)
-    ).rejects.toMatchObject({ code: 400 });
-
-    const sessionDir = path.join(repoRoot(), 'sessions', 'active');
-    await insertTestSession(db, {
-      user_id: 1,
-      repo_full_name: `acme/${repoName}`,
-      base_branch: 'main',
-      initial_prompt: 'go',
-      session_path: path.join('repos', repoName, 'sessions', 'active', 'worktree'),
+describe('docker storage', () => {
+  it('returns docker df usage and runs system prune', async () => {
+    await expect(service().dockerStorage({}, adminParams)).resolves.toEqual(DOCKER_USAGE);
+    await expect(service().pruneDockerSystem({}, adminParams)).resolves.toEqual({
+      reclaimed_bytes: 15,
+      stdout: 'Total reclaimed space: 15B',
+      stderr: '',
     });
-
-    const old = new Date(Date.now() - 10 * MS_PER_DAY);
-    const oldLog = path.join(sessionDir, 'agent-events', 'chat-old.jsonl');
-    const keepLog = path.join(sessionDir, 'agent-events', 'review-new.jsonl');
-    const notes = path.join(sessionDir, 'agent-events', 'notes.txt');
-    await write(oldLog, 'old');
-    await write(keepLog, 'new');
-    await write(notes, 'notes');
-    await utimes(oldLog, old, old);
-    await utimes(notes, old, old);
-
-    const result = await service().pruneEventLogs({ older_than_days: 7 }, adminParams);
-    expect(result.deleted_count).toBe(1);
-    expect(result.freed_bytes).toBe(3);
-    expect(await exists(oldLog)).toBe(false);
-    expect(await exists(keepLog)).toBe(true);
-    expect(await exists(notes)).toBe(true);
-    await rm(repoRoot(), { recursive: true, force: true });
-  });
-
-  it('persists retention settings and clears them with null', async () => {
-    await expect(
-      service().updateRetentionSettings({ auto_archive_merged_days: 0 }, adminParams)
-    ).rejects.toMatchObject({ code: 400 });
-    await expect(
-      service().updateRetentionSettings({ event_log_retention_days: 2.2 }, adminParams)
-    ).rejects.toMatchObject({ code: 400 });
-
-    const saved = await service().updateRetentionSettings(
-      { auto_archive_merged_days: 12, event_log_retention_days: 30 },
-      adminParams
-    );
-    expect(saved).toEqual({
-      auto_archive_merged_days: 12,
-      event_log_retention_days: 30,
-    });
-    let row = await db('instance_settings').where({ id: 1 }).first();
-    expect(row.auto_archive_merged_days).toBe(12);
-    expect(row.event_log_retention_days).toBe(30);
-
-    const cleared = await service().updateRetentionSettings(
-      { auto_archive_merged_days: null, event_log_retention_days: undefined },
-      adminParams
-    );
-    expect(cleared).toEqual({
-      auto_archive_merged_days: null,
-      event_log_retention_days: null,
-    });
-    row = await db('instance_settings').where({ id: 1 }).first();
-    expect(row.auto_archive_merged_days).toBeNull();
-    expect(row.event_log_retention_days).toBeNull();
-  });
-
-  it('inserts the singleton row when it is missing', async () => {
-    await db('instance_settings').del();
-    const saved = await service().updateRetentionSettings(
-      { auto_archive_merged_days: 4, event_log_retention_days: 2 },
-      adminParams
-    );
-    expect(saved).toEqual({ auto_archive_merged_days: 4, event_log_retention_days: 2 });
-    const row = await db('instance_settings').where({ id: 1 }).first();
-    expect(row.event_log_retention_days).toBe(2);
+    expect(dockerDiskUsage).toHaveBeenCalledTimes(1);
+    expect(dockerSystemPrune).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('runHousekeeping', () => {
-  it('prunes event logs and archives old merged sessions from retention settings', async () => {
-    await service().updateRetentionSettings(
-      { auto_archive_merged_days: 5, event_log_retention_days: 3 },
-      adminParams
-    );
+describe('home caches', () => {
+  it('lists and wipes caches under the injected home directory', async () => {
+    await write(path.join(homeDir, '.npm', 'index.json'), 'pkgs');
+    const listed = await service().homeCaches({}, adminParams);
+    expect(listed.home).toBe(path.resolve(homeDir));
+    expect(listed.caches.map((row) => row.id)).toEqual(['npm']);
 
-    const oldStamp = new Date(Date.now() - 10 * MS_PER_DAY).toISOString();
-    const recentStamp = new Date().toISOString();
-    const oldMerged = await insertTestSession(db, {
-      user_id: 1,
-      repo_full_name: 'acme/old',
-      base_branch: 'main',
-      initial_prompt: 'old',
-      pr_status: 'merged',
-      updated_at: oldStamp,
+    await expect(service().wipeHomeCache({}, adminParams)).rejects.toMatchObject({ code: 400 });
+    await expect(service().wipeHomeCache({ id: 'nope' }, adminParams)).rejects.toMatchObject({
+      code: 400,
     });
-    const recentMerged = await insertTestSession(db, {
-      user_id: 1,
-      repo_full_name: 'acme/new',
-      base_branch: 'main',
-      initial_prompt: 'new',
-      pr_status: 'merged',
-      updated_at: recentStamp,
-    });
-    const oldOpen = await insertTestSession(db, {
-      user_id: 1,
-      repo_full_name: 'acme/open',
-      base_branch: 'main',
-      initial_prompt: 'open',
-      pr_status: 'open',
-      updated_at: oldStamp,
-    });
-    await db('sessions').where({ id: oldMerged }).update({ updated_at: oldStamp });
-    await db('sessions').where({ id: recentMerged }).update({ updated_at: recentStamp });
-    await db('sessions').where({ id: oldOpen }).update({ updated_at: oldStamp });
 
-    const logDir = path.join(dataDir, 'agent-events', `hk-${repoName}`, 'agent-events');
-    const oldLog = path.join(logDir, 'chat-old.jsonl');
-    await write(oldLog, 'bye');
-    await utimes(
-      oldLog,
-      new Date(Date.now() - 10 * MS_PER_DAY),
-      new Date(Date.now() - 10 * MS_PER_DAY)
-    );
-
-    const result = await service().runHousekeeping();
-    expect(result.archived_count).toBe(1);
-    expect(archivedIds).toEqual([oldMerged]);
-    expect(result.event_logs.deleted_count).toBe(1);
-    expect(await exists(oldLog)).toBe(false);
-
-    const rows = await db('sessions').select('id', 'archived_at');
-    const byId = new Map(rows.map((row) => [row.id, row.archived_at]));
-    expect(byId.get(oldMerged)).toBeTruthy();
-    expect(byId.get(recentMerged)).toBeFalsy();
-    expect(byId.get(oldOpen)).toBeFalsy();
+    const wiped = await service().wipeHomeCache({ id: 'npm' }, adminParams);
+    expect(wiped.deleted_count).toBe(1);
+    expect(await exists(path.join(homeDir, '.npm'))).toBe(false);
   });
 });

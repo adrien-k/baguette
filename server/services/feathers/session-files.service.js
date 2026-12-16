@@ -1,11 +1,10 @@
 import { KnexService } from '@feathersjs/knex';
 import { BadRequest } from 'feathers/errors';
 import fs from 'fs';
-import path from 'path';
 import { randomUUID } from 'crypto';
 import { requireUser, scopeBySessionUser, only, disableExternal } from './hooks.js';
 import { requireOwnSessionForWrite } from './shared-access.js';
-import { DEFAULT_PAGINATE, SESSION_FILES_DIR } from '../../config.js';
+import { DEFAULT_PAGINATE } from '../../config.js';
 import {
   MAX_SESSION_FILE_BYTES,
   SESSION_FILE_SOURCES,
@@ -13,13 +12,14 @@ import {
   sanitizeSessionFileName,
   sessionFileDownloadPath,
 } from '../../../shared/session-files.js';
+import { sessionFileDiskPath, sessionFilesDir } from '../session-home.js';
 
-export function sessionFileDir(sessionId) {
-  return path.join(SESSION_FILES_DIR, String(sessionId));
-}
+export { sessionFileDiskPath, sessionFilesDir as sessionFileDir };
 
-export function sessionFileDiskPath(sessionId, fileSlug) {
-  return path.join(sessionFileDir(sessionId), fileSlug);
+export async function loadSessionForFiles(db, sessionId) {
+  const id = Number(sessionId);
+  if (!Number.isInteger(id) || id < 1) return null;
+  return (await db('sessions').where({ id }).first()) ?? null;
 }
 
 function withDownloadUrl(row) {
@@ -43,8 +43,12 @@ function attachDownloadUrlHook(context) {
 
 export async function deleteAllSessionFilesForArchive(app, sessionId) {
   const db = app.get('db');
+  const session = await loadSessionForFiles(db, sessionId);
   await db('session_files').where({ session_id: sessionId }).delete();
-  await fs.promises.rm(sessionFileDir(sessionId), { recursive: true, force: true }).catch(() => {});
+  const dir = session ? sessionFilesDir(session) : null;
+  if (dir) {
+    await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 class SessionFilesService extends KnexService {
@@ -56,6 +60,10 @@ class SessionFilesService extends KnexService {
     const sessionId = Number(data.session_id);
     if (!Number.isInteger(sessionId) || sessionId < 1) {
       throw new BadRequest('session_id is required');
+    }
+    const session = await loadSessionForFiles(this.options.Model, sessionId);
+    if (!session) {
+      throw new BadRequest('Session not found');
     }
 
     const filename = sanitizeSessionFileName(data.filename);
@@ -83,9 +91,10 @@ class SessionFilesService extends KnexService {
       }
       fileSlug = randomUUID();
       sizeBytes = buf.length;
-      const dir = sessionFileDir(sessionId);
+      const dir = sessionFilesDir(session);
+      const diskPath = sessionFileDiskPath(session, fileSlug);
       await fs.promises.mkdir(dir, { recursive: true });
-      await fs.promises.writeFile(sessionFileDiskPath(sessionId, fileSlug), buf);
+      await fs.promises.writeFile(diskPath, buf);
     } else {
       if (!fileSlug) {
         throw new BadRequest('Either bytes or file_slug is required');
@@ -113,9 +122,8 @@ class SessionFilesService extends KnexService {
       );
     } catch (err) {
       if (data.bytes !== undefined) {
-        await fs.promises
-          .rm(sessionFileDiskPath(sessionId, fileSlug), { force: true })
-          .catch(() => {});
+        const diskPath = sessionFileDiskPath(session, fileSlug);
+        await fs.promises.rm(diskPath, { force: true }).catch(() => {});
       }
       throw err;
     }
@@ -124,11 +132,14 @@ class SessionFilesService extends KnexService {
   async remove(id, params) {
     const removed = await super.remove(id, params);
     const rows = Array.isArray(removed) ? removed : [removed];
+    const db = this.options.Model;
     for (const row of rows) {
-      if (row?.session_id && row?.file_slug) {
-        await fs.promises
-          .rm(sessionFileDiskPath(row.session_id, row.file_slug), { force: true })
-          .catch(() => {});
+      if (!row?.session_id || !row?.file_slug) continue;
+      const session = await loadSessionForFiles(db, row.session_id);
+      if (!session) continue;
+      const diskPath = sessionFileDiskPath(session, row.file_slug);
+      if (diskPath) {
+        await fs.promises.rm(diskPath, { force: true }).catch(() => {});
       }
     }
     return removed;

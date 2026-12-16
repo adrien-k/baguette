@@ -14,15 +14,23 @@ import { registerUsersService } from '../../services/feathers/users.service.js';
 
 const COOKIE_SECRET = 'test-cookie-secret';
 
-const filesDirCfg = vi.hoisted(() => ({ filesDir: '' }));
+const filesDirCfg = vi.hoisted(() => ({ dataDir: '', filesDir: '' }));
 
 vi.mock('../../config.js', async (importOriginal) => {
   const actual = await importOriginal();
-  filesDirCfg.filesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bag-session-file-route-'));
+  filesDirCfg.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bag-session-file-route-'));
+  filesDirCfg.filesDir = path.join(filesDirCfg.dataDir, 'session-files');
+  fs.mkdirSync(filesDirCfg.filesDir, { recursive: true });
   return {
     ...actual,
+    DATA_DIR: filesDirCfg.dataDir,
     SESSION_FILES_DIR: filesDirCfg.filesDir,
     ENCRYPTION_KEY: 'test-cookie-secret',
+    resolveDataDirRelativePath: (p) => {
+      if (p == null || p === '') return p;
+      if (path.isAbsolute(p)) return path.resolve(p);
+      return path.join(filesDirCfg.dataDir, p);
+    },
   };
 });
 
@@ -76,7 +84,7 @@ describe('session-files routes', () => {
     if (server) {
       await new Promise((resolve) => server.close(resolve));
     }
-    fs.rmSync(filesDirCfg.filesDir, { recursive: true, force: true });
+    fs.rmSync(filesDirCfg.dataDir, { recursive: true, force: true });
   });
 
   beforeEach(async () => {

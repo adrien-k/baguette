@@ -1,25 +1,13 @@
+import os from 'node:os';
 import path from 'node:path';
 import { BadRequest, NotFound } from 'feathers/errors';
 import { DATA_DIR, resolveDataDirRelativePath } from '../../config.js';
-import logger from '../../logger.js';
 import { requireAdmin, requireUser } from './hooks.js';
-import {
-  findOrphanSessionDirs,
-  pruneOldEventLogs,
-  pruneOrphanWorktreeDirs,
-} from '../storage-hygiene.js';
-
-const MS_PER_DAY = 86_400_000;
-
-function timestampMs(value) {
-  if (value == null) return NaN;
-  if (value instanceof Date) return value.getTime();
-  const text = String(value).trim();
-  if (!text) return NaN;
-  const parsed = Date.parse(text);
-  if (!Number.isNaN(parsed)) return parsed;
-  return Date.parse(`${text.replace(' ', 'T')}Z`);
-}
+import { findOrphanSessionDirs, pruneOrphanWorktreeDirs } from '../storage-hygiene.js';
+import { dockerDiskUsage, dockerSystemPrune } from '../docker-storage.js';
+import { scanHomeCaches, wipeAllHomeCaches, wipeHomeCache } from '../home-caches.js';
+import { isSharedGlobalCwd, sessionHomeDir } from '../session-home.js';
+import { isGlobalSession } from '../../../shared/session-scope.js';
 
 function resolveStoredPath(storedPath, dataDir) {
   if (storedPath == null || storedPath === '') return null;
@@ -35,24 +23,6 @@ function sessionDirFromStoredPath(storedPath, dataDir) {
   const resolved = path.resolve(absolute);
   if (path.basename(resolved) === 'worktree') return path.dirname(resolved);
   return resolved;
-}
-
-function parseOlderThanDays(value) {
-  if (typeof value === 'number' && Number.isInteger(value) && value >= 1) return value;
-  throw new BadRequest('older_than_days must be an integer >= 1');
-}
-
-function parseRetentionDays(value, field) {
-  if (value === null || value === undefined) return null;
-  if (typeof value === 'number' && Number.isInteger(value) && value >= 1) return value;
-  throw new BadRequest(`${field} must be null or an integer >= 1`);
-}
-
-function storedDays(value) {
-  if (value == null || value === '') return null;
-  const n = Number(value);
-  if (!Number.isInteger(n)) return null;
-  return n;
 }
 
 class SystemMaintenanceService {
@@ -72,12 +42,18 @@ class SystemMaintenanceService {
     return this.options.dataDir ? path.resolve(this.options.dataDir) : DATA_DIR;
   }
 
+  get homeDir() {
+    return this.options.homeDir ? path.resolve(this.options.homeDir) : os.homedir();
+  }
+
   async get() {
     throw new NotFound();
   }
 
   async _activeProtectionPaths() {
-    const sessions = await this.db('sessions').select('session_path').whereNull('archived_at');
+    const sessions = await this.db('sessions')
+      .select('id', 'session_path', 'is_global')
+      .whereNull('archived_at');
     const agents = await this.db('agents')
       .join('sessions', 'sessions.id', 'agents.session_id')
       .whereNull('sessions.archived_at')
@@ -86,6 +62,9 @@ class SystemMaintenanceService {
 
     const activeSessionDirs = [];
     for (const row of sessions) {
+      const home = sessionHomeDir(row, this.dataDir);
+      if (home) activeSessionDirs.push(home);
+      if (isGlobalSession(row) || isSharedGlobalCwd(row.session_path)) continue;
       const dir = sessionDirFromStoredPath(row.session_path, this.dataDir);
       if (dir) activeSessionDirs.push(dir);
     }
@@ -101,34 +80,6 @@ class SystemMaintenanceService {
     return { activeSessionDirs, activeWorktreePaths };
   }
 
-  async _sessionDirs() {
-    const rows = await this.db('sessions').select('session_path').whereNotNull('session_path');
-    const dirs = [];
-    for (const row of rows) {
-      const dir = sessionDirFromStoredPath(row.session_path, this.dataDir);
-      if (dir) dirs.push(dir);
-    }
-    return dirs;
-  }
-
-  async _retentionRow() {
-    const existing = await this.db('instance_settings').where({ id: 1 }).first();
-    if (existing) return existing;
-    await this.db('instance_settings').insert({ id: 1 });
-    return this.db('instance_settings').where({ id: 1 }).first();
-  }
-
-  _retentionShape(row) {
-    return {
-      auto_archive_merged_days: storedDays(row?.auto_archive_merged_days),
-      event_log_retention_days: storedDays(row?.event_log_retention_days),
-    };
-  }
-
-  async retentionSettings() {
-    return this._retentionShape(await this._retentionRow());
-  }
-
   async storageBreakdown(data) {
     const forceRefresh = Boolean(data?.force_refresh);
     const { activeSessionDirs, activeWorktreePaths } = await this._activeProtectionPaths();
@@ -142,7 +93,6 @@ class SystemMaintenanceService {
     for (const orphan of orphans) {
       orphanCountByRepo.set(orphan.repo_name, (orphanCountByRepo.get(orphan.repo_name) ?? 0) + 1);
     }
-    const retention = this._retentionShape(await this._retentionRow());
     return {
       cached: scan.cached,
       computed_at: scan.computed_at,
@@ -151,6 +101,7 @@ class SystemMaintenanceService {
       images_bytes: scan.images_bytes,
       session_files_bytes: scan.session_files_bytes,
       agent_events_bytes: scan.agent_events_bytes,
+      global_sessions_bytes: scan.global_sessions_bytes,
       repos_bytes: scan.repos_bytes,
       repos: scan.repos.map((repo) => ({
         name: repo.name,
@@ -159,7 +110,6 @@ class SystemMaintenanceService {
         orphan_count: orphanCountByRepo.get(repo.name) ?? 0,
       })),
       orphans,
-      retention,
     };
   }
 
@@ -177,86 +127,54 @@ class SystemMaintenanceService {
     });
   }
 
-  async pruneEventLogs(data) {
-    const olderThanDays = parseOlderThanDays(data?.older_than_days);
-    const sessionDirs = await this._sessionDirs();
-    return pruneOldEventLogs({
-      dataDir: this.dataDir,
-      sessionDirs,
-      olderThanDays,
-    });
+  async dockerStorage() {
+    return dockerDiskUsage();
   }
 
-  async updateRetentionSettings(data) {
-    const autoArchive = parseRetentionDays(
-      data?.auto_archive_merged_days,
-      'auto_archive_merged_days'
-    );
-    const eventLogs = parseRetentionDays(
-      data?.event_log_retention_days,
-      'event_log_retention_days'
-    );
-    await this._retentionRow();
-    await this.db('instance_settings').where({ id: 1 }).update({
-      auto_archive_merged_days: autoArchive,
-      event_log_retention_days: eventLogs,
-      updated_at: new Date().toISOString(),
-    });
-    const row = await this.db('instance_settings').where({ id: 1 }).first();
-    return this._retentionShape(row);
+  async pruneDockerSystem() {
+    return dockerSystemPrune();
   }
 
-  async runHousekeeping() {
-    const retention = this._retentionShape(await this._retentionRow());
-    let eventLogs = null;
-    if (retention.event_log_retention_days != null && retention.event_log_retention_days >= 1) {
-      eventLogs = await this.pruneEventLogs({
-        older_than_days: retention.event_log_retention_days,
+  async homeCaches() {
+    return scanHomeCaches({ home: this.homeDir, dataDir: this.dataDir });
+  }
+
+  async wipeHomeCache(data) {
+    const id = data?.id;
+    if (id === 'all') {
+      return wipeAllHomeCaches({ home: this.homeDir, dataDir: this.dataDir });
+    }
+    if (typeof id !== 'string' || !id.trim()) {
+      throw new BadRequest('id is required');
+    }
+    try {
+      return await wipeHomeCache({
+        id: id.trim(),
+        home: this.homeDir,
+        dataDir: this.dataDir,
       });
-    }
-
-    let archivedCount = 0;
-    if (retention.auto_archive_merged_days != null && retention.auto_archive_merged_days >= 1) {
-      const cutoff = Date.now() - retention.auto_archive_merged_days * MS_PER_DAY;
-      const rows = await this.db('sessions')
-        .select('id', 'user_id', 'updated_at', 'created_at')
-        .whereNull('archived_at')
-        .where({ pr_status: 'merged' });
-      for (const row of rows) {
-        const stamp = timestampMs(row.updated_at ?? row.created_at);
-        if (!Number.isFinite(stamp) || stamp >= cutoff) continue;
-        try {
-          await this.app.service('sessions').archive(row.id, {
-            provider: undefined,
-            user: { id: row.user_id },
-          });
-          archivedCount += 1;
-        } catch (err) {
-          logger.error({ err, session_id: row.id }, 'Failed to auto-archive merged session');
-        }
+    } catch (err) {
+      if (String(err?.message ?? '').startsWith('Unknown home cache')) {
+        throw new BadRequest(err.message);
       }
+      throw err;
     }
-
-    return {
-      event_logs: eventLogs,
-      archived_count: archivedCount,
-    };
   }
 }
 
 export function registerSystemMaintenanceService(
   app,
   servicePath = 'system-maintenance',
-  { dataDir } = {}
+  { dataDir, homeDir } = {}
 ) {
-  app.use(servicePath, new SystemMaintenanceService({ Model: app.get('db'), dataDir }), {
+  app.use(servicePath, new SystemMaintenanceService({ Model: app.get('db'), dataDir, homeDir }), {
     methods: [
-      'retentionSettings',
       'storageBreakdown',
       'pruneOrphanWorktrees',
-      'pruneEventLogs',
-      'updateRetentionSettings',
-      'runHousekeeping',
+      'dockerStorage',
+      'pruneDockerSystem',
+      'homeCaches',
+      'wipeHomeCache',
     ],
   });
   app.service(servicePath).hooks({

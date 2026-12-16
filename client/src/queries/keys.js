@@ -189,12 +189,13 @@ export const systemInfoKeys = {
   all: ['system-info'],
 };
 
-/** Admin storage breakdown and retention on `/system`. */
+/** Admin storage breakdown and Docker usage on `/system`. */
 export const systemMaintenanceKeys = {
   all: ['system-maintenance'],
-  retention: () => ['system-maintenance', 'retention'],
   /** @param {number} [refreshNonce] bumps when the admin asks for a fresh scan */
   breakdown: (refreshNonce = 0) => ['system-maintenance', 'breakdown', refreshNonce],
+  docker: (refreshNonce = 0) => ['system-maintenance', 'docker', refreshNonce],
+  homeCaches: (refreshNonce = 0) => ['system-maintenance', 'home-caches', refreshNonce],
 };
 
 export const usageModelPricingKeys = {

@@ -31,6 +31,7 @@ import {
   removeIntegrationSessionWorkspace,
   syncIntegrationSessionWorkspace,
 } from '../integration-workspace.js';
+import { removeGlobalSessionHome } from '../global-agent-workspace.js';
 import { gitAuthFromRepo } from '../../../shared/repo-origin.js';
 
 import { getPrimaryBuilderAgent, listAgentsForSession } from '../agents-db.js';
@@ -378,6 +379,7 @@ export async function failSessionProvisioning(app, sessionId, user, err) {
     if (session && !session.archived_at) {
       if (isGlobalSession(session)) {
         await removeIntegrationSessionWorkspace(session);
+        await removeGlobalSessionHome(session);
       } else {
         const repo = session.repo_id
           ? await db('repos').where({ id: session.repo_id }).first()
