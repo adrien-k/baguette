@@ -54,6 +54,19 @@ function parsedFromMcpTextBlocks(obj: Record<string, unknown>): McpResultData | 
   return parseJsonObject(trimmed);
 }
 
+/** Codex ACP stores JSON-RPC `{ result: CallToolResult, error }` around MCP content. */
+function peelJsonRpcMcpResult(obj: unknown): McpResultData | null {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  const callResult = (obj as { result?: unknown }).result;
+  if (!callResult || typeof callResult !== 'object' || Array.isArray(callResult)) return null;
+  const inner = callResult as Record<string, unknown>;
+  const fromBlocks = parsedFromMcpTextBlocks(inner);
+  if (fromBlocks) return fromBlocks;
+  if (typeof inner.content === 'string') return parseJsonObject(inner.content);
+  if (mcpDataHasPayload(inner)) return inner as McpResultData;
+  return null;
+}
+
 /** Unwrap Baguette MCP tool results (plain JSON or `{ content: [{ type: 'text', text }] }`). */
 export function parseMcpJsonResult(result: unknown): McpResultData | null {
   if (result == null) return null;
@@ -64,6 +77,8 @@ export function parseMcpJsonResult(result: unknown): McpResultData | null {
 
     if (obj.data != null && typeof obj.data === 'object' && !Array.isArray(obj.data)) {
       const data = obj.data as Record<string, unknown>;
+      const fromDataRpc = peelJsonRpcMcpResult(data);
+      if (fromDataRpc) return fromDataRpc;
       if (mcpDataHasPayload(data)) {
         const base = fromMcpBlocks ?? fromContent;
         return base ? { ...base, ...data } : (data as McpResultData);
@@ -74,10 +89,14 @@ export function parseMcpJsonResult(result: unknown): McpResultData | null {
       }
     }
 
+    const fromRpc = peelJsonRpcMcpResult(obj);
+    if (fromRpc) return fromRpc;
     if (fromMcpBlocks) {
+      const peeledBlocks = peelJsonRpcMcpResult(fromMcpBlocks);
+      if (peeledBlocks) return peeledBlocks;
       return mergeContentBlocksWithFields(obj as Record<string, unknown>, fromMcpBlocks);
     }
-    if (fromContent) return fromContent;
+    if (fromContent) return peelJsonRpcMcpResult(fromContent) ?? fromContent;
     return obj;
   }
   if (typeof result !== 'string' || !result.trim()) return null;

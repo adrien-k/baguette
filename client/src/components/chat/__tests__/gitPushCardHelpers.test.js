@@ -58,6 +58,22 @@ describe('gitPushApprovalTriggers', () => {
     );
   });
 
+  it('reads branch and source_branch nested under Codex arguments', () => {
+    const { targetBranch, localBranch } = resolveGitPushBranches(
+      {
+        tool: 'GitPush',
+        arguments: {
+          branch: 'development',
+          source_branch: 'baguette/subagent/1383',
+        },
+      },
+      null,
+      SESSION
+    );
+    expect(targetBranch).toBe('development');
+    expect(localBranch).toBe('baguette/subagent/1383');
+  });
+
   it('prefers source_branch over local_branch for the push source ref', () => {
     const { targetBranch, localBranch } = resolveGitPushBranches(
       { source_branch: 'v1.2.0' },

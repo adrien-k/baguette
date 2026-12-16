@@ -43,10 +43,36 @@ export function peelGenericToolArgs(args) {
   return args;
 }
 
+function nestedArgsDict(inp) {
+  if (isDict(inp.arguments)) return inp.arguments;
+  if (isDict(inp.Arguments)) return inp.Arguments;
+  if (isDict(inp.args)) return inp.args;
+  return null;
+}
+
+/**
+ * Codex ACP persists MCP params as `{ tool, arguments: { ...fields } }`.
+ * Lift dict `arguments` / `Arguments` / `args` to the top level. Leave array
+ * `args` alone (RunTask extra CLI args).
+ *
+ * @param {unknown} args
+ * @returns {Record<string, unknown>}
+ */
+export function flattenMcpToolArgs(args) {
+  if (!isDict(args)) return {};
+  const nested = nestedArgsDict(args);
+  if (!nested) return args;
+  const { arguments: _arguments, Arguments: _Arguments, args: strippedArgs, ...rest } = args;
+  const out = { ...nested, ...rest };
+  if (!isDict(args.arguments) && !isDict(args.Arguments) && strippedArgs !== undefined) {
+    out.args = strippedArgs;
+  }
+  return out;
+}
+
 function innerToolFields(inp) {
-  const nestedFromArguments = isDict(inp.Arguments) ? inp.Arguments : null;
-  const nestedFromArgs = isDict(inp.args) ? inp.args : null;
-  const nested = nestedFromArguments ?? nestedFromArgs ?? {};
+  const nestedFromArguments = nestedArgsDict(inp);
+  const nested = nestedFromArguments ?? {};
   const {
     ServerName: _sn,
     serverName: _sn2,
@@ -55,6 +81,7 @@ function innerToolFields(inp) {
     toolName: _tn2,
     tool: _tool,
     Arguments: _args1,
+    arguments: _argsLower,
     args: strippedArgs,
     toolSummary: _ts,
     ...rest
@@ -63,7 +90,7 @@ function innerToolFields(inp) {
   const tool = strOrNull(_tn2 ?? _tn ?? _tool ?? nestedTool ?? nestedToolName);
   const server = strOrNull(_sn ?? _sn2 ?? _sn3);
   const out = { ...fields, ...rest };
-  if (!nestedFromArguments && !nestedFromArgs && strippedArgs !== undefined) {
+  if (!nestedFromArguments && strippedArgs !== undefined) {
     out.args = strippedArgs;
   }
   return { tool, server, fields: out };
@@ -90,7 +117,7 @@ export function unwrapMcpMetaToolCall(name, args) {
   const looksLikeMeta = isMetaToolName(rawName) || (server != null && tool != null);
 
   if (!looksLikeMeta) {
-    return { name: rawName, args: isDict(args) ? args : {} };
+    return { name: rawName, args: flattenMcpToolArgs(isDict(args) ? args : {}) };
   }
 
   if ((server === 'baguette' || (!server && isBaguetteTool(tool))) && tool) {

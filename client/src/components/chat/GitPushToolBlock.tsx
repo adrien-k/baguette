@@ -6,6 +6,7 @@ import { parseAgentFixedPushBranches } from '../../../../shared/agent-fixed-push
 import { parseMcpJsonResult } from '../../utils/parseMcpJsonResult.ts';
 import { usePushApprovalUi } from '../../context/PushApprovalUiContext.jsx';
 import { NEUTRAL_BUTTON_CLASS } from '../../utils/buttonStyles.js';
+import { flattenMcpToolArgs } from '../../../../shared/unwrap-mcp-meta-tool.js';
 import {
   buildGitPushApprovalRequestEvent,
   gitPushNeedsApproval,
@@ -56,7 +57,7 @@ function forceFromUnknown(value: unknown): 'lease' | 'force' | null {
  * option, the agent's reason, and the approval / push state.
  */
 export default function GitPushToolBlock({
-  args,
+  args: rawArgs,
   result,
   isError,
   sessionId = null,
@@ -66,6 +67,7 @@ export default function GitPushToolBlock({
   isError: boolean;
   sessionId?: number | string | null;
 }) {
+  const args = flattenMcpToolArgs(rawArgs);
   const mcpResult = parseMcpJsonResult(result);
   const { session } = useGetSession(sessionId);
   const { repos } = useGetRepos(!!sessionId);

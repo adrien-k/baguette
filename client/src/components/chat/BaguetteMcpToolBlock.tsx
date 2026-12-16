@@ -21,6 +21,7 @@ import CreateSessionToolBlock from './CreateSessionToolBlock.jsx';
 import CreateAgentMessageBlock from './CreateAgentMessageBlock.tsx';
 import { parseMcpJsonResult, type McpResultData } from '../../utils/parseMcpJsonResult.ts';
 import { formatSessionFileSize } from '@baguette/shared/session-files.js';
+import { flattenMcpToolArgs } from '../../../../shared/unwrap-mcp-meta-tool.js';
 
 const ISSUE_SEVERITY_CLASS: Record<string, string> = {
   critical: 'bg-danger/15 text-danger border-danger/35',
@@ -334,7 +335,7 @@ function ReadTaskOutputBlock({ block }: { block: McpBlockData }) {
 
 export default function BaguetteMcpToolBlock({
   tool: toolShortName,
-  args = {},
+  args: rawArgs = {},
   result,
   isError = false,
   startedAt,
@@ -377,6 +378,7 @@ export default function BaguetteMcpToolBlock({
   }>;
   onSelectTask?: (taskId: number) => void;
 }) {
+  const args = flattenMcpToolArgs(rawArgs);
   const mcpResult = parseMcpJsonResult(result);
 
   // AskUserQuestions routes through the Cursor `mcp` meta-tool (tool name in

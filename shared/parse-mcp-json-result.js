@@ -63,6 +63,18 @@ function parsedFromMcpTextBlocks(obj) {
   return parseJsonObject(trimmed);
 }
 
+/** Codex ACP stores JSON-RPC `{ result: CallToolResult, error }` around MCP content. */
+function peelJsonRpcMcpResult(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  const callResult = obj.result;
+  if (!callResult || typeof callResult !== 'object' || Array.isArray(callResult)) return null;
+  const fromBlocks = parsedFromMcpTextBlocks(callResult);
+  if (fromBlocks) return fromBlocks;
+  if (typeof callResult.content === 'string') return parseJsonObject(callResult.content);
+  if (mcpDataHasPayload(callResult)) return callResult;
+  return null;
+}
+
 /** @param {unknown} result */
 export function parseMcpJsonResult(result) {
   if (result == null) return null;
@@ -73,6 +85,8 @@ export function parseMcpJsonResult(result) {
 
     if (obj.data != null && typeof obj.data === 'object' && !Array.isArray(obj.data)) {
       const data = obj.data;
+      const fromDataRpc = peelJsonRpcMcpResult(data);
+      if (fromDataRpc) return fromDataRpc;
       if (mcpDataHasPayload(data)) {
         const base = fromMcpBlocks ?? fromContent;
         return base ? { ...base, ...data } : data;
@@ -82,11 +96,15 @@ export function parseMcpJsonResult(result) {
       if (merged) return merged;
     }
 
+    const fromRpc = peelJsonRpcMcpResult(obj);
+    if (fromRpc) return fromRpc;
     if (fromMcpBlocks) {
+      const peeledBlocks = peelJsonRpcMcpResult(fromMcpBlocks);
+      if (peeledBlocks) return peeledBlocks;
       const merged = dataFieldsOverInnerBlocks(obj, fromMcpBlocks);
       if (merged) return merged;
     }
-    if (fromContent) return fromContent;
+    if (fromContent) return peelJsonRpcMcpResult(fromContent) ?? fromContent;
     return obj;
   }
   if (typeof result !== 'string' || !result.trim()) return null;

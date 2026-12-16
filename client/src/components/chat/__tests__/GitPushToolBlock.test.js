@@ -271,6 +271,39 @@ describe('GitPushToolBlock', () => {
     expect(html).not.toContain('Waiting for the user to accept or reject');
   });
 
+  it('renders Codex nested arguments instead of falling back to the session branch', () => {
+    const html = renderCardStatic({
+      args: {
+        tool: 'GitPush',
+        arguments: {
+          branch: 'development',
+          source_branch: 'baguette/subagent/1383',
+          reason: 'Push the isolated merge of adrien-baguette/task-l6876q into development',
+        },
+      },
+      result: {
+        result: {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ ok: true, branch: 'development' }),
+            },
+          ],
+          structuredContent: null,
+          _meta: null,
+        },
+        error: null,
+      },
+    });
+    expect(html).toContain('baguette/subagent/1383');
+    expect(html).toContain('development');
+    expect(html).toContain(
+      'Push the isolated merge of adrien-baguette/task-l6876q into development'
+    );
+    expect(html).toContain('pushed');
+    expect(html).not.toContain('adrien-baguette/feature');
+  });
+
   it('shows source_branch as the left-hand ref instead of session local_branch', () => {
     const html = renderCardStatic({
       args: { source_branch: 'v1.0.0', branch: 'development' },

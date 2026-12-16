@@ -18,7 +18,7 @@ import {
   baguetteMcpShortName,
   isBaguetteMcpToolName,
 } from '../../shared/baguette-mcp-tool-names.js';
-import { unwrapMcpMetaToolCall } from '../../shared/unwrap-mcp-meta-tool.js';
+import { flattenMcpToolArgs, unwrapMcpMetaToolCall } from '../../shared/unwrap-mcp-meta-tool.js';
 import type { ToolCallBuilders } from '../../shared/message-stream-writer.ts';
 
 export type Dict = Record<string, unknown>;
@@ -320,7 +320,7 @@ export function mapAcpToolArgs<K extends ToolCallKind>(
       return { plan: str(inp.plan ?? inp.planContent) } as ToolArgsByKind[K];
     case 'mcp': {
       if (canonical === 'mcp' || canonical === 'call_mcp_tool') {
-        const nested = firstNestedDict(inp.Arguments, inp.args);
+        const nested = firstNestedDict(inp.arguments, firstNestedDict(inp.Arguments, inp.args));
         const {
           toolName: toolNameField,
           ToolName: pascalToolName,
@@ -328,6 +328,7 @@ export function mapAcpToolArgs<K extends ToolCallKind>(
           tool: topTool,
           args: _args,
           Arguments: _arguments,
+          arguments: _argumentsLower,
           toolSummary: _ts,
           ...rest
         } = inp;
@@ -342,7 +343,8 @@ export function mapAcpToolArgs<K extends ToolCallKind>(
         } as ToolArgsByKind[K];
       }
       const short = baguetteMcpShortName(canonical) || canonical.replace(/^mcp_/, '');
-      const { tool, toolSummary: _toolSummary, ...rest } = inp;
+      const flattened = flattenMcpToolArgs(inp);
+      const { tool, toolSummary: _toolSummary, ...rest } = flattened;
       return { tool: str(tool ?? short), ...rest } as ToolArgsByKind[K];
     }
     default:

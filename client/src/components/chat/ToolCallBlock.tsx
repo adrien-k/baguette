@@ -15,6 +15,7 @@ import QuietToolBlock from './QuietToolBlock.tsx';
 import BashToolBlock from './BashToolBlock.tsx';
 import AskUserQuestionBlock from './AskUserQuestionBlock.tsx';
 import PlanReviewBlock from './PlanReviewBlock.tsx';
+import { flattenMcpToolArgs } from '../../../../shared/unwrap-mcp-meta-tool.js';
 import BaguetteMcpToolBlock from './BaguetteMcpToolBlock.tsx';
 import TodoBlock from './TodoBlock.tsx';
 
@@ -368,7 +369,8 @@ function ToolCallSwitch({
       );
     case 'mcp': {
       // Typed mcp args are flat: { tool: shortName, ...toolFields }.
-      const { tool, ...fields } = message.args;
+      // Codex historically nested fields under `arguments`.
+      const { tool, ...fields } = flattenMcpToolArgs(message.args ?? {});
       const toolName = tool || message.name.replace(/^mcp__baguette__/, '') || 'mcp';
       const mcpResult = message.result;
       const parsedData =

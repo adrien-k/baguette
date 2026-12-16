@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { peelGenericToolArgs, unwrapMcpMetaToolCall } from '../unwrap-mcp-meta-tool.js';
+import {
+  flattenMcpToolArgs,
+  peelGenericToolArgs,
+  unwrapMcpMetaToolCall,
+} from '../unwrap-mcp-meta-tool.js';
 
 describe('unwrapMcpMetaToolCall', () => {
   it('preserves RunTask args arrays on already-flattened call_mcp_tool rows', () => {
@@ -88,6 +92,56 @@ describe('unwrapMcpMetaToolCall', () => {
     expect(unwrapMcpMetaToolCall('Bash', { command: 'ls' })).toEqual({
       name: 'Bash',
       args: { command: 'ls' },
+    });
+  });
+
+  it('flattens Codex nested arguments on mcp__baguette__GitPush', () => {
+    expect(
+      unwrapMcpMetaToolCall('mcp__baguette__GitPush', {
+        tool: 'GitPush',
+        arguments: {
+          branch: 'development',
+          source_branch: 'baguette/subagent/1383',
+          reason: 'Push the isolated merge',
+        },
+      })
+    ).toEqual({
+      name: 'mcp__baguette__GitPush',
+      args: {
+        tool: 'GitPush',
+        branch: 'development',
+        source_branch: 'baguette/subagent/1383',
+        reason: 'Push the isolated merge',
+      },
+    });
+  });
+});
+
+describe('flattenMcpToolArgs', () => {
+  it('lifts lowercase arguments onto the top level', () => {
+    expect(
+      flattenMcpToolArgs({
+        tool: 'GitPush',
+        arguments: { branch: 'development', source_branch: 'topic' },
+      })
+    ).toEqual({
+      tool: 'GitPush',
+      branch: 'development',
+      source_branch: 'topic',
+    });
+  });
+
+  it('leaves RunTask array args in place', () => {
+    expect(
+      flattenMcpToolArgs({
+        tool: 'RunTask',
+        label: 'run-e2e',
+        args: ['e2e/foo.spec.js'],
+      })
+    ).toEqual({
+      tool: 'RunTask',
+      label: 'run-e2e',
+      args: ['e2e/foo.spec.js'],
     });
   });
 });

@@ -1,18 +1,20 @@
 import { parseAgentFixedPushBranches } from '../../../../shared/agent-fixed-push-branches.js';
 import { gitPushRequiresApproval } from '../../../../shared/git-push-approval.js';
+import { flattenMcpToolArgs } from '../../../../shared/unwrap-mcp-meta-tool.js';
 
 /**
  * Mirrors approval vs direct-push branching in `server/services/mcp/tools/git-push.js`.
  * @param {string[] | null | undefined} agentFixedPushBranches from the linked repo (Settings)
  */
 export function gitPushNeedsApproval(args, session, agentFixedPushBranches = null) {
+  const flat = flattenMcpToolArgs(args ?? {});
   const fixed =
     agentFixedPushBranches ??
     (session ? parseAgentFixedPushBranches(session.agent_fixed_push_branches) : []);
   return gitPushRequiresApproval({
-    force: args?.force,
-    branch: args?.branch,
-    source_branch: args?.source_branch,
+    force: flat.force,
+    branch: flat.branch,
+    source_branch: flat.source_branch,
     session: session ?? null,
     agentFixedPushBranches: fixed,
   });
@@ -86,9 +88,10 @@ export function gitPushApprovalTriggers({
 
 /** Reconstruct `push:request` payload from a stored GitPush tool result (re-open modal). */
 export function buildGitPushApprovalRequestEvent(sessionId, args, mcpResult, session) {
-  const { targetBranch } = resolveGitPushBranches(args, mcpResult, session);
+  const flatArgs = flattenMcpToolArgs(args ?? {});
+  const { targetBranch } = resolveGitPushBranches(flatArgs, mcpResult, session);
   const forceFromResult = mcpResult?.force;
-  const forceFromArgs = args?.force;
+  const forceFromArgs = flatArgs.force;
   const forceRaw = forceFromResult != null ? forceFromResult : forceFromArgs;
   let forceMode = null;
   if (forceRaw === 'lease' || forceRaw === 'force') forceMode = forceRaw;
@@ -98,12 +101,12 @@ export function buildGitPushApprovalRequestEvent(sessionId, args, mcpResult, ses
       ? mcpResult.source_branch.trim()
       : null;
   const sourceFromArgs =
-    typeof args?.source_branch === 'string' && args.source_branch.trim()
-      ? args.source_branch.trim()
+    typeof flatArgs.source_branch === 'string' && flatArgs.source_branch.trim()
+      ? flatArgs.source_branch.trim()
       : null;
 
   const argsReason =
-    typeof args?.reason === 'string' && args.reason.trim() ? args.reason.trim() : null;
+    typeof flatArgs.reason === 'string' && flatArgs.reason.trim() ? flatArgs.reason.trim() : null;
   const reason =
     typeof mcpResult?.reason === 'string' && mcpResult.reason.trim()
       ? mcpResult.reason.trim()
@@ -128,7 +131,9 @@ export function buildGitPushApprovalRequestEvent(sessionId, args, mcpResult, ses
 }
 
 export function resolveGitPushBranches(args, mcpResult, session) {
-  const argsBranch = typeof args?.branch === 'string' && args.branch ? args.branch : null;
+  const flatArgs = flattenMcpToolArgs(args ?? {});
+  const argsBranch =
+    typeof flatArgs.branch === 'string' && flatArgs.branch ? flatArgs.branch : null;
   const resultBranch =
     typeof mcpResult?.branch === 'string' && mcpResult.branch ? mcpResult.branch : null;
   const targetBranch =
@@ -142,8 +147,8 @@ export function resolveGitPushBranches(args, mcpResult, session) {
       ? mcpResult.source_branch.trim()
       : null;
   const sourceFromArgs =
-    typeof args?.source_branch === 'string' && args.source_branch.trim()
-      ? args.source_branch.trim()
+    typeof flatArgs.source_branch === 'string' && flatArgs.source_branch.trim()
+      ? flatArgs.source_branch.trim()
       : null;
   const sourceBranch = sourceFromResult ?? sourceFromArgs ?? null;
   const localBranchFromResult =

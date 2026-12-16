@@ -74,6 +74,22 @@ describe('unified acp-mapping', () => {
     ).toEqual({ tool: 'CreateTodo', title: 'Write tests' });
 
     expect(
+      mapAcpToolArgs('mcp', 'mcp__baguette__GitPush', {
+        tool: 'GitPush',
+        arguments: {
+          branch: 'development',
+          source_branch: 'baguette/subagent/1383',
+          reason: 'ship isolated merge',
+        },
+      })
+    ).toEqual({
+      tool: 'GitPush',
+      branch: 'development',
+      source_branch: 'baguette/subagent/1383',
+      reason: 'ship isolated merge',
+    });
+
+    expect(
       mapAcpToolArgs('task', 'Task', { description: 'Research', subagent_type: 'research' })
     ).toEqual({ description: 'Research', subagent_type: 'research' });
   });

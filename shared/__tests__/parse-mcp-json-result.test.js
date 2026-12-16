@@ -51,6 +51,19 @@ describe('parseMcpJsonResult', () => {
     expect(parsed?.approval_requested).toBe(false);
   });
 
+  it('unwraps Codex JSON-RPC { result: { content } } envelopes', () => {
+    const parsed = parseMcpJsonResult({
+      result: {
+        content: [{ type: 'text', text: JSON.stringify({ ok: true, branch: 'development' }) }],
+        structuredContent: null,
+        _meta: null,
+      },
+      error: null,
+    });
+    expect(parsed?.ok).toBe(true);
+    expect(parsed?.branch).toBe('development');
+  });
+
   it('unwraps MCP text content blocks', () => {
     const parsed = parseMcpJsonResult({
       content: [{ type: 'text', text: JSON.stringify({ ok: true, markdown: '# Plan' }) }],
