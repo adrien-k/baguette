@@ -56,7 +56,7 @@ export const BAGUETTE_MCP_TOOL_NAMES = new Set([
   'KillTask',
   'ReadTaskOutput',
   'ConfigRepoPrompt',
-  'UploadImage',
+  'SaveMedia',
   'SlackPostMessage',
   'TelegramSendMessage',
   'SetTelegramOutboundSendMode',

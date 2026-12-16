@@ -48,12 +48,12 @@ export function buildPrBody(userPrefix, baguetteContent, footer = '') {
   return userPrefix ? `${userPrefix}\n\n${baguetteSection}` : baguetteSection;
 }
 
-/** Markdown image (`![alt](url)`) or raw `<img>` tag. */
-const EMBEDDED_IMAGE_RE = /!\[[^\]]*\]\([^)]+\)|<img\b/i;
+/** Markdown image (`![alt](url)`), raw `<img>` / `<video>` tag. */
+const EMBEDDED_IMAGE_RE = /!\[[^\]]*\]\([^)]+\)|<img\b|<video\b/i;
 
 /**
- * GitHub may not render description images (unreachable host, unresolved
- * `{{image:…}}` placeholder); the Baguette page always does.
+ * GitHub may not render description images or videos (unreachable host, unresolved
+ * `{{image:…}}` / `{{media:…}}` placeholder); the Baguette page always does.
  */
 export function descriptionHasImage(markdown) {
   const text = markdown ?? '';
@@ -62,7 +62,7 @@ export function descriptionHasImage(markdown) {
 
 export function baguetteDescriptionLink(sessionId) {
   return (
-    `Images not showing? ` +
+    `Media not showing? ` +
     `[Open the full description in Baguette](${PUBLIC_HOST}/session/${sessionId}/description)`
   );
 }

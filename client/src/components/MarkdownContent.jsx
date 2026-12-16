@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import SessionMediaVignette from './SessionMediaVignette.jsx';
 
 const MermaidChart = lazy(() => import('./MermaidChart.jsx'));
 
@@ -22,7 +23,7 @@ const markdownClasses = `
   [&_th]:border [&_th]:border-strong [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:bg-control [&_th]:font-medium
   [&_td]:border [&_td]:border-strong [&_td]:px-3 [&_td]:py-2
   [&_hr]:border-strong [&_hr]:my-3
-  [&_img]:max-w-full [&_img]:rounded-lg [&_img]:my-2
+  [&_img]:max-w-full [&_img]:rounded-md
 `;
 
 /** Single newlines become markdown hard breaks; blank lines stay paragraph breaks. */
@@ -35,6 +36,9 @@ function withHardLineBreaks(text) {
 }
 
 const components = {
+  img({ src, alt }) {
+    return <SessionMediaVignette src={src} alt={alt || 'image'} />;
+  },
   code({ className, children }) {
     const language = /language-(\w+)/.exec(className || '')?.[1];
     if (language === 'mermaid') {

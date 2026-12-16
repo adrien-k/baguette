@@ -2197,7 +2197,7 @@ describe('Sessions service - find, get, create', () => {
   // ── getDescription (public description page) ─────────────────────────────
 
   describe('getDescription', () => {
-    const descriptionBody = 'Parity fix\n\n{{image:shot-a}}';
+    const descriptionBody = 'Parity fix\n\n{{image:shot-a}}\n\n{{media:clip-a}}';
 
     beforeEach(async () => {
       await db('sessions')
@@ -2220,6 +2220,15 @@ describe('Sessions service - find, get, create', () => {
           media_type: 'image/png',
           alt_text: 'not in the description',
           github_url: null,
+          created_at: new Date().toISOString(),
+        },
+        {
+          session_id: sessId1,
+          image_slug: 'clip-a',
+          file_ext: '.mp4',
+          media_type: 'video/mp4',
+          alt_text: 'demo clip',
+          github_url: 'https://github.com/user-attachments/assets/clip-a',
           created_at: new Date().toISOString(),
         },
       ]);
@@ -2254,13 +2263,25 @@ describe('Sessions service - find, get, create', () => {
     it('returns only the image rows the description references', async () => {
       const result = await app.service('sessions').getDescription(sessId1, params({ id: userId1 }));
 
-      expect(result.images).toHaveLength(1);
-      expect(result.images[0]).toMatchObject({
-        image_slug: 'shot-a',
-        file_ext: '.png',
-        alt_text: 'after',
-        github_url: null,
-      });
+      expect(result.images).toHaveLength(2);
+      expect(result.images).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            image_slug: 'shot-a',
+            file_ext: '.png',
+            alt_text: 'after',
+            github_url: null,
+            media_type: 'image/png',
+          }),
+          expect.objectContaining({
+            image_slug: 'clip-a',
+            file_ext: '.mp4',
+            alt_text: 'demo clip',
+            github_url: 'https://github.com/user-attachments/assets/clip-a',
+            media_type: 'video/mp4',
+          }),
+        ])
+      );
     });
 
     it('rejects with NotFound for an unknown id', async () => {

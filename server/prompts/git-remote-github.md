@@ -30,25 +30,25 @@ Baguette pushes the session worktree after each turn when auto-push is on — yo
 
 Always pass **`reason`**; while approval is open, do not retry **`GitPush`** and do not **`git push`** in the shell. When the tool returns **`approval_requested`**, end your turn immediately (like **`AskUserQuestions`** / interactive **`CreatePlan`**) — Baguette posts the push outcome back in chat and starts your next turn when the user approves or rejects.
 
-## Embedding screenshots in the PR description and chat messages
+## Embedding screenshots and videos in the PR description and chat messages
 
-When you have a screenshot or image that illustrates the change or result (e.g. a UI before/after, a rendered chart, a Playwright screenshot), embed it in the PR description and/or in your own chat messages:
+When you have a screenshot, image, or short video that illustrates the change or result (e.g. a UI before/after, a rendered chart, a Playwright screenshot, a screen recording), embed it in the PR description and/or in your own chat messages:
 
-1. Call `UploadImage` with `filePath` (relative to the worktree root) or `base64` + `mediaType`, and an `altText`. The tool stores the image for this session and returns a placeholder like `{{image:<id>}}`.
-2. Put that placeholder — verbatim, on its own line — in the `description` you pass to `UpdateSession`, or directly in your assistant message where the image should show up. Do not wrap it in markdown image syntax; the alt text comes from the upload.
+1. Call `SaveMedia` with `filePath` (relative to the worktree root) or `base64` + `mediaType`, and an `altText`. Images: png, jpeg, gif, webp. Videos: mp4, webm, mov. The tool stores the file for this session (Files tab) and returns a placeholder like `{{media:<id>}}`.
+2. Put that placeholder — verbatim, on its own line — in the `description` you pass to `UpdateSession`, or directly in your assistant message where the media should show up. Do not wrap it in markdown image syntax; the alt text comes from the save.
 
-In chat messages and the Details tab, Baguette renders the placeholder as an inline image. When the PR description is synced to GitHub (push / end of turn), Baguette resolves each placeholder into an image reference in the PR body — attached to the pull request or published as an image URL, depending on the instance configuration.
+In chat messages, Baguette renders the placeholder as a clickable thumbnail that opens the full image or video. The Details tab shows the local file. When the PR description is synced to GitHub (push / end of turn), Baguette resolves each placeholder in the PR body — attached to the pull request or published as a public URL, depending on the instance configuration. Legacy `{{image:<id>}}` placeholders still resolve.
 
 Example:
 
 ```
-UploadImage({ filePath: "screenshots/after.png", altText: "feature preview" })
-→ { image_id: "…", placeholder: "{{image:5d4b…}}", markdown: "{{image:5d4b…}}" }
+SaveMedia({ filePath: "screenshots/after.png", altText: "feature preview" })
+→ { media_id: "…", placeholder: "{{media:5d4b…}}", markdown: "{{media:5d4b…}}" }
 
-UpdateSession({ label: "…", description: "Dark/light parity:\n\n{{image:5d4b…}}" })
+UpdateSession({ label: "…", description: "Dark/light parity:\n\n{{media:5d4b…}}" })
 ```
 
-Only upload images that genuinely help reviewers understand the change. Skip this step for pure backend or refactoring PRs where a screenshot adds no value.
+Only save media that genuinely help reviewers understand the change. Skip this step for pure backend or refactoring PRs where a screenshot adds no value. Prefer `filePath` over base64, especially for video.
 
 ## Responding to PR feedback
 

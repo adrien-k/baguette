@@ -1,15 +1,12 @@
-import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type {
   ChatMessageView,
   MessageViewMeta,
   TypedMessageView,
 } from '@baguette/shared/session-messages.ts';
-import {
-  hasSessionImagePlaceholders,
-  resolveSessionImagePlaceholders,
-} from '@baguette/shared/session-images.js';
+import { hasSessionImagePlaceholders } from '@baguette/shared/session-images.js';
 import { useSessionImages } from '../hooks/useSessionImages.js';
+import SessionMediaMarkdown from './SessionMediaMarkdown.jsx';
 import UserMessageContent, { userMessagePlainText } from './chat/UserMessageContent.tsx';
 import CollapsibleMarkdown from './chat/CollapsibleMarkdown.tsx';
 import ThinkingBlock from './chat/ThinkingBlock.tsx';
@@ -318,11 +315,7 @@ function ResolvedSessionImageMarkdown({
   text: string;
 }) {
   const { images } = useSessionImages(sessionId);
-  const resolved = useMemo(
-    () => resolveSessionImagePlaceholders(text, images, window.location.origin),
-    [text, images]
-  );
-  return <CollapsibleMarkdown>{resolved}</CollapsibleMarkdown>;
+  return <SessionMediaMarkdown text={text} rows={images} origin={window.location.origin} />;
 }
 
 function AssistantMessageMarkdown({

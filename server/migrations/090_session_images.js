@@ -1,5 +1,5 @@
 /**
- * Session images uploaded by agents through the `UploadImage` MCP tool.
+ * Session images and videos saved by agents through the `SaveMedia` MCP tool.
  * Rows keep the stored upload plus the GitHub attachment URL once the image
  * has been attached to the session pull request, so later PR syncs reference
  * the already-uploaded asset instead of attaching again.

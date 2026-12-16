@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestQueryClient, makeQueryClientWrapper } from '../../queries/testUtils.jsx';
 
@@ -49,7 +49,7 @@ describe('ChatMessage session image placeholders', () => {
             blocks: [
               {
                 type: 'text',
-                text: 'Here is the preview:\n\n{{image:shot-1}}',
+                text: 'Here is the preview:\n\n{{media:shot-1}}',
               },
             ],
           }}
@@ -58,10 +58,16 @@ describe('ChatMessage session image placeholders', () => {
     );
 
     const img = await waitFor(() => screen.getByRole('img', { name: 'Rendered preview' }));
-    expect(img.getAttribute('src')).toBe(`${window.location.origin}/api/session-images/42/file`);
+    expect(img.getAttribute('src')).toBe(`${window.location.origin}/api/session-media/42/file`);
     expect(findMock).toHaveBeenCalledWith({
       query: { session_id: 7, $limit: 100, $skip: 0 },
     });
+
+    fireEvent.click(img.closest('button'));
+    const dialog = screen.getByRole('dialog', { name: 'Rendered preview' });
+    expect(dialog.querySelector('img')?.getAttribute('src')).toBe(
+      `${window.location.origin}/api/session-media/42/file`
+    );
   });
 
   it('does not query sessionImagesService when message has no image placeholders', () => {

@@ -12,9 +12,11 @@ import {
   PUBLIC_HOST,
 } from '../../config.js';
 import {
-  SESSION_IMAGE_MEDIA_TYPES,
-  MAX_SESSION_IMAGE_BYTES,
+  SESSION_MEDIA_TYPES,
+  MAX_SESSION_MEDIA_BYTES,
+  bodyReferencesSessionMedia,
   findSessionImagePlaceholders,
+  isSessionVideoMediaType,
   publicSessionImageUrl,
   sessionImageFileName,
 } from '../../../shared/session-images.js';
@@ -32,12 +34,13 @@ import logger from '../../logger.js';
 
 const GROOM_MIN_AGE_MS = 60 * 60 * 1000;
 
-function normalizeAltText(raw) {
+function normalizeAltText(raw, mediaType) {
+  const fallback = isSessionVideoMediaType(mediaType) ? 'video' : 'screenshot';
   return (
     String(raw ?? '')
       .replace(/\s+/g, ' ')
       .trim()
-      .slice(0, 500) || 'screenshot'
+      .slice(0, 500) || fallback
   );
 }
 
@@ -98,7 +101,13 @@ export async function groomSessionImages(app, sessionId = null) {
     const referenced = new Set(findSessionImagePlaceholders(session.pr_description));
     const messageRows = await db('session_messages')
       .where({ session_id: session.id, type: 'assistant' })
-      .where('message_json', 'like', '%{{image:%')
+      .where(function likeMediaPlaceholder() {
+        this.where('message_json', 'like', '%{{image:%').orWhere(
+          'message_json',
+          'like',
+          '%{{media:%'
+        );
+      })
       .select('message_json');
     for (const msg of messageRows) {
       for (const slug of findAssistantMessageImagePlaceholders(msg.message_json)) {
@@ -139,16 +148,16 @@ class SessionImagesService extends KnexService {
    * is attached to the session PR during a push).
    */
   async create(data, params) {
-    const fileExt = SESSION_IMAGE_MEDIA_TYPES[data.media_type];
+    const fileExt = SESSION_MEDIA_TYPES[data.media_type];
     if (!fileExt) {
       throw new BadRequest('Unsupported media type');
     }
     const bytes = data.bytes;
-    if (!Buffer.isBuffer(bytes)) throw new BadRequest('Image bytes are required');
-    if (bytes.length === 0) throw new BadRequest('Image is empty');
-    if (bytes.length > MAX_SESSION_IMAGE_BYTES) {
+    if (!Buffer.isBuffer(bytes)) throw new BadRequest('Media bytes are required');
+    if (bytes.length === 0) throw new BadRequest('File is empty');
+    if (bytes.length > MAX_SESSION_MEDIA_BYTES) {
       throw new BadRequest(
-        `Image is too large (${(bytes.length / 1024 / 1024).toFixed(1)} MB, max 16 MB)`
+        `File is too large (${(bytes.length / 1024 / 1024).toFixed(1)} MB, max 64 MB)`
       );
     }
     if (data.session_id == null) throw new BadRequest('session_id is required');
@@ -164,7 +173,7 @@ class SessionImagesService extends KnexService {
           image_slug: imageSlug,
           file_ext: fileExt,
           media_type: data.media_type,
-          alt_text: normalizeAltText(data.alt_text),
+          alt_text: normalizeAltText(data.alt_text, data.media_type),
           github_url: null,
           public_url: null,
           created_at: new Date().toISOString(),
@@ -175,6 +184,16 @@ class SessionImagesService extends KnexService {
       await fs.promises.rm(absolutePath, { force: true }).catch(() => {});
       throw err;
     }
+  }
+
+  async remove(id, params) {
+    const removed = await super.remove(id, params);
+    const storageConfig = await getPublicStorageConfig(this.app.get('db'));
+    const rows = Array.isArray(removed) ? removed : [removed];
+    for (const row of rows) {
+      if (row) await deleteSessionImageAssets(this.app, row, storageConfig);
+    }
+    return removed;
   }
 
   /**
@@ -208,7 +227,7 @@ class SessionImagesService extends KnexService {
     const resolved = {};
     const failures = [];
     for (const row of rows) {
-      if (!bodyWithPlaceholders.includes(`{{image:${row.image_slug}}}`)) continue;
+      if (!bodyReferencesSessionMedia(bodyWithPlaceholders, row.image_slug)) continue;
 
       if (usePublicStorage) {
         const publishedUrl = row.object_key
@@ -219,7 +238,11 @@ class SessionImagesService extends KnexService {
           row.public_url === publishedUrl &&
           existingPrBody.includes(publishedUrl)
         ) {
-          resolved[row.image_slug] = { url: publishedUrl, alt_text: row.alt_text };
+          resolved[row.image_slug] = {
+            url: publishedUrl,
+            alt_text: row.alt_text,
+            media_type: row.media_type,
+          };
           continue;
         }
         try {
@@ -246,7 +269,7 @@ class SessionImagesService extends KnexService {
               );
             });
           }
-          resolved[row.image_slug] = { url, alt_text: row.alt_text };
+          resolved[row.image_slug] = { url, alt_text: row.alt_text, media_type: row.media_type };
         } catch (err) {
           failures.push({ image_slug: row.image_slug, message: err?.message ?? String(err) });
         }
@@ -254,11 +277,19 @@ class SessionImagesService extends KnexService {
       }
 
       if (!attachImages) {
-        resolved[row.image_slug] = { url: publicImageUrl(row), alt_text: row.alt_text };
+        resolved[row.image_slug] = {
+          url: publicImageUrl(row),
+          alt_text: row.alt_text,
+          media_type: row.media_type,
+        };
         continue;
       }
       if (row.github_url && existingPrBody.includes(row.github_url)) {
-        resolved[row.image_slug] = { url: row.github_url, alt_text: row.alt_text };
+        resolved[row.image_slug] = {
+          url: row.github_url,
+          alt_text: row.alt_text,
+          media_type: row.media_type,
+        };
         continue;
       }
       try {
@@ -269,7 +300,7 @@ class SessionImagesService extends KnexService {
           mediaType: row.media_type,
         });
         await super.patch(row.id, { github_url: url }, internal);
-        resolved[row.image_slug] = { url, alt_text: row.alt_text };
+        resolved[row.image_slug] = { url, alt_text: row.alt_text, media_type: row.media_type };
       } catch (err) {
         failures.push({ image_slug: row.image_slug, message: err?.message ?? String(err) });
       }

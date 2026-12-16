@@ -1,11 +1,14 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Spinner } from '../../components/Spinner.jsx';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { Download, File as FileIcon, MessageSquare, Trash2, Upload } from 'lucide-react';
-import { messagesService, sessionFilesService } from '../../feathers.js';
+import { messagesService, sessionFilesService, sessionImagesService } from '../../feathers.js';
 import { useGetSessionFiles } from '../../hooks/useGetSessionFiles.js';
-import { sessionFileKeys } from '../../queries/keys.js';
+import { useSessionImages } from '../../hooks/useSessionImages.js';
+import { sessionFileKeys, sessionImageKeys } from '../../queries/keys.js';
+import SessionMediaVignette from '../../components/SessionMediaVignette.jsx';
+import { localSessionImageUrl } from '@baguette/shared/session-images.js';
 import { useCurrentUser } from '../../context/CurrentUserContext.jsx';
 import { isSessionOwner } from '@baguette/shared/session-sharing.js';
 import {
@@ -79,14 +82,50 @@ function FileRow({ file, canDelete, deleting, onDelete, onOpenOriginMessage }) {
   );
 }
 
+function ImageCard({ image, canDelete, deleting, onDelete }) {
+  const src = localSessionImageUrl(image);
+  const alt = image.alt_text || 'session media';
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-2">
+      <SessionMediaVignette
+        src={src}
+        alt={alt}
+        mediaType={image.media_type}
+        sizeClassName="h-24 w-full"
+        className="w-full"
+      />
+      <div className="flex items-center justify-between gap-2 px-1">
+        <span className="min-w-0 truncate text-xs text-fg-muted" title={alt}>
+          {alt}
+        </span>
+        {canDelete && (
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => onDelete(image)}
+            className="inline-flex shrink-0 items-center justify-center rounded-md p-1.5 text-faint hover:bg-control-hover hover:text-danger transition-colors disabled:opacity-40"
+            title={`Delete ${alt}`}
+            aria-label={`Delete ${alt}`}
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function sessionFileList({
   loading,
   files,
   agentFiles,
   userFiles,
+  images,
   canModify,
   deletingId,
+  deletingImageId,
   handleDelete,
+  handleDeleteImage,
   onOpenOriginMessage,
 }) {
   if (loading) {
@@ -96,11 +135,30 @@ function sessionFileList({
       </div>
     );
   }
-  if (files.length === 0) {
-    return <p className="py-6 text-center text-xs text-faint">No files in this session yet.</p>;
+  if (files.length === 0 && images.length === 0) {
+    return (
+      <p className="py-6 text-center text-xs text-faint">No files or media in this session yet.</p>
+    );
   }
   return (
     <div className="space-y-6">
+      {images.length > 0 && (
+        <section className="space-y-2">
+          <h3 className={SECTION_HEADING_CLASS}>Media ({images.length})</h3>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {images.map((image) => (
+              <ImageCard
+                key={image.id}
+                image={image}
+                canDelete={canModify}
+                deleting={deletingImageId === image.id}
+                onDelete={handleDeleteImage}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
       {agentFiles.length > 0 && (
         <section className="space-y-2">
           <h3 className={SECTION_HEADING_CLASS}>Ready for download ({agentFiles.length})</h3>
@@ -151,10 +209,22 @@ export default function SessionFilesView({ session, readonly = false }) {
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [deletingImageId, setDeletingImageId] = useState(null);
 
   const { files, loading } = useGetSessionFiles(sessionId, {
     enabled: sessionId != null,
   });
+  const {
+    images,
+    loading: imagesLoading,
+    error: imagesError,
+  } = useSessionImages(sessionId, {
+    enabled: sessionId != null,
+  });
+
+  useEffect(() => {
+    if (imagesError) toastError('Failed to load session images', imagesError);
+  }, [imagesError]);
 
   const { agentFiles, userFiles } = useMemo(() => {
     const agent = [];
@@ -228,6 +298,19 @@ export default function SessionFilesView({ session, readonly = false }) {
     }
   };
 
+  const handleDeleteImage = async (image) => {
+    if (!canModify || image.id == null) return;
+    setDeletingImageId(image.id);
+    try {
+      await sessionImagesService.remove(image.id);
+      await queryClient.invalidateQueries({ queryKey: sessionImageKeys.session(sessionId) });
+    } catch (err) {
+      toastError('Failed to delete image', err);
+    } finally {
+      setDeletingImageId(null);
+    }
+  };
+
   return (
     <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
       <div className="mx-auto max-w-3xl space-y-6">
@@ -235,7 +318,8 @@ export default function SessionFilesView({ session, readonly = false }) {
           <div>
             <h2 className="text-sm font-semibold text-heading">Session files</h2>
             <p className="mt-0.5 text-xs text-fg-muted">
-              Upload files for the agent to access, or download files saved by the agent.
+              Upload files for the agent to access, or download files, images, and videos saved by
+              the agent.
             </p>
           </div>
           {canModify && (
@@ -294,13 +378,16 @@ export default function SessionFilesView({ session, readonly = false }) {
         )}
 
         {sessionFileList({
-          loading,
+          loading: loading || imagesLoading,
           files,
           agentFiles,
           userFiles,
+          images,
           canModify,
           deletingId,
+          deletingImageId,
           handleDelete,
+          handleDeleteImage,
           onOpenOriginMessage: openOriginMessage,
         })}
       </div>

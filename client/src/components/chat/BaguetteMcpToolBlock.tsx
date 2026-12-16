@@ -1,8 +1,8 @@
 import { ChevronDown, Download, File as FileIcon } from 'lucide-react';
 import { Spinner } from '../Spinner.jsx';
 import { useState, useMemo } from 'react';
-import Modal from '../Modal.jsx';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import SessionMediaVignette from '../SessionMediaVignette.jsx';
 import { useFilterRoutes } from '../../hooks/useFilterRoutes.js';
 import MarkdownContent from '../MarkdownContent.jsx';
 import { ansiToHtml } from '../../utils/ansi.js';
@@ -193,66 +193,36 @@ function CreateIssueBlock({ block }: { block: McpBlockData }) {
   );
 }
 
-// ─── UploadImageBlock ─────────────────────────────────────────────────────────
+// ─── SaveMediaBlock ───────────────────────────────────────────────────────────
 
-function UploadImageBlock({
+function SaveMediaBlock({
+  toolName,
   block,
   mcpResult,
 }: {
+  toolName: string;
   block: McpBlockData;
   mcpResult: McpResultData | null;
 }) {
-  const [open, setOpen] = useState(false);
-  const imageUrl = mcpResult?.url as string | undefined;
-  const altText = (block.input?.altText as string | undefined) ?? 'uploaded image';
+  const mediaUrl = mcpResult?.url as string | undefined;
+  const altText = (block.input?.altText as string | undefined) ?? 'saved media';
   const filePath = block.input?.filePath as string | undefined;
-  const detail = filePath ?? (imageUrl ? 'uploaded' : undefined);
-
-  const close = () => setOpen(false);
+  const mediaType = (mcpResult?.media_type as string | undefined) ?? undefined;
+  const detail = filePath ?? (mediaUrl ? 'saved' : undefined);
 
   return (
     <>
       <QuietToolBlock
-        label="UploadImage"
+        label={toolName}
         detail={detail}
         isError={block.isError}
         result={block.result}
         input={block.input}
       />
-      {imageUrl ? (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="block mt-1 ml-3 rounded border border-strong overflow-hidden hover:border-faint transition-colors cursor-zoom-in bg-inset/30"
-        >
-          <img src={imageUrl} alt={altText} className="max-w-xs max-h-48 object-contain" />
-        </button>
-      ) : null}
-      {open && imageUrl ? (
-        <Modal
-          ariaLabel={altText}
-          onClose={close}
-          onBackdropClick={close}
-          fullScreen
-          stageClassName="flex h-full min-h-full items-center justify-center p-4 sm:p-8"
-          backdropClassName="bg-black/85"
-          panelClassName="relative flex items-center justify-center max-w-full max-h-full bg-transparent shadow-none overflow-visible"
-        >
-          <button
-            type="button"
-            onClick={close}
-            aria-label="Close image preview"
-            className="fixed top-4 right-4 text-on-solid/80 hover:text-on-solid text-sm font-mono z-10"
-          >
-            ✕ close
-          </button>
-          <img
-            src={imageUrl}
-            alt={altText}
-            className="max-w-full max-h-full object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </Modal>
+      {mediaUrl ? (
+        <div className="mt-1 ml-3">
+          <SessionMediaVignette src={mediaUrl} alt={altText} mediaType={mediaType} />
+        </div>
       ) : null}
     </>
   );
@@ -592,8 +562,18 @@ export default function BaguetteMcpToolBlock({
     return <ReadTaskOutputBlock block={{ result, input: args }} />;
   }
 
-  if (toolShortName === 'UploadImage') {
-    return <UploadImageBlock block={{ result, isError, input: args }} mcpResult={mcpResult} />;
+  if (
+    toolShortName === 'SaveMedia' ||
+    toolShortName === 'SaveImage' ||
+    toolShortName === 'UploadImage'
+  ) {
+    return (
+      <SaveMediaBlock
+        toolName={toolShortName}
+        block={{ result, isError, input: args }}
+        mcpResult={mcpResult}
+      />
+    );
   }
 
   if (toolShortName === 'SaveSessionFile') {

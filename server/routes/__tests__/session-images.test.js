@@ -31,15 +31,15 @@ dbFacade.raw = (...args) => dbMock.current.raw(...args);
 dbFacade.fn = { now: (...args) => dbMock.current.fn.now(...args) };
 vi.mock('../../db.js', () => ({ default: dbFacade }));
 
-import createSessionImageRoutes from '../session-images.js';
-import createImagesRoutes from '../images.js';
+import createSessionMediaRoutes from '../session-media.js';
+import createMediaRoutes from '../media.js';
 import { createRequireAuth } from '../../middleware/auth.js';
 import { cookieAuthMiddleware } from '../../feathers.js';
 
 const db = createTestDb();
 const imagesDir = () => imagesDirCfg.imagesDir;
 
-describe('public images route', () => {
+describe('public media route', () => {
   let server;
   let baseUrl;
 
@@ -54,8 +54,9 @@ describe('public images route', () => {
 
   beforeAll(async () => {
     fs.writeFileSync(path.join(imagesDir(), 'public-image-slug.png'), 'public-bytes');
+    fs.writeFileSync(path.join(imagesDir(), 'public-video-slug.mp4'), 'mp4-bytes');
     const app = express();
-    app.use(createImagesRoutes());
+    app.use(createMediaRoutes());
     server = app.listen(0);
     await new Promise((resolve) => server.once('listening', resolve));
     baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -66,30 +67,41 @@ describe('public images route', () => {
   });
 
   it('serves a stored upload with its content type without auth', async () => {
-    const res = await request('/api/images/public-image-slug.png');
+    const res = await request('/api/media/public-image-slug.png');
     expect(res.status).toBe(200);
     expect(res.contentType).toBe('image/png');
     expect(res.text).toBe('public-bytes');
   });
 
+  it('serves mp4 videos on the public media route', async () => {
+    const res = await request('/api/media/public-video-slug.mp4');
+    expect(res.status).toBe(200);
+    expect(res.contentType).toMatch(/video\/mp4/);
+    expect(res.text).toBe('mp4-bytes');
+  });
+
+  it('keeps the legacy /api/images path', async () => {
+    const res = await request('/api/images/public-image-slug.png');
+    expect(res.status).toBe(200);
+    expect(res.text).toBe('public-bytes');
+  });
+
   it('rejects malformed ids before touching the filesystem', async () => {
-    // No extension.
-    expect((await request('/api/images/no-extension')).status).toBe(400);
-    expect((await request('/api/images/.hidden.png')).status).toBe(400);
-    // Slash traversal — encoded and literal — never reaches sendFile.
-    expect((await request('/api/images/..%2fsecret.png')).status).toBe(400);
-    expect((await request('/api/images/sub%2fsecret.txt')).status).toBe(400);
-    expect((await request('/api/images/a/b.png')).status).toBe(404);
+    expect((await request('/api/media/no-extension')).status).toBe(400);
+    expect((await request('/api/media/.hidden.png')).status).toBe(400);
+    expect((await request('/api/media/..%2fsecret.png')).status).toBe(400);
+    expect((await request('/api/media/sub%2fsecret.txt')).status).toBe(400);
+    expect((await request('/api/media/a/b.png')).status).toBe(404);
   });
 
   it('404s unknown but valid ids', async () => {
-    const res = await request('/api/images/missing-public-slug.png');
+    const res = await request('/api/media/missing-public-slug.png');
     expect(res.status).toBe(404);
-    expect(JSON.parse(res.text).error).toMatch(/Image not found/);
+    expect(JSON.parse(res.text).error).toMatch(/Media not found/);
   });
 });
 
-describe('session-images file route', () => {
+describe('session-media file route', () => {
   let server;
   let baseUrl;
   let ownerSession;
@@ -172,7 +184,7 @@ describe('session-images file route', () => {
     app.use(express.json());
     app.use(cookieParser(COOKIE_SECRET));
     app.use(cookieAuthMiddleware(fakeFeathersApp()));
-    app.use(createSessionImageRoutes(fakeFeathersApp(), createRequireAuth()));
+    app.use(createSessionMediaRoutes(fakeFeathersApp(), createRequireAuth()));
     server = app.listen(0);
     await new Promise((resolve) => server.once('listening', resolve));
     baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -183,25 +195,30 @@ describe('session-images file route', () => {
     fs.rmSync(imagesDirCfg.imagesDir, { recursive: true, force: true });
   });
 
-  async function request(path, { cookie } = {}) {
-    const res = await fetch(`${baseUrl}${path}`, { headers: cookie ? { cookie } : {} });
+  async function request(path, { cookie, range } = {}) {
+    const headers = {};
+    if (cookie) headers.cookie = cookie;
+    if (range) headers.Range = range;
+    const res = await fetch(`${baseUrl}${path}`, { headers });
     const text = await res.text();
     return {
       status: res.status,
       contentType: res.headers.get('content-type'),
       cacheControl: res.headers.get('cache-control'),
+      acceptRanges: res.headers.get('accept-ranges'),
+      contentRange: res.headers.get('content-range'),
       text,
     };
   }
 
   it('requires authentication', async () => {
-    const res = await request(`/api/session-images/${ownImageId}/file`);
+    const res = await request(`/api/session-media/${ownImageId}/file`);
     expect(res.status).toBe(401);
     expect(JSON.parse(res.text).error).toMatch(/Not authenticated/);
   });
 
   it('serves the owner their image bytes with the stored media type', async () => {
-    const res = await request(`/api/session-images/${ownImageId}/file`, {
+    const res = await request(`/api/session-media/${ownImageId}/file`, {
       cookie: await signedUserCookie(1),
     });
     expect(res.status).toBe(200);
@@ -210,9 +227,28 @@ describe('session-images file route', () => {
     expect(res.text).toBe('own-bytes');
   });
 
+  it('honors Range requests so video players can seek', async () => {
+    const res = await request(`/api/session-media/${ownImageId}/file`, {
+      cookie: await signedUserCookie(1),
+      range: 'bytes=0-3',
+    });
+    expect(res.status).toBe(206);
+    expect(res.acceptRanges).toBe('bytes');
+    expect(res.contentRange).toMatch(/^bytes 0-3\/9$/);
+    expect(res.text).toBe('own-');
+  });
+
+  it('keeps the legacy /api/session-images path', async () => {
+    const res = await request(`/api/session-images/${ownImageId}/file`, {
+      cookie: await signedUserCookie(1),
+    });
+    expect(res.status).toBe(200);
+    expect(res.text).toBe('own-bytes');
+  });
+
   it('serves images of shared sessions to other signed-in users', async () => {
     const viewer = await db('users').where({ username: 'viewer' }).first();
-    const res = await request(`/api/session-images/${sharedImageId}/file`, {
+    const res = await request(`/api/session-media/${sharedImageId}/file`, {
       cookie: await signedUserCookie(viewer.id),
     });
     expect(res.status).toBe(200);
@@ -225,13 +261,13 @@ describe('session-images file route', () => {
       cookie: await signedUserCookie(viewer.id),
     });
     expect(res.status).toBe(404);
-    expect(JSON.parse(res.text).error).toMatch(/Image not found/);
+    expect(JSON.parse(res.text).error).toMatch(/Media not found/);
   });
 
   it('404s unknown, non-numeric, and on-disk-missing images', async () => {
     const cookie = await signedUserCookie(1);
-    expect((await request('/api/session-images/99999/file', { cookie })).status).toBe(404);
-    expect((await request('/api/session-images/not-an-id/file', { cookie })).status).toBe(404);
+    expect((await request('/api/session-media/99999/file', { cookie })).status).toBe(404);
+    expect((await request('/api/session-media/not-an-id/file', { cookie })).status).toBe(404);
 
     await db('session_images').insert({
       session_id: ownerSession,
@@ -243,7 +279,7 @@ describe('session-images file route', () => {
       created_at: new Date().toISOString(),
     });
     const missingRow = await db('session_images').where({ image_slug: 'missing-on-disk' }).first();
-    expect((await request(`/api/session-images/${missingRow.id}/file`, { cookie })).status).toBe(
+    expect((await request(`/api/session-media/${missingRow.id}/file`, { cookie })).status).toBe(
       404
     );
   });

@@ -3,10 +3,8 @@ import { Link } from 'react-router-dom';
 import { Copy, GitBranch, Pencil, CircleHelp } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { isGlobalSession } from '@baguette/shared/session-scope.js';
-import {
-  hasSessionImagePlaceholders,
-  resolveSessionImagePlaceholders,
-} from '@baguette/shared/session-images.js';
+import { hasSessionImagePlaceholders } from '@baguette/shared/session-images.js';
+import SessionMediaMarkdown from '../../components/SessionMediaMarkdown.jsx';
 import { sessionsService } from '../../feathers.js';
 import { useSessionImages } from '../../hooks/useSessionImages.js';
 import { toastError } from '../../utils/toastError.jsx';
@@ -350,6 +348,33 @@ function IntegrationDetailsCard({ session, isOwner }) {
   );
 }
 
+function SessionDescriptionMarkdown({
+  rawPrDescription,
+  hasMediaPlaceholders,
+  imageRows,
+  session,
+}) {
+  if (!rawPrDescription) return <p className="text-faint">No description yet.</p>;
+  if (hasMediaPlaceholders) {
+    return (
+      <SessionMediaMarkdown
+        text={rawPrDescription}
+        rows={imageRows}
+        origin={typeof window !== 'undefined' ? window.location.origin : ''}
+      />
+    );
+  }
+  return (
+    <CollapsibleMarkdown
+      key={session.pr_number != null ? session.pr_number : `session-${session.id}`}
+      previewLines={12}
+      simpleToggle
+    >
+      {rawPrDescription}
+    </CollapsibleMarkdown>
+  );
+}
+
 export default function DetailsView({ session, readonly, onSessionUpdate }) {
   const { currentUser } = useCurrentUser();
   const isOwner = isSessionOwner(session, currentUser);
@@ -433,10 +458,7 @@ export default function DetailsView({ session, readonly, onSessionUpdate }) {
     setEditingTitle(false);
   };
 
-  const prDescription = useMemo(
-    () => resolveSessionImagePlaceholders(rawPrDescription, imageRows, window.location.origin),
-    [rawPrDescription, imageRows]
-  );
+  const hasMediaPlaceholders = hasSessionImagePlaceholders(rawPrDescription);
   const hasPr = !!(session?.pr_url || session?.pr_number != null);
   const showCost = usage?.breakdown?.some((row) => row.cost_usd > 0);
 
@@ -564,17 +586,12 @@ export default function DetailsView({ session, readonly, onSessionUpdate }) {
           </div>
 
           <div className={`text-sm ${TEXT_PRIMARY} min-w-0`}>
-            {prDescription ? (
-              <CollapsibleMarkdown
-                key={session.pr_number != null ? session.pr_number : `session-${session.id}`}
-                previewLines={12}
-                simpleToggle
-              >
-                {prDescription}
-              </CollapsibleMarkdown>
-            ) : (
-              <p className="text-faint">No description yet.</p>
-            )}
+            <SessionDescriptionMarkdown
+              rawPrDescription={rawPrDescription}
+              hasMediaPlaceholders={hasMediaPlaceholders}
+              imageRows={imageRows}
+              session={session}
+            />
           </div>
         </DetailsCard>
 

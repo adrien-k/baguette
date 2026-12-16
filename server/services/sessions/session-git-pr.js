@@ -649,7 +649,7 @@ export async function getDescription(service, data, params) {
     ? await db('session_images')
         .where({ session_id: session.id })
         .whereIn('image_slug', imageSlugs)
-        .select('id', 'image_slug', 'file_ext', 'alt_text', 'github_url')
+        .select('id', 'image_slug', 'file_ext', 'alt_text', 'github_url', 'media_type')
     : [];
 
   const viewerId = params?.user?.id ?? null;

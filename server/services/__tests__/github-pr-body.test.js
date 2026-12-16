@@ -115,6 +115,8 @@ describe('withDescriptionLink', () => {
     expect(descriptionHasImage('![shot](https://x/api/images/a.png)')).toBe(true);
     expect(descriptionHasImage('see <img src="https://x/a.png"> here')).toBe(true);
     expect(descriptionHasImage('attached at push: {{image:abc-123}}')).toBe(true);
+    expect(descriptionHasImage('clip: {{media:abc-123}}')).toBe(true);
+    expect(descriptionHasImage('<video src="https://x/a.mp4">')).toBe(true);
     expect(descriptionHasImage('text only')).toBe(false);
     expect(descriptionHasImage('')).toBe(false);
     expect(descriptionHasImage(null)).toBe(false);
@@ -127,12 +129,13 @@ describe('withDescriptionLink', () => {
   it('prepends the link only when the description embeds an image', () => {
     const content = '![shot](https://baguette.example.com/api/images/a.png)';
     const linked = withDescriptionLink(7, content);
-    expect(linked.startsWith(`Images not showing? [Open the full description in Baguette]`)).toBe(
+    expect(linked.startsWith(`Media not showing? [Open the full description in Baguette]`)).toBe(
       true
     );
     expect(linked).toContain('/session/7/description');
     expect(linked.endsWith(content)).toBe(true);
-    expect(withDescriptionLink(7, '{{image:abc}}')).toContain('Images not showing?');
+    expect(withDescriptionLink(7, '{{image:abc}}')).toContain('Media not showing?');
+    expect(withDescriptionLink(7, '{{media:abc}}')).toContain('Media not showing?');
     expect(withDescriptionLink(7, 'text only')).toBe('text only');
     expect(withDescriptionLink(7, '')).toBe('');
   });
@@ -141,14 +144,14 @@ describe('withDescriptionLink', () => {
     const body = buildPrBody('User notes', withDescriptionLink(7, '![a](https://x/i.png)'));
     const { userPrefix, baguetteContent } = splitPrBody(body);
     expect(userPrefix).toBe('User notes');
-    expect(baguetteContent).toContain('Images not showing?');
+    expect(baguetteContent).toContain('Media not showing?');
   });
 
   it('keeps placeholder-based descriptions with the link inside the baguette section', () => {
     const body = buildPrBody('User notes', withDescriptionLink(7, 'parity:\n\n{{image:abc}}'));
     const { userPrefix, baguetteContent } = splitPrBody(body);
     expect(userPrefix).toBe('User notes');
-    expect(baguetteContent).toContain('Images not showing?');
+    expect(baguetteContent).toContain('Media not showing?');
     expect(baguetteContent).toContain('{{image:abc}}');
   });
 });

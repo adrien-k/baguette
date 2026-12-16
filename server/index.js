@@ -14,11 +14,11 @@ import { createAuthRoutes } from './routes/auth.js';
 import createMcpOAuthRoutes from './routes/mcp-oauth.js';
 import { PUBLIC_HOST, ENCRYPTION_KEY } from './config.js';
 import createMcpRoutes from './routes/mcp.js';
-import createImagesRoutes from './routes/images.js';
+import createMediaRoutes from './routes/media.js';
 import createSlackRoutes from './routes/slack.js';
 import { createSlackBot } from './services/slack/slack-bot.js';
 import { createSlackSocketManager } from './services/slack/slack-socket.js';
-import createSessionImageRoutes from './routes/session-images.js';
+import createSessionMediaRoutes from './routes/session-media.js';
 import createSessionFileRoutes from './routes/session-files.js';
 import { createRequireAuth } from './middleware/auth.js';
 import { createOriginCheckMiddleware } from './middleware/origin-check.js';
@@ -95,8 +95,8 @@ expressApp.use(createMcpRoutes(feathersApp));
 expressApp.use(createSlackRoutes(feathersApp));
 expressApp.use(createAuthRoutes(feathersApp));
 expressApp.use(createMcpOAuthRoutes(feathersApp));
-expressApp.use(createImagesRoutes());
-expressApp.use(createSessionImageRoutes(feathersApp, requireAuth));
+expressApp.use(createMediaRoutes());
+expressApp.use(createSessionMediaRoutes(feathersApp, requireAuth));
 expressApp.use(createSessionFileRoutes(feathersApp, requireAuth));
 
 if (process.env.VITE_SERVER_ENABLED === 'true') {

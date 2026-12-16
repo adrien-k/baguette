@@ -232,6 +232,8 @@ describe('buildSystemPromptAppend', () => {
     });
     expect(result).toContain('no GitHub credentials');
     expect(result).toContain('{{image:');
+    expect(result).toContain('{{media:');
+    expect(result).toContain('SaveMedia');
     expect(result).toContain('GetGithubPr');
     expect(result).toContain('PrAction');
     expect(result).toContain('PrComments');

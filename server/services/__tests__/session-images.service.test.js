@@ -7,6 +7,7 @@ import { PUBLIC_HOST } from '../../config.js';
 import { createTestDb, insertTestSession } from '../../test-utils/db.js';
 import { registerSessionsService } from '../feathers/sessions.service.js';
 import { registerSessionImagesService } from '../feathers/session-images.service.js';
+import { MAX_SESSION_MEDIA_BYTES } from '../../../shared/session-images.js';
 
 const cfg = vi.hoisted(() => ({ imagesDir: '' }));
 
@@ -148,9 +149,32 @@ describe('session-images service create', () => {
     expect(dbRow.created_at).toBeTruthy();
   });
 
+  it('remove deletes the row and the stored file', async () => {
+    const row = await createImage();
+    const storedPath = path.join(imagesDir(), `${row.image_slug}.png`);
+    expect(fs.existsSync(storedPath)).toBe(true);
+
+    await app.service('session-images').remove(row.id, { provider: 'rest', user });
+
+    expect(await db('session_images').where({ id: row.id }).first()).toBeUndefined();
+    expect(fs.existsSync(storedPath)).toBe(false);
+  });
+
   it('falls back to the filename for missing alt text', async () => {
     const row = await createImage({ alt_text: '' });
     expect(row.alt_text).toBe('screenshot');
+  });
+
+  it('stores a video and defaults empty alt text', async () => {
+    const row = await createImage({
+      media_type: 'video/mp4',
+      alt_text: '',
+      bytes: Buffer.from('mp4'),
+    });
+    expect(row.media_type).toBe('video/mp4');
+    expect(row.file_ext).toBe('.mp4');
+    expect(row.alt_text).toBe('video');
+    expect(fs.readFileSync(path.join(imagesDir(), `${row.image_slug}.mp4`)).toString()).toBe('mp4');
   });
 
   it('rejects unsupported media types', async () => {
@@ -161,7 +185,7 @@ describe('session-images service create', () => {
 
   it('requires non-empty bytes within the size cap', async () => {
     await expect(createImage({ bytes: Buffer.alloc(0) })).rejects.toThrow(/empty/i);
-    const oversized = Buffer.alloc(16 * 1024 * 1024 + 1);
+    const oversized = Buffer.alloc(MAX_SESSION_MEDIA_BYTES + 1);
     await expect(createImage({ bytes: oversized })).rejects.toThrow(/too large/);
   });
 
@@ -219,10 +243,15 @@ describe('session-images resolveForPush', () => {
 
     const { resolved, failures } = await callResolveForPush({ body, existing });
 
-    expect(resolved['img-a']).toEqual({ url: urlA, alt_text: 'shot' });
-    expect(resolved['img-b']).toEqual({
+    expect(resolved['img-a']).toMatchObject({
+      url: urlA,
+      alt_text: 'shot',
+      media_type: 'image/png',
+    });
+    expect(resolved['img-b']).toMatchObject({
       url: 'https://github.com/user-attachments/assets/BBB',
       alt_text: 'shot',
+      media_type: 'image/png',
     });
     expect(resolved['img-c']).toBeUndefined();
     expect(resolved['ghost']).toBeUndefined();
@@ -283,16 +312,18 @@ describe('session-images resolveForPush', () => {
       attach: false,
     });
 
-    expect(resolved['img-a']).toEqual({
+    expect(resolved['img-a']).toMatchObject({
       // publicSessionImageUrl strips a trailing slash from the configured origin.
-      url: `${PUBLIC_HOST.replace(/\/$/, '')}/api/images/img-a.png`,
+      url: `${PUBLIC_HOST.replace(/\/$/, '')}/api/media/img-a.png`,
       alt_text: 'shot',
+      media_type: 'image/png',
     });
-    expect(resolved['img-b']).toEqual({
+    expect(resolved['img-b']).toMatchObject({
       url: expect.stringMatching(/^https?:\/\//),
       alt_text: 'shot',
+      media_type: 'image/png',
     });
-    expect(resolved['img-b'].url).toContain('/api/images/img-b.png');
+    expect(resolved['img-b'].url).toContain('/api/media/img-b.png');
     expect(failures).toEqual([
       { image_slug: 'ghost', message: expect.stringMatching(/no session image/) },
     ]);
@@ -362,7 +393,11 @@ describe('session-images resolveForPush with public storage', () => {
     expect(row.object_key).not.toContain('img-s3');
     const url = `https://cdn.example.com/${row.object_key}`;
     expect(row.public_url).toBe(url);
-    expect(resolved['img-s3']).toEqual({ url, alt_text: 'shot' });
+    expect(resolved['img-s3']).toMatchObject({
+      url,
+      alt_text: 'shot',
+      media_type: 'image/png',
+    });
     expect(s3Mocks.send.mock.calls[0][0].Key).toBe(row.object_key);
   });
 

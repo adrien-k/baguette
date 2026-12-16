@@ -2,14 +2,10 @@ import { useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import MarkdownContent from '../components/MarkdownContent.jsx';
+import SessionMediaMarkdown from '../components/SessionMediaMarkdown.jsx';
 import { LoadingState } from '../components/Spinner.jsx';
 import { useSessionDescription } from '../hooks/useSessionDescription.js';
-import {
-  findSessionImagePlaceholders,
-  hasSessionImagePlaceholders,
-  interpolateSessionImagePlaceholders,
-  publicSessionImageUrl,
-} from '@baguette/shared/session-images.js';
+import { hasSessionImagePlaceholders } from '@baguette/shared/session-images.js';
 import { PAGE_BG, TEXT_HEADING, TEXT_PRIMARY } from '../utils/ui.js';
 import { SESSION_CONTENT_MAX_WIDTH_CLASS } from '../components/ChatMessagesViewport.jsx';
 import { localizeSessionImageUrls } from './session/sessionDescription.js';
@@ -17,28 +13,11 @@ import { localizeSessionImageUrls } from './session/sessionDescription.js';
 function SessionDescriptionBody({ description }) {
   const rawPrDescription = description.pr_description?.trim() ?? '';
 
-  const descriptionMarkdown = useMemo(() => {
-    // Legacy descriptions embed absolute `/api/images/…` URLs — load them
-    // same-origin so they render even when their host is not reachable.
-    const raw = localizeSessionImageUrls(rawPrDescription);
-    if (!hasSessionImagePlaceholders(raw)) return raw;
-    const bySlug = new Set(findSessionImagePlaceholders(raw));
-    const rowsById = new Map();
-    for (const row of description.images ?? []) {
-      if (bySlug.has(row.image_slug)) rowsById.set(row.image_slug, row);
-    }
-    return interpolateSessionImagePlaceholders(raw, (imageSlug) => {
-      const row = rowsById.get(imageSlug);
-      if (!row) return null;
-      return {
-        // GitHub-hosted asset URL when the image was attached to the PR,
-        // otherwise the public image URL the instance serves unauthenticated —
-        // both render for any viewer of this page.
-        url: row.github_url || publicSessionImageUrl(row, window.location.origin),
-        alt_text: row.alt_text,
-      };
-    });
-  }, [rawPrDescription, description.images]);
+  const descriptionMarkdown = useMemo(
+    () => localizeSessionImageUrls(rawPrDescription),
+    [rawPrDescription]
+  );
+  const hasPlaceholders = hasSessionImagePlaceholders(descriptionMarkdown);
 
   const title =
     description.label?.trim() || description.repo_full_name || `Session #${description.id}`;
@@ -57,7 +36,16 @@ function SessionDescriptionBody({ description }) {
         </div>
         {descriptionMarkdown ? (
           <div className={`text-sm ${TEXT_PRIMARY} min-w-0`}>
-            <MarkdownContent>{descriptionMarkdown}</MarkdownContent>
+            {hasPlaceholders ? (
+              <SessionMediaMarkdown
+                text={descriptionMarkdown}
+                rows={description.images ?? []}
+                origin={window.location.origin}
+                publicUrls
+              />
+            ) : (
+              <MarkdownContent>{descriptionMarkdown}</MarkdownContent>
+            )}
           </div>
         ) : (
           <p className="text-sm text-faint">No description yet.</p>
