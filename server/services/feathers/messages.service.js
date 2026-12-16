@@ -23,11 +23,43 @@ import {
   copyOriginQueuedMessageId,
   copyParentTurnId,
 } from '../message-notify-parent.js';
+import { ARCHIVE_RETAINED_MESSAGE_TYPES, planAssistantArchiveEdits } from '../session-archive.js';
+
+/**
+ * Drop non-chat rows and strip thinking blocks. Knex writes stay in this service.
+ * @param {import('knex').Knex} db
+ * @param {number|string} sessionId
+ */
+export async function trimSessionMessagesInDb(db, sessionId) {
+  await db('session_messages')
+    .where({ session_id: sessionId })
+    .whereNotIn('type', ARCHIVE_RETAINED_MESSAGE_TYPES)
+    .delete();
+
+  const assistantRows = await db('session_messages')
+    .where({ session_id: sessionId, type: 'assistant' })
+    .select('id', 'message_json');
+
+  const plan = planAssistantArchiveEdits(assistantRows);
+  if (plan.deleteIds.length) {
+    await db('session_messages').whereIn('id', plan.deleteIds).delete();
+  }
+  for (const update of plan.updates) {
+    await db('session_messages').where({ id: update.id }).update({
+      message_json: update.message_json,
+    });
+  }
+}
 
 /**
  * Messages service (table: session_messages). Scoped by session; access restricted to sessions owned by params.user.
  */
-class MessagesService extends KnexService {}
+class MessagesService extends KnexService {
+  /** Internal archive trim. Not listed in external service methods. */
+  async trimForArchive(sessionId) {
+    return trimSessionMessagesInDb(this.options.Model, sessionId);
+  }
+}
 
 export function registerMessagesService(app, path = 'messages') {
   const options = {

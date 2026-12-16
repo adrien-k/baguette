@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Spinner } from '../Spinner.jsx';
 import { Bot, ChevronDown, Loader2, Wrench, MessageSquare } from 'lucide-react';
 import type { TaskConversationStep } from '@baguette/shared/cursor-task-conversation.ts';
 import type {
@@ -16,6 +17,12 @@ import AskUserQuestionBlock from './AskUserQuestionBlock.tsx';
 import PlanReviewBlock from './PlanReviewBlock.tsx';
 import BaguetteMcpToolBlock from './BaguetteMcpToolBlock.tsx';
 import TodoBlock from './TodoBlock.tsx';
+
+function taskProgressLabel(stepCount: number, toolCount: number) {
+  if (stepCount <= 0) return null;
+  if (toolCount > 0) return `${stepCount} steps · ${toolCount} tools`;
+  return `${stepCount} steps`;
+}
 
 /**
  * Renderer for typed `tool_call` rows (payload fields + row meta). Reads the
@@ -83,12 +90,7 @@ function TaskToolBlock({ message }: { message: CallOfKind<'task'> }) {
     if (isRunning && hasTimeline) setExpanded(true);
   }, [isRunning, hasTimeline, stepCount]);
 
-  const progressLabel =
-    stepCount > 0
-      ? toolCount > 0
-        ? `${stepCount} steps · ${toolCount} tools`
-        : `${stepCount} steps`
-      : null;
+  const progressLabel = taskProgressLabel(stepCount, toolCount);
 
   return (
     <div className="bg-inset/50 rounded-lg border border-line overflow-hidden">
@@ -106,7 +108,7 @@ function TaskToolBlock({ message }: { message: CallOfKind<'task'> }) {
           <span className="text-faint shrink-0 tabular-nums">{progressLabel}</span>
         ) : null}
         {isRunning ? (
-          <div className="w-3 h-3 border border-strong border-t-zinc-400 rounded-full animate-spin shrink-0" />
+          <Spinner size="xs" />
         ) : (
           <ChevronDown
             className={`w-4 h-4 text-faint shrink-0 transition-transform ${expanded ? 'rotate-180' : ''}`}
@@ -174,7 +176,7 @@ function EditWriteToolBlock({
           {filePath && <code className="text-faint text-xs truncate">{filePath}</code>}
         </div>
         {isRunning ? (
-          <div className="w-3.5 h-3.5 border border-strong border-t-zinc-400 rounded-full animate-spin shrink-0" />
+          <Spinner size="sm" />
         ) : (
           <ChevronDown
             className={`w-4 h-4 text-faint shrink-0 transition-transform ${expanded ? 'rotate-180' : ''}`}
@@ -420,11 +422,9 @@ function QuietCallBlock({
   isError: boolean;
 }) {
   const quietResult = message.result as GenericToolResult | null;
-  const resultForDisplay = isError
-    ? (quietResult?.error_message ?? '')
-    : quietResult != null
-      ? ''
-      : undefined;
+  let resultForDisplay: string | undefined;
+  if (isError) resultForDisplay = quietResult?.error_message ?? '';
+  else if (quietResult != null) resultForDisplay = '';
 
   let detail: string | undefined;
   if (message.kind === 'glob') {

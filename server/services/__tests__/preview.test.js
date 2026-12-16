@@ -11,6 +11,8 @@ process.env.PUBLIC_HOST = 'https://preview.example.com';
 const {
   signProxyToken,
   verifyProxyToken,
+  signProxyCookie,
+  verifyProxyCookie,
   extractSessionIdFromHost,
   getPreviewHost,
   getServicePreviewHost,
@@ -19,35 +21,84 @@ const {
 // ── signProxyToken / verifyProxyToken ────────────────────────────────────────
 
 describe('signProxyToken / verifyProxyToken', () => {
-  it('round-trips a userId correctly', () => {
-    const token = signProxyToken(42);
-    expect(verifyProxyToken(token)).toBe(42);
+  const host = 'session-abcd.preview.example.com';
+
+  it('round-trips a userId correctly for the bound hostname', () => {
+    const token = signProxyToken(42, host);
+    expect(verifyProxyToken(token, host)).toBe(42);
+    expect(verifyProxyToken(token, host.toUpperCase())).toBe(42);
+  });
+
+  it('rejects a token verified against a different hostname', () => {
+    const token = signProxyToken(42, host);
+    expect(() => verifyProxyToken(token, 'session-efgh.preview.example.com')).toThrow(
+      'Token host mismatch'
+    );
+    expect(() => verifyProxyToken(token, 'code.preview.example.com')).toThrow(
+      'Token host mismatch'
+    );
   });
 
   it('rejects a token with a tampered payload', () => {
-    const token = signProxyToken(42);
+    const token = signProxyToken(42, host);
     const [encoded, sig] = token.split('.');
     const tampered = encoded.slice(0, -1) + (encoded.at(-1) === 'a' ? 'b' : 'a');
-    expect(() => verifyProxyToken(`${tampered}.${sig}`)).toThrow('Invalid signature');
+    expect(() => verifyProxyToken(`${tampered}.${sig}`, host)).toThrow('Invalid signature');
   });
 
   it('rejects a token with a tampered signature', () => {
-    const token = signProxyToken(42);
+    const token = signProxyToken(42, host);
     const lastDot = token.lastIndexOf('.');
     const encoded = token.slice(0, lastDot);
-    expect(() => verifyProxyToken(`${encoded}.invalidsig`)).toThrow();
+    expect(() => verifyProxyToken(`${encoded}.invalidsig`, host)).toThrow();
   });
 
   it('rejects a token with no dot separator', () => {
-    expect(() => verifyProxyToken('nodottoken')).toThrow('Invalid token format');
+    expect(() => verifyProxyToken('nodottoken', host)).toThrow('Invalid token format');
   });
 
   it('rejects an expired token', async () => {
     vi.useFakeTimers();
-    const token = signProxyToken(99);
+    const token = signProxyToken(99, host);
     vi.advanceTimersByTime(6 * 60 * 1000);
-    expect(() => verifyProxyToken(token)).toThrow('Token expired');
+    expect(() => verifyProxyToken(token, host)).toThrow('Token expired');
     vi.useRealTimers();
+  });
+
+  it('does not accept a proxy cookie as a proxy token (HKDF key separation)', () => {
+    const cookieVal = signProxyCookie(42, host, 60_000);
+    expect(() => verifyProxyToken(cookieVal, host)).toThrow('Invalid signature');
+  });
+});
+
+// ── signProxyCookie / verifyProxyCookie ──────────────────────────────────────
+
+describe('signProxyCookie / verifyProxyCookie', () => {
+  const host = 'session-abcd.preview.example.com';
+
+  it('round-trips a userId for the bound hostname', () => {
+    const cookieVal = signProxyCookie('7', host, 60_000);
+    expect(verifyProxyCookie(cookieVal, host)).toBe('7');
+    expect(verifyProxyCookie(cookieVal, host.toUpperCase())).toBe('7');
+  });
+
+  it('rejects a cookie minted for another subdomain', () => {
+    const cookieVal = signProxyCookie('7', host, 60_000);
+    expect(verifyProxyCookie(cookieVal, 'code.preview.example.com')).toBeNull();
+    expect(verifyProxyCookie(cookieVal, 'session-efgh.preview.example.com')).toBeNull();
+  });
+
+  it('rejects an expired cookie', () => {
+    vi.useFakeTimers();
+    const cookieVal = signProxyCookie('7', host, 60_000);
+    vi.advanceTimersByTime(61_000);
+    expect(verifyProxyCookie(cookieVal, host)).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('does not accept a proxy token as a proxy cookie (HKDF key separation)', () => {
+    const token = signProxyToken(42, host);
+    expect(verifyProxyCookie(token, host)).toBeNull();
   });
 });
 

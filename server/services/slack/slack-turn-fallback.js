@@ -3,99 +3,20 @@
  * and a waiting-in-Baguette notice for other approval states (e.g. GitPush).
  */
 import logger from '../../logger.js';
-import { PUBLIC_HOST } from '../../config.js';
-import { baguetteMcpShortName } from '../../../shared/baguette-mcp-tool-names.js';
-import { parseMcpJsonResult } from '../../../shared/parse-mcp-json-result.js';
 import { postMessage } from './slack.js';
 import { resetSlackAskUserStateForTests, sendAskUserQuestionsToSlack } from './slack-ask-user.js';
 import {
   resetSlackCreateSessionApprovalStateForTests,
   sendCreateSessionApprovalToSlack,
 } from './slack-create-session-approval.js';
-
-function parseJsonObject(value) {
-  if (!value) return null;
-  if (typeof value === 'object' && !Array.isArray(value)) return value;
-  if (typeof value !== 'string') return null;
-  try {
-    const parsed = JSON.parse(value);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed;
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-function integrationSessionUrl(integrationId, sessionId) {
-  const host = PUBLIC_HOST.replace(/\/+$/, '');
-  return `${host}/integrations/${integrationId}/sessions/${sessionId}`;
-}
-
-function isPrimaryBuilder(agentRow) {
-  if (!agentRow?.id || !agentRow.session_id || !agentRow.is_primary) return false;
-  if (agentRow.agent_type && agentRow.agent_type !== 'builder') return false;
-  return true;
-}
-
-function isAskUserQuestionsToolName(name) {
-  if (typeof name !== 'string' || !name) return false;
-  const trimmed = name.trim();
-  if (trimmed === 'AskUserQuestions' || trimmed === 'mcp_baguette_AskUserQuestions') {
-    return true;
-  }
-  return baguetteMcpShortName(trimmed) === 'AskUserQuestions';
-}
-
-function extractAskUserQuestionsPayload(messages) {
-  if (!Array.isArray(messages)) return null;
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const row = messages[i];
-    const parsed = parseJsonObject(row?.message_json);
-    if (!parsed) continue;
-    const isToolCall = row?.type === 'tool_call' || parsed.type === 'tool_call';
-    if (!isToolCall) continue;
-    if (parsed.kind !== 'ask_user' && !isAskUserQuestionsToolName(parsed.name)) continue;
-
-    const questions = parsed.args?.questions ?? parsed.result?.data?.questions;
-    if (Array.isArray(questions) && questions.length > 0) {
-      return { rowId: row?.id ?? null, questions };
-    }
-  }
-  return null;
-}
-
-function extractCreateSessionApprovalPayload(messages) {
-  if (!Array.isArray(messages)) return null;
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const row = messages[i];
-    const parsed = parseJsonObject(row?.message_json);
-    if (!parsed) continue;
-    const isToolCall = row?.type === 'tool_call' || parsed.type === 'tool_call';
-    if (!isToolCall || parsed.kind !== 'mcp') continue;
-    const shortName = baguetteMcpShortName(parsed.name);
-    if (shortName !== 'CreateSession' && parsed.args?.tool !== 'CreateSession') continue;
-
-    const data = parseMcpJsonResult(parsed.result);
-    if (
-      data?.approval_requested === true &&
-      typeof data.request_id === 'string' &&
-      data.request_id
-    ) {
-      return { rowId: row?.id ?? null, data };
-    }
-  }
-  return null;
-}
-
-async function loadTurnMessages(db, sessionId, agentId, turnId) {
-  let query = db('session_messages').where({ session_id: sessionId, agent_id: agentId });
-  if (turnId != null) {
-    query = query.where({ turn_id: turnId });
-  }
-  return query.orderBy('id', 'asc');
-}
+import {
+  extractAskUserQuestionsPayload,
+  extractPendingMcpToolApproval,
+  integrationSessionUrl,
+  isPrimaryBuilder,
+  loadTurnMessages,
+  parseJsonObject,
+} from '../messaging/turn-approval-extractors.js';
 
 async function resolveSlackTarget(app, session, turnId) {
   if (!session?.integration_id || session.archived_at) return null;
@@ -164,7 +85,7 @@ export async function handleSlackTurnTerminal(
       if (sent) return;
     }
 
-    const createSessionPayload = extractCreateSessionApprovalPayload(messages);
+    const createSessionPayload = extractPendingMcpToolApproval(messages, 'CreateSession');
     if (createSessionPayload) {
       const sent = await sendCreateSessionApprovalToSlack(target, {
         sessionId: session.id,

@@ -1,6 +1,7 @@
 import { ChevronDown, Download, File as FileIcon } from 'lucide-react';
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { createPortal } from 'react-dom';
+import { Spinner } from '../Spinner.jsx';
+import { useState, useMemo } from 'react';
+import Modal from '../Modal.jsx';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useFilterRoutes } from '../../hooks/useFilterRoutes.js';
 import MarkdownContent from '../MarkdownContent.jsx';
@@ -55,6 +56,8 @@ function PrUpsertBlock({
       className={`bg-inset/50 rounded-lg border overflow-hidden ${isError ? 'border-danger/60' : 'border-info/50'}`}
     >
       <button
+        type="button"
+        aria-expanded={expanded}
         onClick={() => setExpanded((e) => !e)}
         className="w-full flex items-center justify-between px-3 sm:px-4 py-2 text-left hover:bg-control/50 transition-colors gap-2"
       >
@@ -68,7 +71,7 @@ function PrUpsertBlock({
           <span className="text-fg text-xs font-semibold truncate">{title}</span>
         </div>
         {isRunning ? (
-          <div className="w-3.5 h-3.5 border border-strong border-t-zinc-400 rounded-full animate-spin shrink-0" />
+          <Spinner size="sm" />
         ) : (
           <ChevronDown
             className={`w-4 h-4 text-faint shrink-0 transition-transform ${expanded ? 'rotate-180' : ''}`}
@@ -119,6 +122,20 @@ function PrUpsertBlock({
   );
 }
 
+function mcpHeaderTrailing(isRunning: boolean, openTo: string | null) {
+  if (isRunning) {
+    return <Spinner size="sm" />;
+  }
+  if (openTo) {
+    return (
+      <Link to={openTo} className="text-accent text-xs font-medium shrink-0 hover:underline">
+        Open
+      </Link>
+    );
+  }
+  return null;
+}
+
 function CreateIssueBlock({ block }: { block: McpBlockData }) {
   const { short_id } = useParams();
   const { sessionUrl } = useFilterRoutes();
@@ -160,13 +177,7 @@ function CreateIssueBlock({ block }: { block: McpBlockData }) {
           </span>
         )}
         <span className="text-fg text-xs font-semibold truncate min-w-0 flex-1">{title}</span>
-        {isRunning ? (
-          <div className="w-3.5 h-3.5 border border-strong border-t-zinc-400 rounded-full animate-spin shrink-0" />
-        ) : openTo ? (
-          <Link to={openTo} className="text-accent text-xs font-medium shrink-0 hover:underline">
-            Open
-          </Link>
-        ) : null}
+        {mcpHeaderTrailing(isRunning, openTo)}
       </div>
       {isError && block.result != null && (
         <div className="px-3 sm:px-4 pb-2">
@@ -196,16 +207,7 @@ function UploadImageBlock({
   const filePath = block.input?.filePath as string | undefined;
   const detail = filePath ?? (imageUrl ? 'uploaded' : undefined);
 
-  const close = useCallback(() => setOpen(false), []);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, close]);
+  const close = () => setOpen(false);
 
   return (
     <>
@@ -225,32 +227,32 @@ function UploadImageBlock({
           <img src={imageUrl} alt={altText} className="max-w-xs max-h-48 object-contain" />
         </button>
       ) : null}
-      {open && imageUrl
-        ? createPortal(
-            <div
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 sm:p-8"
-              onClick={close}
-              role="dialog"
-              aria-modal="true"
-              aria-label={altText}
-            >
-              <button
-                type="button"
-                onClick={close}
-                className="absolute top-4 right-4 text-fg-muted hover:text-fg text-sm font-mono z-10"
-              >
-                ✕ close
-              </button>
-              <img
-                src={imageUrl}
-                alt={altText}
-                className="max-w-full max-h-full object-contain"
-                onClick={(e) => e.stopPropagation()}
-              />
-            </div>,
-            document.body
-          )
-        : null}
+      {open && imageUrl ? (
+        <Modal
+          ariaLabel={altText}
+          onClose={close}
+          onBackdropClick={close}
+          fullScreen
+          stageClassName="flex h-full min-h-full items-center justify-center p-4 sm:p-8"
+          backdropClassName="bg-black/85"
+          panelClassName="relative flex items-center justify-center max-w-full max-h-full bg-transparent shadow-none overflow-visible"
+        >
+          <button
+            type="button"
+            onClick={close}
+            aria-label="Close image preview"
+            className="fixed top-4 right-4 text-on-solid/80 hover:text-on-solid text-sm font-mono z-10"
+          >
+            ✕ close
+          </button>
+          <img
+            src={imageUrl}
+            alt={altText}
+            className="max-w-full max-h-full object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </Modal>
+      ) : null}
     </>
   );
 }
@@ -263,12 +265,10 @@ function ReadTaskOutputBlock({ block }: { block: McpBlockData }) {
 
   let parsed: Record<string, unknown> | null = null;
   try {
-    parsed =
-      block.result != null
-        ? typeof block.result === 'string'
-          ? (JSON.parse(block.result) as Record<string, unknown>)
-          : (block.result as Record<string, unknown>)
-        : null;
+    if (block.result == null) parsed = null;
+    else if (typeof block.result === 'string') {
+      parsed = JSON.parse(block.result) as Record<string, unknown>;
+    } else parsed = block.result as Record<string, unknown>;
   } catch {
     /* ignore */
   }
@@ -278,28 +278,25 @@ function ReadTaskOutputBlock({ block }: { block: McpBlockData }) {
   const logsHtml = useMemo(() => {
     const rawLog = parsed?.log;
     const rawLines = parsed?.lines;
-    const text =
-      rawLog != null
-        ? String(rawLog)
-        : Array.isArray(rawLines)
-          ? (rawLines as string[]).join('\n')
-          : '';
+    let text = '';
+    if (rawLog != null) text = String(rawLog);
+    else if (Array.isArray(rawLines)) text = (rawLines as string[]).join('\n');
     return text ? ansiToHtml(text) : '';
   }, [parsed]);
 
   return (
-    <div
-      onClick={() => setExpanded((e) => !e)}
-      className="text-xs font-mono py-0.5 pl-1 cursor-pointer overflow-hidden"
-    >
-      <div className="flex items-center gap-1.5 text-faint">
+    <div className="text-xs font-mono py-0.5 pl-1 overflow-hidden">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((e) => !e)}
+        className="flex w-full items-center gap-1.5 text-left text-faint cursor-pointer"
+      >
         <span>↳</span>
         <span>ReadTaskOutput</span>
         {taskIdLabel && <span className="truncate text-faint">{taskIdLabel}</span>}
-        {isRunning && (
-          <div className="w-2.5 h-2.5 border border-strong border-t-faint rounded-full animate-spin shrink-0" />
-        )}
-      </div>
+        {isRunning && <Spinner size="xs" />}
+      </button>
       {expanded && hasToolInput(block.input) && (
         <div className="mt-1 pl-3">
           <div className="text-faint font-medium mb-0.5">Input</div>
@@ -655,12 +652,10 @@ export default function BaguetteMcpToolBlock({
   }
 
   // Default quiet block: GitPush, GitPull, GitFetch, GetGithubPr, PrComments, etc.
-  const detail =
-    toolShortName === 'GitFetch'
-      ? (args.branch as string | undefined)
-      : toolShortName === 'PrWorkflowLogs'
-        ? `run ${args.runId ?? ''}`
-        : (mcpResult?.message as string | undefined);
+  let detail: string | undefined;
+  if (toolShortName === 'GitFetch') detail = args.branch as string | undefined;
+  else if (toolShortName === 'PrWorkflowLogs') detail = `run ${args.runId ?? ''}`;
+  else detail = mcpResult?.message as string | undefined;
   return (
     <QuietToolBlock
       icon="⚙"

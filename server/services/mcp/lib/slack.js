@@ -46,12 +46,12 @@ export function createSlackHelpers(ctx) {
   const sessionUrl = (s) => `${PUBLIC_HOST}/sessions/${s.id}`;
 
   const slackAppNames = initialSlackApps.map((a) => a.name);
-  const slackAppHint =
-    slackAppNames.length > 1
-      ? `One of: ${formatSlackAppList(initialSlackApps)}.`
-      : slackAppNames.length === 1
-        ? `Defaults to "${slackAppNames[0]}".`
-        : 'Configured in Settings → Integrations.';
+  let slackAppHint = 'Configured in Settings → Integrations.';
+  if (slackAppNames.length > 1) {
+    slackAppHint = `One of: ${formatSlackAppList(initialSlackApps)}.`;
+  } else if (slackAppNames.length === 1) {
+    slackAppHint = `Defaults to "${slackAppNames[0]}".`;
+  }
 
   /** Picks a Slack app by name, or the only configured one. Reloads in case apps changed mid-session. */
   const resolveSlackApp = async (appName) => {

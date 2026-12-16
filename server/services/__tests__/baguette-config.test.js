@@ -1,7 +1,7 @@
 /**
  * Unit tests for Baguette config helpers and loading.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -28,6 +28,7 @@ import {
   buildDockerTaskImages,
   interpolateEnvTaskPorts,
   loadBaguetteConfig,
+  clearBaguetteConfigCache,
   readBaguetteConfigRaw,
   CONFIG_FILENAME,
 } from '../baguette-config.js';
@@ -632,7 +633,34 @@ describe('loadBaguetteConfig', () => {
   });
 
   it('returns null when no config file exists', async () => {
+    clearBaguetteConfigCache();
     expect(await loadBaguetteConfig(tmpDir)).toBeNull();
+  });
+
+  it('caches parsed config on unchanged mtime/size and invalidates when modified', async () => {
+    clearBaguetteConfigCache();
+    const filePath = path.join(tmpDir, CONFIG_FILENAME);
+    await fs.promises.writeFile(filePath, 'session:\n  init: echo first\n');
+
+    const readSpy = vi.spyOn(fs.promises, 'readFile');
+    try {
+      const first = await loadBaguetteConfig(tmpDir);
+      const second = await loadBaguetteConfig(tmpDir);
+      expect(first.session.init).toBe('echo first');
+      expect(second).toEqual(first);
+      expect(readSpy).toHaveBeenCalledTimes(1);
+
+      await fs.promises.writeFile(filePath, 'session:\n  init: echo updated\n');
+      const nextTime = new Date(Date.now() + 2000);
+      await fs.promises.utimes(filePath, nextTime, nextTime);
+
+      const third = await loadBaguetteConfig(tmpDir);
+      expect(third.session.init).toBe('echo updated');
+      expect(readSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      readSpy.mockRestore();
+      clearBaguetteConfigCache();
+    }
   });
 });
 

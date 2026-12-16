@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { Bot } from 'lucide-react';
 import Modal, { ModalActions, ModalHeader } from './Modal.jsx';
 import Field from './Field.jsx';
@@ -43,6 +43,7 @@ export default function StartSubagentModal({
   saving = false,
 }) {
   const [label, setLabel] = useState(defaultLabel ?? '');
+  const labelId = useId();
   const [prompt, setPrompt] = useState(initialPrompt);
   const [files, setFiles] = useState(() => (Array.isArray(initialFiles) ? [...initialFiles] : []));
   const [fileError, setFileError] = useState(null);
@@ -156,7 +157,7 @@ export default function StartSubagentModal({
         }}
       >
         <div className="space-y-4">
-          <Field className="" label="Prompt">
+          <Field className="" label="Prompt" htmlFor="add-builder-prompt">
             <FileAttachmentPicker
               className="w-full"
               files={files}
@@ -197,8 +198,9 @@ export default function StartSubagentModal({
               )}
             </FileAttachmentPicker>
           </Field>
-          <Field className="" label="Label">
+          <Field className="" label="Label" htmlFor={labelId}>
             <TextInput
+              id={labelId}
               type="text"
               value={label}
               onChange={(e) => setLabel(e.target.value)}

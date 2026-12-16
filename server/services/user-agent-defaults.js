@@ -14,6 +14,13 @@ import {
   normalizeSubagentDefaultMode,
 } from '../../shared/subagent-default-mode.js';
 
+/** Keep an omitted config id; store null when cleared; otherwise coerce to a number. */
+function resolveOptionalConfigId(incoming, existing) {
+  if (incoming === undefined) return existing;
+  if (incoming == null) return null;
+  return Number(incoming);
+}
+
 const DEFAULT_PATCH_KEYS = [
   'agent_default_config_id',
   'agent_default_model',
@@ -111,18 +118,14 @@ async function normalizeAgentDefaultsPatch(context) {
     provider: undefined,
   });
 
-  let agentConfigId =
-    data.agent_default_config_id !== undefined
-      ? data.agent_default_config_id == null
-        ? null
-        : Number(data.agent_default_config_id)
-      : existing.agent_default_config_id;
-  let reviewerConfigId =
-    data.reviewer_default_config_id !== undefined
-      ? data.reviewer_default_config_id == null
-        ? null
-        : Number(data.reviewer_default_config_id)
-      : existing.reviewer_default_config_id;
+  let agentConfigId = resolveOptionalConfigId(
+    data.agent_default_config_id,
+    existing.agent_default_config_id
+  );
+  let reviewerConfigId = resolveOptionalConfigId(
+    data.reviewer_default_config_id,
+    existing.reviewer_default_config_id
+  );
 
   if (data.agent_default_config_id !== undefined && agentConfigId != null) {
     await loadOwnedAgentConfig(context.app.get('db'), agentConfigId, user.id);
@@ -150,12 +153,10 @@ async function normalizeAgentDefaultsPatch(context) {
     }
   }
 
-  let utilityConfigId =
-    data.utility_default_config_id !== undefined
-      ? data.utility_default_config_id == null
-        ? null
-        : Number(data.utility_default_config_id)
-      : existing.utility_default_config_id;
+  let utilityConfigId = resolveOptionalConfigId(
+    data.utility_default_config_id,
+    existing.utility_default_config_id
+  );
 
   if (data.utility_default_config_id !== undefined && utilityConfigId != null) {
     await loadOwnedAgentConfig(context.app.get('db'), utilityConfigId, user.id);
@@ -177,12 +178,10 @@ async function normalizeAgentDefaultsPatch(context) {
     data.utility_default_config_id = utilityConfigId;
   }
 
-  let globalConfigId =
-    data.global_default_config_id !== undefined
-      ? data.global_default_config_id == null
-        ? null
-        : Number(data.global_default_config_id)
-      : existing.global_default_config_id;
+  let globalConfigId = resolveOptionalConfigId(
+    data.global_default_config_id,
+    existing.global_default_config_id
+  );
 
   if (data.global_default_config_id !== undefined && globalConfigId != null) {
     await loadOwnedAgentConfig(context.app.get('db'), globalConfigId, user.id);
@@ -204,12 +203,10 @@ async function normalizeAgentDefaultsPatch(context) {
     data.global_default_config_id = globalConfigId;
   }
 
-  let subagentConfigId =
-    data.subagent_default_config_id !== undefined
-      ? data.subagent_default_config_id == null
-        ? null
-        : Number(data.subagent_default_config_id)
-      : existing.subagent_default_config_id;
+  let subagentConfigId = resolveOptionalConfigId(
+    data.subagent_default_config_id,
+    existing.subagent_default_config_id
+  );
 
   const subagentMode = normalizeSubagentDefaultMode(
     data.subagent_default_mode !== undefined

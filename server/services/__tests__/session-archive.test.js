@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { feathers } from 'feathers';
 import { createTestDb, insertTestSession, getPrimaryBuilderAgentId } from '../../test-utils/db.js';
 import { trimSessionMessagesForArchive } from '../session-archive.js';
+import { registerMessagesService } from '../feathers/messages.service.js';
 
 const db = createTestDb();
 
@@ -142,5 +144,37 @@ describe('trimSessionMessagesForArchive', () => {
     expect(remaining).toHaveLength(1);
     const parsed = JSON.parse(remaining[0].message_json);
     expect(parsed.blocks).toEqual([{ type: 'text', text: 'Hello' }]);
+  });
+
+  it('trims through the messages service internal method', async () => {
+    const app = feathers();
+    app.set('db', db);
+    registerMessagesService(app);
+    await db('session_messages').insert([
+      {
+        session_id: sessionId,
+        agent_id: builderAgentId,
+        type: 'tool_call',
+        message_json: JSON.stringify({ type: 'tool_call', id: 't1' }),
+      },
+      {
+        session_id: sessionId,
+        agent_id: builderAgentId,
+        type: 'assistant',
+        message_json: JSON.stringify({
+          type: 'assistant',
+          blocks: [
+            { type: 'thinking', thinking: 'hmm' },
+            { type: 'text', text: 'Kept' },
+          ],
+        }),
+      },
+    ]);
+
+    await app.service('messages').trimForArchive(sessionId);
+
+    const remaining = await db('session_messages').where({ session_id: sessionId });
+    expect(remaining).toHaveLength(1);
+    expect(JSON.parse(remaining[0].message_json).blocks).toEqual([{ type: 'text', text: 'Kept' }]);
   });
 });

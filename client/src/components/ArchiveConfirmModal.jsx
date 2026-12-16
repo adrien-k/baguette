@@ -1,8 +1,13 @@
 import { useState } from 'react';
-import Modal, { ModalActions, ModalHeader } from './Modal.jsx';
+import ConfirmModal from './ConfirmModal.jsx';
 import UnpushedCommitsWarning, { formatCommitsNotOnAnyRemote } from './UnpushedCommitsWarning.jsx';
-import { GHOST_BUTTON_CLASS } from '../utils/buttonStyles.js';
 import { TEXT_SECONDARY } from '../utils/ui.js';
+
+function archiveButtonLabel(loading, hasUnpushed) {
+  if (loading) return 'Archiving…';
+  if (hasUnpushed) return 'Archive anyway';
+  return 'Archive';
+}
 
 export default function ArchiveConfirmModal({
   prNumber,
@@ -20,9 +25,13 @@ export default function ArchiveConfirmModal({
   };
 
   return (
-    <Modal>
-      <ModalHeader title="Archive session?" onClose={onCancel} disabled={loading} />
-
+    <ConfirmModal
+      title="Archive session?"
+      confirmLabel={archiveButtonLabel(loading, hasUnpushed)}
+      loading={loading}
+      onConfirm={handleConfirm}
+      onCancel={onCancel}
+    >
       <UnpushedCommitsWarning
         commitsToPush={commitsToPush}
         commitLabel={formatCommitsNotOnAnyRemote(commitsToPush)}
@@ -44,20 +53,6 @@ export default function ArchiveConfirmModal({
           </span>
         </label>
       )}
-
-      <ModalActions>
-        <button type="button" onClick={onCancel} disabled={loading} className={GHOST_BUTTON_CLASS}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={handleConfirm}
-          disabled={loading}
-          className="px-4 py-2 text-sm bg-brand hover:bg-brand-hover disabled:bg-disabled disabled:text-faint text-on-brand font-medium rounded-lg transition-colors"
-        >
-          {loading ? 'Archiving…' : hasUnpushed ? 'Archive anyway' : 'Archive'}
-        </button>
-      </ModalActions>
-    </Modal>
+    </ConfirmModal>
   );
 }

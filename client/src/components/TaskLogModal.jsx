@@ -6,6 +6,7 @@ import { useTaskRunDuration } from '../hooks/useTaskRunDuration.js';
 import { ansiToHtml } from '../utils/ansi.js';
 import { useFilterRoutes } from '../hooks/useFilterRoutes.js';
 import { isAtScrollBottom } from '../utils/scrollBottom.js';
+import Modal, { ModalTitle } from './Modal.jsx';
 import TaskDockerIcon from './TaskDockerIcon.jsx';
 import {
   isTaskRunTimerActive,
@@ -108,14 +109,6 @@ export default function TaskLogModal({ task, session, onKill, onRetry, onClose }
     wrap.scrollTop = atBottomRef.current ? wrap.scrollHeight : lastScrollTopRef.current;
   }, [viewHtml]);
 
-  useEffect(() => {
-    const handleKey = (e) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose]);
-
   const { sessionUrl } = useFilterRoutes();
 
   if (!task) return null;
@@ -125,118 +118,120 @@ export default function TaskLogModal({ task, session, onKill, onRetry, onClose }
   const sessionPath = session?.id != null ? sessionUrl(session.id) : null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <Modal
+      fullScreen
+      onClose={onClose}
+      onBackdropClick={onClose}
+      panelClassName="bg-nav sm:border sm:border-strong sm:rounded-xl shadow-2xl w-full h-full sm:w-[720px] sm:max-w-[90vw] sm:max-h-[80vh] sm:h-auto flex flex-col overflow-hidden"
     >
-      <div className="bg-nav sm:border sm:border-strong sm:rounded-xl shadow-2xl w-full h-full sm:w-[720px] sm:max-w-[90vw] sm:max-h-[80vh] sm:h-auto flex flex-col">
-        <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-line">
-          <div className="flex items-center gap-3 min-w-0">
-            <span
-              className={`w-2.5 h-2.5 rounded-full shrink-0 ${taskStatusDotClass(task.status)}`}
-            />
-            <div className="min-w-0 flex flex-col gap-0.5">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <TaskDockerIcon task={task} />
-                {task.id != null ? (
-                  <span className="text-faint font-mono text-[11px] shrink-0">#{task.id}</span>
-                ) : null}
-                <code className="text-sm text-heading truncate min-w-0">
-                  {task.label || task.command}
-                </code>
-              </div>
-              <TaskRunDurationText task={task} isRunning={isRunning} />
+      <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-line">
+        <div className="flex items-center gap-3 min-w-0">
+          <span
+            className={`w-2.5 h-2.5 rounded-full shrink-0 ${taskStatusDotClass(task.status)}`}
+          />
+          <div className="min-w-0 flex flex-col gap-0.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <TaskDockerIcon task={task} />
+              {task.id != null ? (
+                <span className="text-faint font-mono text-[11px] shrink-0">#{task.id}</span>
+              ) : null}
+              <ModalTitle as="code" className="text-sm text-heading truncate min-w-0">
+                {task.label || task.command}
+              </ModalTitle>
             </div>
-          </div>
-          <div className="flex items-center gap-3 shrink-0">
-            {isTaskTerminal(task.status) && (
-              <>
-                {endLabel && (
-                  <span className={`text-xs font-medium ${endLabel.className}`}>
-                    {endLabel.text}
-                  </span>
-                )}
-                {onRetry && (
-                  <button
-                    onClick={() => onRetry(task.id)}
-                    className="text-faint hover:text-accent transition-colors"
-                    title="Retry"
-                  >
-                    <RotateCw className="w-4 h-4" />
-                  </button>
-                )}
-              </>
-            )}
-            {!isTaskTerminal(task.status) && endLabel && (
-              <span className={`text-xs font-medium ${endLabel.className}`}>{endLabel.text}</span>
-            )}
-            {onKill && isTaskStoppable(task.status) && (
-              <button
-                onClick={() => onKill(task.id)}
-                className="text-danger hover:text-danger opacity-60 hover:opacity-100 transition-all"
-                title="Stop"
-              >
-                <Square className="w-4 h-4 fill-current" />
-              </button>
-            )}
-            <button
-              onClick={onClose}
-              className="text-faint hover:text-secondary transition-colors"
-              title="Close"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <TaskRunDurationText task={task} isRunning={isRunning} />
           </div>
         </div>
-
-        {session && (session.repo_full_name || session.label) && (
-          <div className="px-4 sm:px-5 py-2 border-b border-line flex items-center gap-2 text-xs min-w-0">
-            {session.repo_full_name && (
-              <span className="text-faint shrink-0">{session.repo_full_name}</span>
-            )}
-            {session.label &&
-              (sessionPath ? (
-                <Link
-                  to={sessionPath}
-                  onClick={onClose}
-                  className="text-secondary hover:text-fg font-medium truncate min-w-0 transition-colors"
-                  title={session.label}
+        <div className="flex items-center gap-3 shrink-0">
+          {isTaskTerminal(task.status) && (
+            <>
+              {endLabel && (
+                <span className={`text-xs font-medium ${endLabel.className}`}>{endLabel.text}</span>
+              )}
+              {onRetry && (
+                <button
+                  type="button"
+                  onClick={() => onRetry(task.id)}
+                  className="text-faint hover:text-accent transition-colors"
+                  title="Retry"
+                  aria-label="Retry"
                 >
-                  {session.label}
-                </Link>
-              ) : (
-                <span className="text-fg-muted font-medium truncate min-w-0" title={session.label}>
-                  {session.label}
-                </span>
-              ))}
-          </div>
-        )}
-
-        <div
-          ref={logRef}
-          className="ansi-log flex-1 overflow-auto p-3 sm:p-4 font-mono text-xs leading-relaxed select-text"
-          onPointerDown={() => {
-            skipLogUpdatesRef.current = true;
-          }}
-        >
-          {viewHtml ? (
-            <TaskLogPre html={viewHtml} />
-          ) : (
-            <span className="text-[#52525b]">
-              {isRunning ? 'Waiting for output...' : 'No output recorded.'}
-            </span>
+                  <RotateCw className="w-4 h-4" />
+                </button>
+              )}
+            </>
           )}
+          {!isTaskTerminal(task.status) && endLabel && (
+            <span className={`text-xs font-medium ${endLabel.className}`}>{endLabel.text}</span>
+          )}
+          {onKill && isTaskStoppable(task.status) && (
+            <button
+              type="button"
+              onClick={() => onKill(task.id)}
+              className="text-danger hover:text-danger opacity-60 hover:opacity-100 transition-all"
+              title="Stop"
+              aria-label="Stop"
+            >
+              <Square className="w-4 h-4 fill-current" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-faint hover:text-secondary transition-colors"
+            title="Close"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
+      </div>
 
-        {isRunning && (
-          <div className="px-4 sm:px-5 py-2 border-t border-line flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-ok animate-pulse" />
-            <span className="text-xs text-faint">Live</span>
-          </div>
+      {session && (session.repo_full_name || session.label) && (
+        <div className="px-4 sm:px-5 py-2 border-b border-line flex items-center gap-2 text-xs min-w-0">
+          {session.repo_full_name && (
+            <span className="text-faint shrink-0">{session.repo_full_name}</span>
+          )}
+          {session.label &&
+            (sessionPath ? (
+              <Link
+                to={sessionPath}
+                onClick={onClose}
+                className="text-secondary hover:text-fg font-medium truncate min-w-0 transition-colors"
+                title={session.label}
+              >
+                {session.label}
+              </Link>
+            ) : (
+              <span className="text-fg-muted font-medium truncate min-w-0" title={session.label}>
+                {session.label}
+              </span>
+            ))}
+        </div>
+      )}
+
+      <div
+        ref={logRef}
+        className="ansi-log flex-1 overflow-auto p-3 sm:p-4 font-mono text-xs leading-relaxed select-text"
+        onPointerDown={() => {
+          skipLogUpdatesRef.current = true;
+        }}
+      >
+        {viewHtml ? (
+          <TaskLogPre html={viewHtml} />
+        ) : (
+          <span className="text-[#52525b]">
+            {isRunning ? 'Waiting for output...' : 'No output recorded.'}
+          </span>
         )}
       </div>
-    </div>
+
+      {isRunning && (
+        <div className="px-4 sm:px-5 py-2 border-t border-line flex items-center gap-2">
+          <span className="w-1.5 h-1.5 rounded-full bg-ok animate-pulse" />
+          <span className="text-xs text-faint">Live</span>
+        </div>
+      )}
+    </Modal>
   );
 }

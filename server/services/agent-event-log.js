@@ -7,12 +7,9 @@ import { DATA_DIR, resolveDataDirRelativePath } from '../config.js';
  */
 export function agentEventLogPath({ sessionId, sessionPath, channel, turnId }) {
   const absolute = sessionPath ? resolveDataDirRelativePath(sessionPath) : null;
-  const sessionDir =
-    absolute && basename(absolute) === 'worktree'
-      ? dirname(absolute)
-      : absolute
-        ? absolute
-        : join(DATA_DIR, 'agent-events', String(sessionId));
+  let sessionDir = join(DATA_DIR, 'agent-events', String(sessionId));
+  if (absolute && basename(absolute) === 'worktree') sessionDir = dirname(absolute);
+  else if (absolute) sessionDir = absolute;
   return join(sessionDir, 'agent-events', `${channel}-${turnId}.jsonl`);
 }
 

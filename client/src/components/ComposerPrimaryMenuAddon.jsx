@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import AnchoredMenu from './AnchoredMenu.jsx';
-import { DROPDOWN_PANEL_CLASS } from '../utils/dropdownPanel.js';
+import { DROPDOWN_PANEL_CLASS } from '../utils/ui.js';
 import { SPLIT_BRAND_FILL, SPLIT_CHEVRON_CLASS } from './splitButtonStyles.js';
 
 /**
@@ -46,6 +46,7 @@ export default function ComposerPrimaryMenuAddon({
             if (!disabled) setOpen((v) => !v);
           }}
           title={title}
+          aria-label={title}
           aria-expanded={open}
           aria-haspopup="menu"
           className={`${className} ${SPLIT_BRAND_FILL} border border-transparent px-1.5 rounded-r-lg disabled:cursor-not-allowed`}

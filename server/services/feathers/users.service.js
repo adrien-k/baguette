@@ -1,7 +1,14 @@
 import crypto from 'crypto';
 import { KnexService } from '@feathersjs/knex';
 import { BadRequest, Forbidden, NotAuthenticated, NotFound } from 'feathers/errors';
-import { requireUser, requireAdmin, requireOwner, encryptFields, decryptFields } from './hooks.js';
+import {
+  requireUser,
+  requireAdmin,
+  requireOwner,
+  encryptFields,
+  decryptFields,
+  only,
+} from './hooks.js';
 import { encrypt } from '../../lib/encrypt.js';
 import { MCP_HTTP_ENDPOINT } from '../../config.js';
 import { getGithubAppConfig } from '../../lib/instance-settings.js';
@@ -22,6 +29,7 @@ import { parseAgentDefaultModelJson } from '../../../shared/agent-default-model.
 import { normalizeUserAgentDefaultsPatch } from '../../services/user-agent-defaults.js';
 import { normalizeUserDefaultRepoPatch } from '../../services/user-default-repo.js';
 import { userDefaultUsageLimitsPatchError } from '../../lib/usage-limit.js';
+import { coerceBudgetAlertPct, coerceOptionalPositiveUsd } from '../spend-budget.js';
 import { parseAutoLoadSkillLabels, serializeAutoLoadSkillLabels } from '../skill-resolution.js';
 import {
   buildPasskeyRegistrationOptions,
@@ -333,13 +341,41 @@ function restrictGetToSelfOrAdmin(context) {
   return context;
 }
 
-async function stripPrivilegedFieldsFromExternalPatch(context) {
-  if (!context.params?.provider) return context;
-  delete context.data.admin;
-  delete context.data.owner;
-  delete context.data.github_id;
-  delete context.data.approved;
-  return context;
+const USER_EXTERNAL_PATCH_FIELDS = [
+  'username',
+  'color_scheme',
+  'onboarding_completed',
+  'model',
+  'branch_prefix',
+  'default_repo_id',
+  'github_token',
+  'access_token',
+  'agent_preferences',
+  'default_auto_load_skills',
+  'agent_default_config_id',
+  'agent_default_model',
+  'reviewer_default_config_id',
+  'reviewer_default_model',
+  'subagent_default_mode',
+  'subagent_default_config_id',
+  'subagent_default_model',
+  'utility_default_config_id',
+  'utility_default_model',
+  'global_default_config_id',
+  'global_default_model',
+  'default_usage_limit_action',
+  'default_usage_limit',
+  'daily_budget_usd',
+  'monthly_budget_usd',
+  'budget_alert_pct',
+];
+
+const SPEND_BUDGET_PATCH_FIELDS = ['daily_budget_usd', 'monthly_budget_usd', 'budget_alert_pct'];
+
+function isSpendBudgetOnlyPatch(data) {
+  if (!data || typeof data !== 'object') return false;
+  const keys = Object.keys(data);
+  return keys.length > 0 && keys.every((key) => SPEND_BUDGET_PATCH_FIELDS.includes(key));
 }
 
 async function normalizeDefaultUsageLimitsPatch(context) {
@@ -462,8 +498,32 @@ const decryptUserSecrets = decryptFields({
 
 function restrictPatchToSelf(context) {
   if (!context.params.provider) return context; // internal calls are trusted
-  if (String(context.params.user?.id) !== String(context.id)) {
-    throw new NotAuthenticated('Can only patch own user');
+  if (String(context.params.user?.id) === String(context.id)) return context;
+  if (context.params.user?.admin && isSpendBudgetOnlyPatch(context.data)) return context;
+  throw new NotAuthenticated('Can only patch own user');
+}
+
+function assignOptionalUsd(data, field) {
+  if (!(field in data)) return;
+  const parsed = coerceOptionalPositiveUsd(data[field], field);
+  if (parsed.error) throw new BadRequest(parsed.error);
+  if (!parsed.skip) data[field] = parsed.value;
+}
+
+function normalizeSpendBudgetPatch(context) {
+  const data = context.data;
+  if (!data) return context;
+  const touchesBudget = SPEND_BUDGET_PATCH_FIELDS.some((field) => field in data);
+  if (!touchesBudget) return context;
+  if (context.params.provider && !context.params.user?.admin) {
+    throw new Forbidden('Only an admin can change spend budgets');
+  }
+  assignOptionalUsd(data, 'daily_budget_usd');
+  assignOptionalUsd(data, 'monthly_budget_usd');
+  if ('budget_alert_pct' in data) {
+    const parsed = coerceBudgetAlertPct(data.budget_alert_pct);
+    if (parsed.error) throw new BadRequest(parsed.error);
+    if (!parsed.skip) data.budget_alert_pct = parsed.value;
   }
   return context;
 }
@@ -524,7 +584,8 @@ const usersHooks = {
     invite: [requireAdmin],
     patch: [
       restrictPatchToSelf,
-      stripPrivilegedFieldsFromExternalPatch,
+      only(USER_EXTERNAL_PATCH_FIELDS),
+      normalizeSpendBudgetPatch,
       normalizeUserStatusWrite,
       normalizeColorSchemePatch,
       normalizeCursorModelPrefsPatch,
@@ -541,6 +602,9 @@ const usersHooks = {
     get: [decryptUserSecrets, formatUserExternal],
     create: [decryptUserSecrets, formatUserExternal],
     patch: [decryptUserSecrets, formatUserExternal],
+    remove: [decryptUserSecrets, formatUserExternal],
+    approve: [decryptUserSecrets, formatUserExternal],
+    reject: [decryptUserSecrets, formatUserExternal],
     setAdmin: [decryptUserSecrets, formatUserExternal],
     transferOwner: [decryptUserSecrets, formatUserExternal],
     passkeyRegisterOptions: [passkeyRegisterOptionsAfter],

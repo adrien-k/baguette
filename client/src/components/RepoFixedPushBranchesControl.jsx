@@ -3,7 +3,7 @@ import { Check, GitBranch, HelpCircle, Loader2, Plus, RefreshCw, X } from 'lucid
 import AnchoredMenu from './AnchoredMenu.jsx';
 import Tooltip from './Tooltip.jsx';
 import { useGetBranches } from '../hooks/useGetBranches.js';
-import { DROPDOWN_PANEL_CLASS } from '../utils/dropdownPanel.js';
+import { DROPDOWN_PANEL_CLASS } from '../utils/ui.js';
 
 const HELP_TEXT =
   'With session auto-push on, normal GitPush to these branches skips approval (including from subagents). Auto-push off still asks each time; force push always asks.';

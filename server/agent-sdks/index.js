@@ -12,7 +12,7 @@ import { piAgentSdkPlugin } from './pi/index.js';
 import { antigravityAgentSdkPlugin } from './antigravity/index.js';
 import { codexAgentSdkPlugin } from './codex/index.js';
 import { mockAgentSdkPlugin } from './mock/index.js';
-import { registerSdkPlugin } from './registry.js';
+import { registerSdkPlugin, registerSdkServices as invokeSdkRegisterServices } from './registry.js';
 
 /** Built-in plugins in registration order (claude first — servicePathForSdk fallback). */
 const allSdkPlugins = [
@@ -38,4 +38,13 @@ export function registerAgentSdkServices(app) {
   for (const plugin of allSdkPlugins) {
     plugin.register(app);
   }
+}
+
+/**
+ * Register plugin-owned Feathers services (for example Codex `codex-login`).
+ * Idempotent plugin registration, then each plugin's optional `registerServices`.
+ */
+export function registerSdkServices(app, deps) {
+  registerAllSdkPlugins();
+  invokeSdkRegisterServices(app, deps);
 }

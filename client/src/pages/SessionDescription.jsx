@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import MarkdownContent from '../components/MarkdownContent.jsx';
+import { LoadingState } from '../components/Spinner.jsx';
 import { useSessionDescription } from '../hooks/useSessionDescription.js';
 import {
   findSessionImagePlaceholders,
@@ -78,7 +79,7 @@ export default function SessionDescription() {
   if (loading) {
     return (
       <div className={`flex-1 min-h-0 ${PAGE_BG} flex items-center justify-center`}>
-        <span className="text-fg-muted">Loading…</span>
+        <LoadingState className="py-0" />
       </div>
     );
   }

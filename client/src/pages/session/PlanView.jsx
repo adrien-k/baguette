@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { LoadingState } from '../../components/Spinner.jsx';
 import { useLocation } from 'react-router-dom';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import SessionPlanSection from '../../components/session/SessionPlanSection.jsx';
@@ -100,7 +101,7 @@ export default function PlanView({ session, readonly = false, runPlanAgentId = n
   if (plansLoading || todosLoading) {
     return (
       <div className="flex-1 overflow-auto p-4 sm:p-6 max-w-3xl mx-auto w-full">
-        <p className="text-sm text-faint">Loading…</p>
+        <LoadingState className="py-2" />
       </div>
     );
   }

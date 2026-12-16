@@ -21,11 +21,9 @@ export default function SessionStatusIndicator({ session, size = 'sm' }) {
   const showTurnSpinner =
     isArchiving || session.status === 'provisioning' || isAnyAgentRunning(session);
   if (showTurnSpinner) {
-    const iconStatus = isArchiving
-      ? 'archiving'
-      : session.status === 'provisioning'
-        ? 'provisioning'
-        : 'running';
+    let iconStatus = 'running';
+    if (isArchiving) iconStatus = 'archiving';
+    else if (session.status === 'provisioning') iconStatus = 'provisioning';
     return <SessionStatusIcon status={iconStatus} compact={size === 'sm'} aria-hidden />;
   }
   if (isAnyAgentAwaitingUser(session)) {

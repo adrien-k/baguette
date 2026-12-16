@@ -83,9 +83,9 @@ describe('gitPushApprovalTriggers', () => {
       },
       SESSION
     );
-    expect(event.sessionId).toBe(42);
+    expect(event.session_id).toBe(42);
     expect(event.branch).toBe('development');
-    expect(event.agentRequest).toBe(true);
+    expect(event.agent_request).toBe(true);
     expect(event.request_id).toBe('req-1');
     expect(event.reason).toBe('ship it');
   });

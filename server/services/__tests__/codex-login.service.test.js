@@ -3,7 +3,10 @@ import { feathers } from 'feathers';
 import fs from 'node:fs';
 import { createTestDb } from '../../test-utils/db.js';
 import { insertTestAgentConfig } from '../../test-utils/agent-configs.js';
-import { registerCodexLoginService, extractUserCode } from '../feathers/codex-login.service.js';
+import {
+  registerCodexLoginService,
+  extractUserCode,
+} from '../../agent-sdks/codex/codex-login.service.js';
 import { requirePublicService } from '../feathers/public-services.js';
 import { codexHomeForUser } from '../../agent-sdks/codex/env.js';
 

@@ -289,6 +289,33 @@ describe('createWorktree', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('refuses to delete directories outside REPOS_DIR/*/sessions/*', async () => {
+    const outsideDir = `/tmp/baguette-outside-${Math.random().toString(36).slice(2)}`;
+    const mainDir = path.join(TEST_REPOS_DIR, 'test-org', 'test-repo', 'main');
+    await fs.promises.mkdir(outsideDir, { recursive: true });
+    await fs.promises.mkdir(mainDir, { recursive: true });
+    const repo = { repo_path: mainRepoPath, stripped_name: 'test-org/test-repo' };
+
+    try {
+      await expect(removeWorktree({ session_path: outsideDir }, repo)).rejects.toThrow(
+        /Refusing to remove worktree/
+      );
+      expect(fs.existsSync(outsideDir)).toBe(true);
+
+      await expect(removeWorktree({ session_path: TEST_REPOS_DIR }, repo)).rejects.toThrow(
+        /Refusing to remove worktree/
+      );
+      expect(fs.existsSync(TEST_REPOS_DIR)).toBe(true);
+
+      await expect(removeWorktree({ session_path: mainDir }, repo)).rejects.toThrow(
+        /Refusing to remove worktree/
+      );
+      expect(fs.existsSync(mainDir)).toBe(true);
+    } finally {
+      await fs.promises.rm(outsideDir, { recursive: true, force: true });
+    }
+  });
+
   it('gitLogSinceBase lists commits since merge-base with the base branch', async () => {
     const workPath = path.join(TEST_REPOS_DIR, 'work');
     let baseBranch = 'main';

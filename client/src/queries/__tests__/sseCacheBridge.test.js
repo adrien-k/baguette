@@ -38,6 +38,8 @@ const mocks = vi.hoisted(() => {
     integrationsService: makeService(),
     userIntegrationSettingsService: makeService(),
     userTelegramSettingsService: makeService(),
+    agentConfigsService: makeService(),
+    queuedMessagesService: makeService(),
   };
 });
 
@@ -60,6 +62,8 @@ vi.mock('../../feathers.js', () => ({
   integrationsService: mocks.integrationsService,
   userIntegrationSettingsService: mocks.userIntegrationSettingsService,
   userTelegramSettingsService: mocks.userTelegramSettingsService,
+  agentConfigsService: mocks.agentConfigsService,
+  queuedMessagesService: mocks.queuedMessagesService,
 }));
 
 import { QueryClient } from '@tanstack/react-query';
@@ -75,6 +79,10 @@ import {
   integrationKeys,
   userIntegrationSettingsKeys,
   userTelegramSettingsKeys,
+  agentKeys,
+  agentConfigKeys,
+  queuedMessageKeys,
+  repoKeys,
 } from '../keys.js';
 
 let queryClient;
@@ -347,6 +355,62 @@ describe('sseCacheBridge', () => {
       mocks.userTelegramSettingsService.emit(event, { user_id: 1 });
       expect(queryClient.getQueryState(userTelegramSettingsKeys.me()).isInvalidated).toBe(true);
     }
+  });
+
+  it('merges agent-list patches and refetches when a created row is missing', () => {
+    const key = agentKeys.list(10);
+    queryClient.setQueryData(key, [{ id: 5, session_id: 10, status: 'idle', name: 'Builder' }]);
+
+    mocks.agentsService.emit('patched', { id: 5, session_id: 10, status: 'running' });
+    expect(queryClient.getQueryData(key)[0].status).toBe('running');
+
+    queryClient.setQueryData(key, [{ id: 5, session_id: 10, status: 'running' }]);
+    mocks.agentsService.emit('created', { id: 6, session_id: 10, status: 'idle' });
+    expect(queryClient.getQueryState(key).isInvalidated).toBe(true);
+
+    mocks.agentsService.emit('removed', { id: 5, session_id: 10 });
+    expect(queryClient.getQueryData(key).map((row) => row.id)).toEqual([]);
+  });
+
+  it('invalidates agent configurations on created, patched, updated, and removed', () => {
+    for (const event of ['created', 'patched', 'updated', 'removed']) {
+      queryClient.setQueryData(agentConfigKeys.list(), [{ id: 1, label: 'Claude' }]);
+      expect(queryClient.getQueryState(agentConfigKeys.list()).isInvalidated).toBe(false);
+      mocks.agentConfigsService.emit(event, { id: 1 });
+      expect(queryClient.getQueryState(agentConfigKeys.list()).isInvalidated).toBe(true);
+    }
+  });
+
+  it('merges queued messages for the matching session', () => {
+    const key = queuedMessageKeys.session(10);
+    queryClient.setQueryData(key, [{ id: 1, session_id: 10, message_json: 'a' }]);
+
+    mocks.queuedMessagesService.emit('created', { id: 2, session_id: 10, message_json: 'b' });
+    expect(queryClient.getQueryData(key).map((row) => row.id)).toEqual([1, 2]);
+
+    mocks.queuedMessagesService.emit('patched', { id: 2, session_id: 10, message_json: 'c' });
+    expect(queryClient.getQueryData(key)[1].message_json).toBe('c');
+
+    mocks.queuedMessagesService.emit('created', { id: 9, session_id: 11, message_json: 'other' });
+    expect(queryClient.getQueryData(key)).toHaveLength(2);
+
+    mocks.queuedMessagesService.emit('removed', { id: 1, session_id: 10 });
+    expect(queryClient.getQueryData(key).map((row) => row.id)).toEqual([2]);
+  });
+
+  it('invalidates the registered-repo list and closed-issue count', () => {
+    queryClient.setQueryData(repoKeys.allRegistered(), [{ id: 1 }]);
+    mocks.reposService.emit('created', { id: 2 });
+    expect(queryClient.getQueryState(repoKeys.allRegistered()).isInvalidated).toBe(true);
+
+    queryClient.setQueryData(sessionIssueKeys.closedCount(10), 1);
+    queryClient.setQueryData(sessionIssueKeys.closed(10), []);
+    mocks.sessionIssuesService.emit('patched', { id: 4, session_id: 10, status: 'closed' });
+    expect(queryClient.getQueryState(sessionIssueKeys.closedCount(10)).isInvalidated).toBe(true);
+    expect(queryClient.getQueryData(sessionIssueKeys.closed(10))).toEqual([
+      { id: 4, session_id: 10, status: 'closed' },
+    ]);
+    expect(queryClient.getQueryData(sessionIssueKeys.closedCount(10))).toBe(1);
   });
 
   it('invalidates user-integration-settings entries on created and patched events', () => {

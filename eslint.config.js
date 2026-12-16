@@ -6,7 +6,7 @@ import reactHooksPlugin from 'eslint-plugin-react-hooks';
 import prettierConfig from 'eslint-config-prettier';
 import tseslint from 'typescript-eslint';
 
-/** Full-module graph scan for unused exports; enable via `pnpm run lint:exports` (CI). */
+/** Full-module graph scan for unused exports; enable via `npm run lint:exports` (CI). */
 const checkUnusedExports = process.env.ESLINT_CHECK_UNUSED_EXPORTS === '1';
 
 /** Paths whose exports are consumed outside static import analysis (app entrypoints, config). */
@@ -65,6 +65,7 @@ export default [
     rules: {
       'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       'no-console': 'error',
+      'no-nested-ternary': 'error',
     },
   },
 

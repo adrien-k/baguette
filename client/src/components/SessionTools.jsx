@@ -166,7 +166,7 @@ export default function SessionTools({
           className="relative"
         >
           {commitsToPush > 0 && (
-            <span className="flex items-center justify-center min-w-[1rem] h-4 px-1 rounded-full bg-brand text-white text-[10px] font-bold leading-none">
+            <span className="flex items-center justify-center min-w-[1rem] h-4 px-1 rounded-full bg-brand text-on-brand text-[10px] font-bold leading-none">
               {commitsToPush}
             </span>
           )}

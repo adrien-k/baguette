@@ -1,3 +1,5 @@
+# Used only by Baguette session installs (`pnpm` in `.baguette.yaml`).
+# CI, Docker, and local development use npm + package-lock.json.
 allowBuilds:
   '@google/genai': true
   better-sqlite3: true
@@ -19,6 +21,9 @@ peerDependencyRules:
     react: '19'
     react-dom: '19'
 overrides:
+  '@earendil-works/pi-coding-agent>undici': ^8.12.2
+  '@emoji-mart/react>react': $react
+  '@emoji-mart/react>react-dom': $react-dom
   '@hono/node-server': ^2.1.6
   '@modelcontextprotocol/sdk@<1.32.0': ^1.32.0
   '@vitest/mocker@>=2.1.0-beta.7 <4.1.12': ^4.1.12
@@ -29,19 +34,25 @@ overrides:
   brace-expansion@>=4.0.0 <5.0.12: ^5.0.12
   dompurify@<=3.4.16: ^3.4.17
   fast-copy@>=4.0.0 <4.1.0: ^4.1.0
+  fast-uri: ^3.1.9
   fast-uri@>=3.0.0 <3.1.9: ^3.1.9
   glob: ^14.0.2
+  hono: ^4.13.16
   hono@<4.13.16: ^4.13.16
+  ip-address: ^10.7.4
   ip-address@<=10.7.3: ^10.7.4
   js-yaml@>=4.0.0 <4.3.2: ^4.3.2
   js-yaml@>=5.0.0 <=5.4.0: ^5.4.1
   katex@>=0.11.0 <0.18.2: ^0.18.2
   lodash-es@>=4.0.0 <=4.17.23: ^4.18.1
+  minimatch: ^11.0.1
   minimatch@>=7.0.0 <11.0.1: ^11.0.1
   proxy-addr@>=1.1.0 <2.0.8: ^2.0.8
   qs: ^6.17.1
   qs@6.16.0: 6.17.1
   serialize-javascript@<7.1.3: ^7.1.3
+  undici: ^8.12.2
   undici@>=8.0.0 <8.12.2: ^8.12.2
   vitest@>=2.1.0 <4.1.11: ^4.1.11
+  zod: $zod
   zod@<4.6.6: ^4.6.6

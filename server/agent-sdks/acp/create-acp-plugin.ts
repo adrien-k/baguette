@@ -17,6 +17,7 @@ export type CreateAcpPluginOptions = {
   storedSessionIdColumn?: StoredSessionIdColumn | null;
   requiresApiKey?: boolean;
   supportsModelParams?: boolean;
+  supportsUnboundModelListing?: boolean;
   usesAgentPricingTable?: boolean;
   credentialSchema?: {
     envVarOptions: Array<{ value: string; label: string }> | null;
@@ -49,6 +50,7 @@ export function createAcpPlugin(opts: CreateAcpPluginOptions) {
     servicePath,
 
     supportsModelParams: opts.supportsModelParams ?? false,
+    supportsUnboundModelListing: opts.supportsUnboundModelListing ?? true,
     requiresModelParamsOnTurn: false,
     usesAgentPricingTable: opts.usesAgentPricingTable ?? false,
     storedSessionIdColumn: storedCol,

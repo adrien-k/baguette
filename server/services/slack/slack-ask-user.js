@@ -5,60 +5,21 @@
  * `ask_user_answer` session messages.
  */
 import logger from '../../logger.js';
+import {
+  applyAskUserChoice,
+  dispatchAskUserAnswer,
+  initAskUserQuestionState,
+  normalizeAskUserQuestions,
+  parseAskUserChoice,
+} from '../messaging/ask-user-state.js';
+import { createPendingPromptStore } from '../messaging/pending-prompt-store.js';
 import { postBlocks, postEphemeral, updateMessage } from './slack.js';
 
 const ACTION_PREFIX = 'auq';
-const MAX_PENDING_PROMPTS = 500;
-const PROMPT_TTL_MS = 24 * 60 * 60 * 1000;
-
-let nextFallbackPromptId = 1;
-
-/** @type {Map<string, object>} */
-const pendingPrompts = new Map();
+const pendingPrompts = createPendingPromptStore({ idPrefix: 'p' });
 
 export function resetSlackAskUserStateForTests() {
-  pendingPrompts.clear();
-  nextFallbackPromptId = 1;
-}
-
-function prunePendingPrompts() {
-  const now = Date.now();
-  for (const [key, entry] of pendingPrompts) {
-    if (now - entry.createdAt > PROMPT_TTL_MS) {
-      pendingPrompts.delete(key);
-    }
-  }
-  while (pendingPrompts.size >= MAX_PENDING_PROMPTS) {
-    const oldest = pendingPrompts.keys().next().value;
-    if (oldest === undefined) break;
-    pendingPrompts.delete(oldest);
-  }
-}
-
-function normalizeAskUserQuestions(questions) {
-  if (!Array.isArray(questions)) return [];
-  const normalized = [];
-  for (const q of questions) {
-    if (!q || typeof q.question !== 'string' || !q.question.trim()) continue;
-    const options = Array.isArray(q.options)
-      ? q.options
-          .filter((opt) => opt && typeof opt.label === 'string' && opt.label.trim())
-          .map((opt) => ({
-            label: opt.label.trim(),
-            description:
-              typeof opt.description === 'string' && opt.description.trim()
-                ? opt.description.trim()
-                : '',
-          }))
-      : [];
-    normalized.push({
-      question: q.question.trim(),
-      header: typeof q.header === 'string' && q.header.trim() ? q.header.trim() : '',
-      multiSelect: Boolean(q.multiSelect),
-      options,
-    });
-  }
-  return normalized;
+  pendingPrompts.reset();
 }
 
 function buildActionId(promptId, qIdx, action) {
@@ -66,15 +27,7 @@ function buildActionId(promptId, qIdx, action) {
 }
 
 export function parseAskUserActionId(actionId) {
-  if (typeof actionId !== 'string') return null;
-  const match = /^auq:([^:]+):(\d+):(\d+|done)$/.exec(actionId.trim());
-  if (!match) return null;
-  const promptId = match[1];
-  const qIdx = Number(match[2]);
-  const action = match[3] === 'done' ? 'done' : Number(match[3]);
-  if (!Number.isInteger(qIdx) || qIdx < 0) return null;
-  if (action !== 'done' && (!Number.isInteger(action) || action < 0)) return null;
-  return { promptId, qIdx, action };
+  return parseAskUserChoice(actionId);
 }
 
 function formatQuestionText(question, { includeFooterUrl } = {}) {
@@ -93,9 +46,7 @@ function formatQuestionText(question, { includeFooterUrl } = {}) {
   } else {
     lines.push('Reply in chat to answer.');
   }
-  if (includeFooterUrl) {
-    lines.push('', includeFooterUrl);
-  }
+  if (includeFooterUrl) lines.push('', includeFooterUrl);
   return lines.join('\n');
 }
 
@@ -103,9 +54,11 @@ function buildQuestionBlocks(promptId, qIdx, question, state, text) {
   const blocks = [{ type: 'section', text: { type: 'mrkdwn', text } }];
   if (!question.options.length) return blocks;
   const elements = question.options.map((opt, optIdx) => {
-    const label = question.multiSelect
-      ? `${state.selected.has(optIdx) ? '☑️' : '☐'} ${opt.label}`
-      : opt.label;
+    let label = opt.label;
+    if (question.multiSelect) {
+      const mark = state.selected.has(optIdx) ? '☑️' : '☐';
+      label = `${mark} ${opt.label}`;
+    }
     return {
       type: 'button',
       text: { type: 'plain_text', text: label.slice(0, 75) },
@@ -124,7 +77,6 @@ function buildQuestionBlocks(promptId, qIdx, question, state, text) {
       action_id: buildActionId(promptId, qIdx, 'done'),
     });
   }
-  // Slack actions blocks hold at most 25 elements.
   for (let i = 0; i < elements.length; i += 5) {
     blocks.push({ type: 'actions', elements: elements.slice(i, i + 5) });
   }
@@ -141,17 +93,13 @@ export async function sendAskUserQuestionsToSlack(
   const normalized = normalizeAskUserQuestions(questions);
   if (normalized.length === 0 || !target?.slackApp?.bot_token || !target.channel) return false;
 
-  prunePendingPrompts();
-  const promptId = toolCallRowId != null ? String(toolCallRowId) : `p${nextFallbackPromptId++}`;
-
+  const promptId = pendingPrompts.allocateId(toolCallRowId);
   const states = normalized.map((q) => ({
-    selected: q.multiSelect ? new Set() : null,
-    confirmed: q.options.length === 0,
+    ...initAskUserQuestionState(q),
     messageTs: null,
     channel: target.channel,
     baseText: '',
   }));
-
   const entry = {
     promptId,
     sessionId,
@@ -178,7 +126,6 @@ export async function sendAskUserQuestionsToSlack(
     state.baseText = text;
     state.messageTs = posted?.ts ?? null;
   }
-
   return true;
 }
 
@@ -198,6 +145,7 @@ async function updateAnsweredMessage(token, { channel, ts, state, selectedText }
 /**
  * Handles a Slack `block_actions` click for AskUserQuestions.
  * Returns `null` if the action is not an AskUserQuestions button.
+ * Authorization includes the session owner link and per-session allowed users.
  */
 export async function handleAskUserBlockAction(app, slackApp, payload, action) {
   const parsed = parseAskUserActionId(action?.action_id);
@@ -250,23 +198,21 @@ export async function handleAskUserBlockAction(app, slackApp, payload, action) {
     await ephemeral('Invalid question option.');
     return { action: 'ignored', reason: 'invalid_question_index' };
   }
-
   if (state.confirmed) {
     await ephemeral('This question has already been answered.');
     return { action: 'ignored', reason: 'already_confirmed' };
   }
 
-  if (question.multiSelect && choice !== 'done') {
-    const option = question.options[choice];
-    if (!option) {
-      await ephemeral('Invalid option.');
-      return { action: 'ignored', reason: 'invalid_option_index' };
-    }
-    if (state.selected.has(choice)) {
-      state.selected.delete(choice);
-    } else {
-      state.selected.add(choice);
-    }
+  const outcome = applyAskUserChoice(question, state, choice);
+  if (outcome.type === 'invalid_option') {
+    await ephemeral('Invalid option.');
+    return { action: 'ignored', reason: 'invalid_option_index' };
+  }
+  if (outcome.type === 'incomplete') {
+    await ephemeral('Please select at least one option.');
+    return { action: 'ask_user_incomplete', session_id: entry.sessionId, question_index: qIdx };
+  }
+  if (outcome.type === 'toggled') {
     if (channel && messageTs && slackApp.bot_token) {
       await updateMessage(slackApp.bot_token, {
         channel,
@@ -283,80 +229,20 @@ export async function handleAskUserBlockAction(app, slackApp, payload, action) {
     return { action: 'ask_user_toggled', session_id: entry.sessionId, question_index: qIdx };
   }
 
-  let selectedText = '';
-  if (question.multiSelect && choice === 'done') {
-    if (state.selected.size === 0) {
-      await ephemeral('Please select at least one option.');
-      return { action: 'ask_user_incomplete', session_id: entry.sessionId, question_index: qIdx };
-    }
-    const labels = [...state.selected]
-      .sort((a, b) => a - b)
-      .map((idx) => question.options[idx]?.label)
-      .filter(Boolean);
-    selectedText = labels.join(', ');
-    state.confirmed = true;
-  } else {
-    const option = question.options[choice];
-    if (!option) {
-      await ephemeral('Invalid option.');
-      return { action: 'ignored', reason: 'invalid_option_index' };
-    }
-    state.selected = choice;
-    state.confirmed = true;
-    selectedText = option.label;
-  }
-
   if (channel && messageTs && slackApp.bot_token) {
     await updateAnsweredMessage(slackApp.bot_token, {
       channel,
       ts: messageTs,
       state,
-      selectedText,
+      selectedText: outcome.selectedText,
     });
   }
 
-  const allConfirmed = entry.states.every((s) => s.confirmed);
-  if (!allConfirmed) {
+  if (!entry.states.every((s) => s.confirmed)) {
     return { action: 'ask_user_partial', session_id: entry.sessionId, question_index: qIdx };
   }
 
-  entry.answered = true;
-  const answers = entry.questions.map((q2, idx) => {
-    const s = entry.states[idx];
-    let value = '';
-    if (q2.options.length === 0) {
-      value = '(replied in chat)';
-    } else if (q2.multiSelect) {
-      value = [...s.selected]
-        .sort((a, b) => a - b)
-        .map((optIdx) => q2.options[optIdx]?.label)
-        .filter(Boolean)
-        .join(', ');
-    } else {
-      value = q2.options[s.selected]?.label ?? '';
-    }
-    return { question: q2.question, value };
-  });
-
-  const content = answers
-    .map((ans, idx) => `${entry.questions[idx].header || ans.question}: ${ans.value}`)
-    .join('\n');
-
   const owner = session ? await app.service('users').get(session.user_id, {}) : null;
-  await app.service('sessions').createDefaultBuilderMessage(
-    {
-      id: entry.sessionId,
-      agent_id: entry.agentId,
-      content,
-      subtype: 'ask_user_answer',
-      answers,
-    },
-    { user: owner }
-  );
-
-  return {
-    action: 'ask_user_answered',
-    session_id: entry.sessionId,
-    answers,
-  };
+  const answers = await dispatchAskUserAnswer(app, entry, owner);
+  return { action: 'ask_user_answered', session_id: entry.sessionId, answers };
 }

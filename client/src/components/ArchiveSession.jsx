@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Archive, Check, Loader2, X } from 'lucide-react';
 import { sessionsService } from '../feathers.js';
 import { toastError } from '../utils/toastError.jsx';
 import { fetchSessionGitStatus } from '../utils/sessionCommitsToPush.js';
+import AnchoredMenu from './AnchoredMenu.jsx';
 import ArchiveConfirmModal from './ArchiveConfirmModal.jsx';
 import { formatCommitsNotOnAnyRemote } from './UnpushedCommitsWarning.jsx';
+import { DROPDOWN_PANEL_CLASS } from '../utils/ui.js';
 
 export default function ArchiveSession({ session, onArchive, overlay = false }) {
   const [archiving, setArchiving] = useState(false);
@@ -12,7 +14,6 @@ export default function ArchiveSession({ session, onArchive, overlay = false }) 
   const [pendingConfirm, setPendingConfirm] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [unpushedCount, setUnpushedCount] = useState(0);
-  const confirmRef = useRef(null);
 
   const isProvisioning = session.status === 'provisioning';
   const isArchiving = session.status === 'archiving';
@@ -33,29 +34,20 @@ export default function ArchiveSession({ session, onArchive, overlay = false }) 
     }
   };
 
-  const startConfirm = (e) => {
-    e.stopPropagation();
-    if (blocked || pendingConfirm) return;
-    setPendingConfirm(true);
-  };
-
   const dismissConfirm = () => {
     if (archiving) return;
     setPendingConfirm(false);
     setUnpushedCount(0);
   };
 
-  useEffect(() => {
-    if (!pendingConfirm || archiving) return;
-    const handler = (e) => {
-      if (confirmRef.current && !confirmRef.current.contains(e.target)) {
-        setPendingConfirm(false);
-        setUnpushedCount(0);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [pendingConfirm, archiving]);
+  const handleOpenChange = (next) => {
+    if (next) {
+      if (blocked || pendingConfirm) return;
+      setPendingConfirm(true);
+      return;
+    }
+    dismissConfirm();
+  };
 
   const handleCancel = (e) => {
     e.stopPropagation();
@@ -99,50 +91,79 @@ export default function ArchiveSession({ session, onArchive, overlay = false }) 
     ? 'p-0.5 text-faint hover:text-accent rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
     : 'p-1 text-faint hover:text-accent hover:bg-control rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
 
-  const archiveButton = pendingConfirm ? (
-    <div
-      ref={confirmRef}
-      className="flex items-center gap-0.5 shrink-0"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <span className="text-[10px] font-medium text-faint whitespace-nowrap pr-0.5">Archive?</span>
-      <button
-        type="button"
-        onClick={handleCancel}
-        disabled={archiving}
-        title="Cancel"
-        className={`${iconButtonClass} hover:text-secondary`}
-      >
-        <X className="w-3.5 h-3.5 shrink-0" />
-      </button>
-      <button
-        type="button"
-        onClick={handleConfirm}
-        disabled={blocked || checking}
-        title={confirmTitle}
-        className={`${iconButtonClass} hover:text-success`}
-      >
-        {archiving || checking ? (
-          <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
-        ) : (
-          <Check className="w-3.5 h-3.5 shrink-0" />
-        )}
-      </button>
-    </div>
-  ) : (
-    <button
-      type="button"
-      onClick={startConfirm}
-      disabled={blocked}
-      title={isProvisioning ? 'Archive provisioning session' : 'Archive session'}
-      className={iconButtonClass}
-    >
-      {archiving || isArchiving ? (
-        <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
-      ) : (
-        <Archive className="w-3.5 h-3.5 shrink-0" />
+  const archiveLabel = isProvisioning ? 'Archive provisioning session' : 'Archive session';
+
+  const archiveButton = (
+    <AnchoredMenu
+      open={pendingConfirm}
+      onOpenChange={handleOpenChange}
+      placement="bottom-end"
+      className={`${DROPDOWN_PANEL_CLASS} px-1.5 py-1`}
+      reference={({ ref, referenceProps }) => (
+        <button
+          ref={ref}
+          {...referenceProps}
+          type="button"
+          aria-label={archiveLabel}
+          aria-expanded={pendingConfirm}
+          aria-haspopup="menu"
+          disabled={blocked}
+          title={archiveLabel}
+          className={iconButtonClass}
+          onClick={(e) => {
+            e.stopPropagation();
+            referenceProps.onClick?.(e);
+            if (blocked) return;
+            if (pendingConfirm) {
+              dismissConfirm();
+              return;
+            }
+            setPendingConfirm(true);
+          }}
+        >
+          {archiving || isArchiving ? (
+            <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+          ) : (
+            <Archive className="w-3.5 h-3.5 shrink-0" />
+          )}
+        </button>
       )}
-    </button>
+    >
+      <div
+        role="menu"
+        aria-label="Archive session"
+        className="flex items-center gap-0.5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <span className="text-[10px] font-medium text-faint whitespace-nowrap pr-0.5">
+          Archive?
+        </span>
+        <button
+          type="button"
+          onClick={handleCancel}
+          disabled={archiving}
+          title="Cancel"
+          aria-label="Cancel"
+          className={`${iconButtonClass} hover:text-secondary`}
+        >
+          <X className="w-3.5 h-3.5 shrink-0" />
+        </button>
+        <button
+          type="button"
+          onClick={handleConfirm}
+          disabled={blocked || checking}
+          title={confirmTitle}
+          aria-label="Confirm archive"
+          className={`${iconButtonClass} hover:text-success`}
+        >
+          {archiving || checking ? (
+            <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+          ) : (
+            <Check className="w-3.5 h-3.5 shrink-0" />
+          )}
+        </button>
+      </div>
+    </AnchoredMenu>
   );
 
   return (

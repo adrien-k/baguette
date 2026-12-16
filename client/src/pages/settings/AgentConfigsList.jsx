@@ -5,7 +5,7 @@ import { toastError } from '../../utils/toastError.jsx';
 import { parseAgentDefaultModelJson } from '@baguette/shared/agent-default-model.js';
 import AgentConfigLogo from '../../components/AgentConfigLogo.jsx';
 import AgentConfigModal from './AgentConfigModal.jsx';
-import Modal, { ModalActions, ModalHeader } from '../../components/Modal.jsx';
+import ConfirmModal from '../../components/ConfirmModal.jsx';
 import { SettingsSection } from '../../components/SettingsSection.jsx';
 import { ConfigList, ConfigListEmpty, ConfigListItem } from '../../components/ConfigList.jsx';
 import {
@@ -13,7 +13,6 @@ import {
   ConfigEditButton,
   ConfigRemoveButton,
 } from '../../components/ConfigActionButtons.jsx';
-import { DANGER_BUTTON_CLASS, GHOST_BUTTON_CLASS } from '../../utils/buttonStyles.js';
 import {
   TEXT_FAINT,
   TEXT_HEADING,
@@ -81,35 +80,19 @@ export default function AgentConfigsList({ sectionTitle = null, sectionDescripti
   ) : null;
 
   const confirmModal = confirmDelete ? (
-    <Modal maxWidth="max-w-md" padding="p-5">
-      <ModalHeader
-        title="Delete agent configuration?"
-        onClose={() => !deletingId && setConfirmDelete(null)}
-        disabled={deletingId !== null}
-      />
+    <ConfirmModal
+      title="Delete agent configuration?"
+      confirmLabel={deletingId !== null ? 'Deleting…' : 'Delete'}
+      variant="danger"
+      loading={deletingId !== null}
+      onConfirm={() => void handleDeleteConfirm()}
+      onCancel={() => setConfirmDelete(null)}
+    >
       <p className={`${TEXT_MUTED} text-sm mb-4`}>
         Remove <strong className={TEXT_PRIMARY}>{confirmDelete.label}</strong>? Sessions and
         defaults that still reference it will fail until you pick another configuration.
       </p>
-      <ModalActions className="flex justify-end gap-2 mt-4">
-        <button
-          type="button"
-          onClick={() => setConfirmDelete(null)}
-          disabled={deletingId !== null}
-          className={GHOST_BUTTON_CLASS}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={() => void handleDeleteConfirm()}
-          disabled={deletingId !== null}
-          className={DANGER_BUTTON_CLASS}
-        >
-          {deletingId !== null ? 'Deleting…' : 'Delete'}
-        </button>
-      </ModalActions>
-    </Modal>
+    </ConfirmModal>
   ) : null;
 
   let listContent;

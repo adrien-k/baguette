@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { feathers } from 'feathers';
 import { createTestDb } from '../../test-utils/db.js';
+import { encrypt, decrypt } from '../../lib/encrypt.js';
 import { registerSecretsService } from '../feathers/secrets.service.js';
 
 const db = createTestDb();
@@ -40,8 +41,8 @@ beforeEach(async () => {
 describe('Secrets service - find', () => {
   it('admin sees global and personal secrets', async () => {
     await db('secrets').insert([
-      { key: 'FOO', value: 'bar', user_id: null },
-      { key: 'MINE', value: 'p', user_id: adminUser.id },
+      { key: 'FOO', value_encrypted: encrypt('bar'), user_id: null },
+      { key: 'MINE', value_encrypted: encrypt('p'), user_id: adminUser.id },
     ]);
 
     const result = await app.service('secrets').find(params(adminUser));
@@ -52,8 +53,8 @@ describe('Secrets service - find', () => {
 
   it('non-admin sees personal secrets only', async () => {
     await db('secrets').insert([
-      { key: 'FOO', value: 'bar', user_id: null },
-      { key: 'MINE', value: 'p', user_id: regularUser.id },
+      { key: 'FOO', value_encrypted: encrypt('bar'), user_id: null },
+      { key: 'MINE', value_encrypted: encrypt('p'), user_id: regularUser.id },
     ]);
 
     const result = await app.service('secrets').find(params(regularUser));
@@ -62,15 +63,34 @@ describe('Secrets service - find', () => {
     expect(data[0].key).toBe('MINE');
   });
 
-  it('returns safeValue (masked) instead of the raw value', async () => {
-    await db('secrets').insert({ key: 'API_KEY', value: 'supersecretvalue', user_id: null });
+  it('returns safeValue (masked) instead of the raw value or value_encrypted', async () => {
+    await db('secrets').insert({
+      key: 'API_KEY',
+      value_encrypted: encrypt('supersecretvalue'),
+      user_id: null,
+    });
 
     const result = await app.service('secrets').find(params(adminUser));
     const data = result.data ?? result;
     const row = data.find((s) => s.key === 'API_KEY');
     expect(row.value).toBeUndefined();
+    expect(row.value_encrypted).toBeUndefined();
     expect(row.safeValue).toMatch(/•/);
     expect(row.safeValue).not.toBe('supersecretvalue');
+  });
+
+  it('returns plaintext value for internal find (no provider)', async () => {
+    await db('secrets').insert({
+      key: 'API_KEY',
+      value_encrypted: encrypt('supersecretvalue'),
+      user_id: null,
+    });
+
+    const result = await app.service('secrets').find({ user: adminUser });
+    const data = result.data ?? result;
+    const row = data.find((s) => s.key === 'API_KEY');
+    expect(row.value).toBe('supersecretvalue');
+    expect(row.value_encrypted).toBeUndefined();
   });
 
   it('unauthenticated find is rejected', async () => {
@@ -86,7 +106,10 @@ describe('Secrets service - create', () => {
 
     const row = await db('secrets').where({ key: 'NEW_KEY' }).first();
     expect(row).toBeTruthy();
-    expect(row.value).toBe('secret');
+    expect(row.value).toBeUndefined();
+    expect(row.value_encrypted).toBeTruthy();
+    expect(row.value_encrypted).not.toBe('secret');
+    expect(decrypt(row.value_encrypted)).toBe('secret');
     expect(row.user_id).toBeNull();
   });
 
@@ -99,7 +122,11 @@ describe('Secrets service - create', () => {
   });
 
   it('admin upserts when key already exists — updates value', async () => {
-    await db('secrets').insert({ key: 'EXISTING', value: 'old', user_id: null });
+    await db('secrets').insert({
+      key: 'EXISTING',
+      value_encrypted: encrypt('old'),
+      user_id: null,
+    });
 
     const result = await app
       .service('secrets')
@@ -107,8 +134,9 @@ describe('Secrets service - create', () => {
 
     const rows = await db('secrets').where({ key: 'EXISTING' });
     expect(rows).toHaveLength(1);
-    expect(rows[0].value).toBe('new');
+    expect(decrypt(rows[0].value_encrypted)).toBe('new');
     expect(result.value).toBeUndefined();
+    expect(result.value_encrypted).toBeUndefined();
     expect(result.safeValue).toMatch(/•/);
   });
 
@@ -128,9 +156,9 @@ describe('Secrets service - create', () => {
 
   it('does not list another user personal secrets', async () => {
     await db('secrets').insert([
-      { key: 'SHARED', value: 'g', user_id: null },
-      { key: 'MINE', value: 'p', user_id: regularUser.id },
-      { key: 'THEIRS', value: 'x', user_id: adminUser.id },
+      { key: 'SHARED', value_encrypted: encrypt('g'), user_id: null },
+      { key: 'MINE', value_encrypted: encrypt('p'), user_id: regularUser.id },
+      { key: 'THEIRS', value_encrypted: encrypt('x'), user_id: adminUser.id },
     ]);
     const result = await app.service('secrets').find(params(regularUser));
     const keys = result.data.map((s) => s.key);
@@ -140,7 +168,11 @@ describe('Secrets service - create', () => {
   });
 
   it('cannot get another user personal secret', async () => {
-    const [id] = await db('secrets').insert({ key: 'THEIRS', value: 'x', user_id: adminUser.id });
+    const [id] = await db('secrets').insert({
+      key: 'THEIRS',
+      value_encrypted: encrypt('x'),
+      user_id: adminUser.id,
+    });
     await expect(app.service('secrets').get(id, params(regularUser))).rejects.toThrow(
       'Not allowed to access this secret'
     );
@@ -155,22 +187,35 @@ describe('Secrets service - create', () => {
 
 describe('Secrets service - get', () => {
   it('admin can get a global secret by id', async () => {
-    const [id] = await db('secrets').insert({ key: 'MY_KEY', value: 'mysecret', user_id: null });
+    const [id] = await db('secrets').insert({
+      key: 'MY_KEY',
+      value_encrypted: encrypt('mysecret'),
+      user_id: null,
+    });
 
     const result = await app.service('secrets').get(id, params(adminUser));
     expect(result.id).toBe(id);
     expect(result.key).toBe('MY_KEY');
     expect(result.value).toBeUndefined();
+    expect(result.value_encrypted).toBeUndefined();
     expect(result.safeValue).toMatch(/•/);
   });
 
   it('non-admin cannot get a global secret', async () => {
-    const [id] = await db('secrets').insert({ key: 'MY_KEY', value: 'mysecret', user_id: null });
+    const [id] = await db('secrets').insert({
+      key: 'MY_KEY',
+      value_encrypted: encrypt('mysecret'),
+      user_id: null,
+    });
     await expectForbidden(app.service('secrets').get(id, params(regularUser)));
   });
 
   it('unauthenticated get is rejected', async () => {
-    const [id] = await db('secrets').insert({ key: 'MY_KEY', value: 'mysecret', user_id: null });
+    const [id] = await db('secrets').insert({
+      key: 'MY_KEY',
+      value_encrypted: encrypt('mysecret'),
+      user_id: null,
+    });
     await expect(app.service('secrets').get(id, unauthParams)).rejects.toThrow('Not authenticated');
   });
 });
@@ -179,20 +224,23 @@ describe('Secrets service - patch', () => {
   it('admin can patch a global secret', async () => {
     const [id] = await db('secrets').insert({
       key: 'PATCH_KEY',
-      value: 'original',
+      value_encrypted: encrypt('original'),
       user_id: null,
     });
 
     const result = await app.service('secrets').patch(id, { value: 'updated' }, params(adminUser));
     expect(result.id).toBe(id);
+    expect(result.value).toBeUndefined();
+    expect(result.value_encrypted).toBeUndefined();
+    expect(result.safeValue).toMatch(/•/);
     const row = await db('secrets').where({ id }).first();
-    expect(row.value).toBe('updated');
+    expect(decrypt(row.value_encrypted)).toBe('updated');
   });
 
   it('non-admin cannot patch a global secret', async () => {
     const [id] = await db('secrets').insert({
       key: 'PATCH_KEY',
-      value: 'original',
+      value_encrypted: encrypt('original'),
       user_id: null,
     });
     await expectForbidden(
@@ -203,18 +251,18 @@ describe('Secrets service - patch', () => {
   it('non-admin can patch own personal secret', async () => {
     const [id] = await db('secrets').insert({
       key: 'PERSONAL',
-      value: 'original',
+      value_encrypted: encrypt('original'),
       user_id: regularUser.id,
     });
     await app.service('secrets').patch(id, { value: 'updated' }, params(regularUser));
     const row = await db('secrets').where({ id }).first();
-    expect(row.value).toBe('updated');
+    expect(decrypt(row.value_encrypted)).toBe('updated');
   });
 
   it('unauthenticated patch is rejected', async () => {
     const [id] = await db('secrets').insert({
       key: 'PATCH_KEY',
-      value: 'original',
+      value_encrypted: encrypt('original'),
       user_id: null,
     });
     await expect(
@@ -224,17 +272,29 @@ describe('Secrets service - patch', () => {
 });
 
 describe('Secrets service - remove', () => {
-  it('admin can delete a global secret', async () => {
-    const [id] = await db('secrets').insert({ key: 'TO_DELETE', value: 'val', user_id: null });
+  it('admin can delete a global secret and receives masked safeValue without raw value or value_encrypted', async () => {
+    const [id] = await db('secrets').insert({
+      key: 'TO_DELETE',
+      value_encrypted: encrypt('supersecretval'),
+      user_id: null,
+    });
 
-    await app.service('secrets').remove(id, params(adminUser));
+    const result = await app.service('secrets').remove(id, params(adminUser));
+    expect(result.value).toBeUndefined();
+    expect(result.value_encrypted).toBeUndefined();
+    expect(result.safeValue).toMatch(/•/);
+    expect(result.safeValue).not.toBe('supersecretval');
 
     const row = await db('secrets').where({ id }).first();
     expect(row).toBeUndefined();
   });
 
   it('non-admin cannot delete a global secret', async () => {
-    const [id] = await db('secrets').insert({ key: 'PROTECTED', value: 'val', user_id: null });
+    const [id] = await db('secrets').insert({
+      key: 'PROTECTED',
+      value_encrypted: encrypt('val'),
+      user_id: null,
+    });
 
     await expectForbidden(app.service('secrets').remove(id, params(regularUser)));
   });
@@ -242,17 +302,20 @@ describe('Secrets service - remove', () => {
   it('non-admin can delete own personal secret', async () => {
     const [id] = await db('secrets').insert({
       key: 'PERSONAL',
-      value: 'val',
+      value_encrypted: encrypt('val'),
       user_id: regularUser.id,
     });
-    await app.service('secrets').remove(id, params(regularUser));
+    const result = await app.service('secrets').remove(id, params(regularUser));
+    expect(result.value).toBeUndefined();
+    expect(result.value_encrypted).toBeUndefined();
+    expect(result.safeValue).toMatch(/•/);
     expect(await db('secrets').where({ id }).first()).toBeUndefined();
   });
 
   it('unauthenticated remove is rejected', async () => {
     const [id] = await db('secrets').insert({
       key: 'ALSO_PROTECTED',
-      value: 'val',
+      value_encrypted: encrypt('val'),
       user_id: null,
     });
 

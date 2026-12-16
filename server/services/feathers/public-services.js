@@ -35,6 +35,8 @@ const PUBLIC_SERVICES = [
   'session-todos',
   'sessions',
   'sse',
+  'system',
+  'system-maintenance',
   'tasks',
   'usage',
   'usage-model-pricing',

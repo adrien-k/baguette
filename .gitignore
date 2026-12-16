@@ -1,3 +1,5 @@
+# Baguette session installs use pnpm (.baguette.yaml); npm is canonical (package-lock.json).
+pnpm-lock.yaml
 node_modules/
 dist/
 .env

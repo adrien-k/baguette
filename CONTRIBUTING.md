@@ -16,6 +16,8 @@ Baguette is in early development. Most of the codebase is AI-written and human-r
 
 Run Baguette from a git checkout when you are changing the server, client, or tests. End users typically install [`baguette-ai`](README.md#quick-start) from npm instead.
 
+Use **npm** (`package-lock.json`) for local development, CI, and Docker. Baguette sessions in this repo still run **pnpm** via [`.baguette.yaml`](.baguette.yaml) so preview installs share a content-addressable cache; `pnpm-lock.yaml` is gitignored so it does not compete with the npm lockfile.
+
 ### Prerequisites
 
 - **Node.js 22+** — matches `package.json` `engines` (client, tests, migrations, `build:server`, production start).

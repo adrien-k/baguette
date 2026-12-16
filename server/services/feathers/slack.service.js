@@ -57,6 +57,21 @@ function slackConfigFromWrite(data, baseConfig = {}) {
 }
 
 /**
+ * Replace `slack_session_allowed_users` for one global session.
+ * Shared by the internal service method and callers that only have a knex handle.
+ */
+export async function replaceSessionAllowedUsers(db, sessionId, slackUserIds) {
+  await db.transaction(async (trx) => {
+    await trx('slack_session_allowed_users').where({ session_id: sessionId }).delete();
+    const ids = [...new Set(slackUserIds)];
+    if (!ids.length) return;
+    await trx('slack_session_allowed_users').insert(
+      ids.map((slack_user_id) => ({ session_id: sessionId, slack_user_id }))
+    );
+  });
+}
+
+/**
  * Admin-level Slack apps stored as `integrations` (`type = slack`) plus
  * `slack_integration_secrets`. The stored bot token is workspace-wide — Slack MCP tools post
  * with it, not a per-user credential.
@@ -212,6 +227,11 @@ class SlackAppsService {
         config_json: JSON.stringify(next),
         updated_at: new Date().toISOString(),
       });
+  }
+
+  /** Internal: not listed in Feathers `methods`. */
+  async replaceSessionAllowedUsers(sessionId, slackUserIds) {
+    return replaceSessionAllowedUsers(this.db, sessionId, slackUserIds);
   }
 
   /** Verifies stored tokens against Slack, reporting workspace, scopes, and Socket Mode status. */

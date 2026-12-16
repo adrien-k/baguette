@@ -1,6 +1,14 @@
 import { BadRequest, Forbidden } from 'feathers/errors';
 import { coerceModelParams } from '../../../shared/agent-session-defaults.js';
-import { requireUser } from './hooks.js';
+import { requireUser, only } from './hooks.js';
+
+const WRITABLE_FIELDS = [
+  'telegram_username',
+  'default_chat_id',
+  'allowed_repo_ids',
+  'inbound_agent_config_id',
+  'inbound_model',
+];
 
 const TELEGRAM_USERNAME_RE = /^[a-zA-Z0-9_]{3,32}$/;
 
@@ -89,6 +97,7 @@ export function formatUserTelegramSettingsRow(row, userId = null) {
       id: null,
       user_id: userId != null ? Number(userId) : null,
       telegram_username: null,
+      telegram_user_id: null,
       default_chat_id: null,
       allowed_repo_ids: null,
       inbound_agent_config_id: null,
@@ -117,6 +126,7 @@ export function formatUserTelegramSettingsRow(row, userId = null) {
     id: row.id,
     user_id: Number(row.user_id),
     telegram_username: row.telegram_username ?? null,
+    telegram_user_id: row.telegram_user_id ?? null,
     default_chat_id: row.default_chat_id ?? null,
     allowed_repo_ids: allowedRepoIds,
     inbound_agent_config_id:
@@ -220,6 +230,8 @@ class UserTelegramSettingsService {
     }
 
     const now = new Date().toISOString();
+    const usernameChanged =
+      'telegram_username' in incoming && nextUsername !== current.telegram_username;
     const record = {
       telegram_username: nextUsername,
       default_chat_id: nextDefaultChatId,
@@ -228,6 +240,10 @@ class UserTelegramSettingsService {
       inbound_model_json: nextModel == null ? null : JSON.stringify(nextModel),
       updated_at: now,
     };
+    if (usernameChanged) {
+      // Re-linking or clearing the handle must unpin the previous numeric Telegram user ID.
+      record.telegram_user_id = null;
+    }
 
     if (existing) {
       await this.db('user_telegram_settings').where({ user_id: userId }).update(record);
@@ -298,6 +314,29 @@ class UserTelegramSettingsService {
         updated_at: new Date().toISOString(),
       });
   }
+
+  /**
+   * Atomically pin the immutable numeric Telegram `from.id` on first authorized message.
+   * Only writes when `telegram_user_id` is currently null.
+   */
+  async pinTelegramUserId(userId, telegramUserId) {
+    const parsed = parsePositiveInt(userId);
+    const normalizedId =
+      telegramUserId != null && String(telegramUserId).trim() !== ''
+        ? String(telegramUserId).trim()
+        : null;
+    if (parsed === null || !normalizedId) return null;
+    const updated = await this.db('user_telegram_settings')
+      .where({ user_id: parsed })
+      .whereNull('telegram_user_id')
+      .update({
+        telegram_user_id: normalizedId,
+        updated_at: new Date().toISOString(),
+      });
+    if (!updated) return null;
+    const row = await this.db('user_telegram_settings').where({ user_id: parsed }).first();
+    return row ? formatUserTelegramSettingsRow(row, parsed) : null;
+  }
 }
 
 export function registerUserTelegramSettingsService(app, path = 'user-telegram-settings') {
@@ -308,6 +347,8 @@ export function registerUserTelegramSettingsService(app, path = 'user-telegram-s
   app.service(path).hooks({
     before: {
       all: [requireUser],
+      create: [only(WRITABLE_FIELDS)],
+      patch: [only(WRITABLE_FIELDS)],
     },
   });
 }

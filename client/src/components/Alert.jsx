@@ -1,4 +1,5 @@
 import { AlertCircle, Info, X } from 'lucide-react';
+import { BANNER_DANGER } from '../utils/ui.js';
 
 /** Semantic alert surfaces using translucent fills and light/dark text tokens. */
 const VARIANTS = {
@@ -12,6 +13,11 @@ const VARIANTS = {
     container:
       'border-brand/30 bg-brand/10 text-warning/95 [&_a]:text-accent [&_a:hover]:text-warning',
     icon: 'text-accent',
+  },
+  danger: {
+    Icon: AlertCircle,
+    container: BANNER_DANGER,
+    icon: 'text-danger',
   },
 };
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 
 const mocks = vi.hoisted(() => {
   const deferred = () => {
@@ -39,6 +39,7 @@ vi.mock('../../feathers.js', () => ({
   messagesService: mocks.messages,
 }));
 
+import { createTestQueryClient, makeQueryClientWrapper } from '../../queries/testUtils.jsx';
 import { useSessionDiff } from '../useSessionDiff.js';
 
 const SESSION = { id: 5 };
@@ -59,6 +60,7 @@ function renderDiff({
         enabledArg: enabled,
         selectedFileArg: selectedFile,
       },
+      wrapper: makeQueryClientWrapper(createTestQueryClient()),
     }
   );
 }
@@ -70,15 +72,10 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-async function flush() {
-  await act(async () => {});
-}
-
 describe('useSessionDiff', () => {
   it('does not send file_by_file when switching from a large all-commits diff to one commit', async () => {
     const { result, rerender } = renderDiff();
-    await flush();
-    expect(mocks.sessions.diff).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mocks.sessions.diff).toHaveBeenCalledTimes(1));
     expect(mocks.sessions.diff).toHaveBeenLastCalledWith({ id: 5 });
 
     await act(async () => {
@@ -88,7 +85,8 @@ describe('useSessionDiff', () => {
         file_path: 'a.js',
       });
     });
-    expect(result.current.fileByFile).toBe(true);
+    await waitFor(() => expect(result.current.fileByFile).toBe(true));
+    await act(async () => {});
 
     rerender({
       sessionArg: SESSION,
@@ -96,12 +94,16 @@ describe('useSessionDiff', () => {
       enabledArg: true,
       selectedFileArg: 'a.js',
     });
-    await flush();
+    await waitFor(() => {
+      const commitCalls = mocks.sessions.diff.mock.calls.filter(
+        (args) => args[0] && args[0].commit === 'abc1234'
+      );
+      expect(commitCalls.length).toBeGreaterThan(0);
+    });
 
     const commitCalls = mocks.sessions.diff.mock.calls.filter(
       (args) => args[0] && args[0].commit === 'abc1234'
     );
-    expect(commitCalls.length).toBeGreaterThan(0);
     expect(commitCalls.every((args) => args[0].file_by_file !== true)).toBe(true);
     expect(result.current.fileByFile).toBe(false);
 
@@ -113,15 +115,16 @@ describe('useSessionDiff', () => {
         file_path: null,
       });
     });
+    await waitFor(() => expect(result.current.diff).toBe('small commit'));
     expect(result.current.fileByFile).toBe(false);
-    expect(result.current.diff).toBe('small commit');
     expect(lastCommitCall.commit).toBe('abc1234');
   });
 
   it('keeps file_by_file when changing files within the same oversized commit', async () => {
     const { result, rerender } = renderDiff({ selectedCommit: 'abc1234' });
-    await flush();
-    expect(mocks.sessions.diff).toHaveBeenLastCalledWith({ id: 5, commit: 'abc1234' });
+    await waitFor(() =>
+      expect(mocks.sessions.diff).toHaveBeenLastCalledWith({ id: 5, commit: 'abc1234' })
+    );
 
     await act(async () => {
       mocks.sessions.diff.queue[0].resolve({
@@ -130,7 +133,8 @@ describe('useSessionDiff', () => {
         file_path: 'a.js',
       });
     });
-    expect(result.current.fileByFile).toBe(true);
+    await waitFor(() => expect(result.current.fileByFile).toBe(true));
+    await act(async () => {});
 
     rerender({
       sessionArg: SESSION,
@@ -138,7 +142,14 @@ describe('useSessionDiff', () => {
       enabledArg: true,
       selectedFileArg: 'b.js',
     });
-    await flush();
+    await waitFor(() =>
+      expect(mocks.sessions.diff).toHaveBeenLastCalledWith({
+        id: 5,
+        commit: 'abc1234',
+        file_path: 'b.js',
+        file_by_file: true,
+      })
+    );
 
     expect(mocks.sessions.diff).toHaveBeenLastCalledWith({
       id: 5,
@@ -150,7 +161,7 @@ describe('useSessionDiff', () => {
 
   it('does not reuse file_by_file from a previous oversized commit', async () => {
     const { rerender } = renderDiff({ selectedCommit: 'aaa1111' });
-    await flush();
+    await waitFor(() => expect(mocks.sessions.diff).toHaveBeenCalled());
     await act(async () => {
       mocks.sessions.diff.queue[0].resolve({
         diff: 'big a',
@@ -158,6 +169,8 @@ describe('useSessionDiff', () => {
         file_path: 'a.js',
       });
     });
+    await waitFor(() => expect(mocks.sessions.diff).toHaveBeenCalledTimes(1));
+    await act(async () => {});
 
     rerender({
       sessionArg: SESSION,
@@ -165,7 +178,12 @@ describe('useSessionDiff', () => {
       enabledArg: true,
       selectedFileArg: 'a.js',
     });
-    await flush();
+    await waitFor(() => {
+      const bCalls = mocks.sessions.diff.mock.calls.filter(
+        (args) => args[0] && args[0].commit === 'bbb2222'
+      );
+      expect(bCalls.length).toBeGreaterThan(0);
+    });
 
     const bCalls = mocks.sessions.diff.mock.calls.filter(
       (args) => args[0] && args[0].commit === 'bbb2222'

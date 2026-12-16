@@ -1,7 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { sessionsService } from '../feathers.js';
 import { isGlobalSession } from '@baguette/shared/session-scope.js';
+import { sessionKeys } from '../queries/keys.js';
 import { useInvalidateOnSessionTurnComplete } from './useInvalidateOnSessionTurnComplete.js';
+
+const EMPTY_COMMANDS = [];
 
 function shouldSkipConfigCommands(session) {
   if (!session?.id) return true;
@@ -12,34 +16,31 @@ function shouldSkipConfigCommands(session) {
 
 /** `.baguette.yaml` task list for the session task panel; refreshes after setup and each turn. */
 export function useSessionConfigCommands(session) {
+  const queryClient = useQueryClient();
   const sessionId = session?.id;
   const skip = shouldSkipConfigCommands(session);
-  const [configCommands, setConfigCommands] = useState([]);
-  const [refreshNonce, setRefreshNonce] = useState(0);
 
   const invalidate = useCallback(() => {
-    setRefreshNonce((n) => n + 1);
-  }, []);
+    if (sessionId == null) return;
+    void queryClient.invalidateQueries({ queryKey: sessionKeys.configCommands(sessionId) });
+  }, [queryClient, sessionId]);
   useInvalidateOnSessionTurnComplete(sessionId, invalidate);
 
-  useEffect(() => {
-    if (skip) {
-      setConfigCommands([]);
-      return;
-    }
-    let cancelled = false;
-    sessionsService
-      .commands(sessionId)
-      .then((d) => {
-        if (!cancelled) setConfigCommands(d.commands || []);
-      })
-      .catch(() => {
-        if (!cancelled) setConfigCommands([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [skip, sessionId, refreshNonce]);
+  const query = useQuery({
+    queryKey: sessionKeys.configCommands(sessionId),
+    enabled: !skip,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      try {
+        const data = await sessionsService.commands(sessionId);
+        return data.commands || EMPTY_COMMANDS;
+      } catch {
+        return EMPTY_COMMANDS;
+      }
+    },
+  });
 
-  return configCommands;
+  if (skip) return EMPTY_COMMANDS;
+  return query.data ?? EMPTY_COMMANDS;
 }

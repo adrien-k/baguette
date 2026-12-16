@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { Users, GitBranch, KeyRound, HardDrive } from 'lucide-react';
 import { toastError } from '../utils/toastError.jsx';
@@ -17,7 +17,9 @@ import TextInput from '../components/TextInput.jsx';
 import GithubIcon from '../components/svg/GithubIcon.jsx';
 import SlackIcon from '../components/svg/SlackIcon.jsx';
 import TelegramIcon from '../components/svg/TelegramIcon.jsx';
-import { PRIMARY_BUTTON_SIZED } from '../utils/buttonStyles.js';
+import { NEUTRAL_BUTTON_CLASS, PRIMARY_BUTTON_SIZED } from '../utils/buttonStyles.js';
+import { LoadingState } from '../components/Spinner.jsx';
+import { BANNER_DANGER } from '../utils/ui.js';
 import PublicStorageTab from './admin/PublicStorageTab.jsx';
 import AdminTelegramTab from './admin/AdminTelegramTab.jsx';
 
@@ -45,15 +47,39 @@ async function startGithubManifest(org) {
 
 function GithubAppTab() {
   const [info, setInfo] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [org, setOrg] = useState('');
   const [creating, setCreating] = useState(false);
+  const requestId = useRef(0);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    const id = requestId.current + 1;
+    requestId.current = id;
+    setLoading(true);
+    setError(null);
     instanceSettingsService
       .get(1)
-      .then(setInfo)
-      .catch((err) => toastError('Failed to load GitHub App settings', err));
+      .then((row) => {
+        if (requestId.current !== id) return;
+        setInfo(row);
+        setError(null);
+      })
+      .catch((err) => {
+        if (requestId.current !== id) return;
+        setInfo(null);
+        setError(err);
+        toastError('Failed to load GitHub App settings', err);
+      })
+      .finally(() => {
+        if (requestId.current !== id) return;
+        setLoading(false);
+      });
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const handleCreate = async () => {
     setCreating(true);
@@ -65,7 +91,18 @@ function GithubAppTab() {
     }
   };
 
-  if (!info) return <p className="text-faint">Loading…</p>;
+  if (loading) return <LoadingState size="sm" className="py-2" />;
+
+  if (error || !info) {
+    return (
+      <div role="alert" className={`rounded-lg px-3 py-3 text-sm ${BANNER_DANGER}`}>
+        <p>Failed to load GitHub App settings.</p>
+        <button type="button" onClick={load} className={`${NEUTRAL_BUTTON_CLASS} mt-3`}>
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   const createLabel = info.configured ? 'Recreate GitHub App' : 'Create GitHub App';
 
@@ -158,6 +195,8 @@ export default function Admin() {
             return (
               <button
                 key={tab.id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => setTab(tab.id)}
                 className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
                   active

@@ -32,7 +32,7 @@ export default function ChatPushChangesButton({
       className={className}
       iconClassName={pushing ? 'animate-spin text-brand' : undefined}
     >
-      <span className="flex items-center justify-center min-w-[1rem] h-4 px-1 rounded-full bg-brand text-white text-[10px] font-bold leading-none shrink-0">
+      <span className="flex items-center justify-center min-w-[1rem] h-4 px-1 rounded-full bg-brand text-on-brand text-[10px] font-bold leading-none shrink-0">
         {commitsToPush}
       </span>
     </ChatQuickActionButton>

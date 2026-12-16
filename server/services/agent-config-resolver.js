@@ -313,8 +313,10 @@ export async function assertAgentConfigOnCreate(context) {
     const { ensureTestClaudeConfig, ensureTestPiConfig, insertTestAgentConfig } =
       await import('../test-utils/agent-configs.js');
     if (sdkHint === 'mock') {
-      const { ensureMockAgentConfig } = await import('../agent-sdks/mock/mock-agent-config.js');
-      agentConfigId = await ensureMockAgentConfig(db, userId);
+      const { registerAllSdkPlugins } = await import('../agent-sdks/index.js');
+      const { ensureSdkDefaultConfig } = await import('../agent-sdks/registry.js');
+      registerAllSdkPlugins();
+      agentConfigId = await ensureSdkDefaultConfig('mock', db, userId);
     } else if (sdkHint === 'pi') {
       agentConfigId = await ensureTestPiConfig(db, userId);
     } else if (sdkHint === 'cursor') {

@@ -1,11 +1,14 @@
-import { NotFound } from 'feathers/errors';
+import { Forbidden, NotAuthenticated, NotFound } from 'feathers/errors';
 import { requireUser } from './hooks.js';
 import { listSdkPlugins } from '../../agent-sdks/registry.js';
 import { getCachedSubscriptionLimits } from '../../lib/subscription-limits.js';
 import { getActiveAgents } from '../system-information.js';
+import { evaluateSpendBudgets } from '../spend-budget.js';
 import {
+  fetchTopSessionsUsage,
   fetchUsageAgentConfigs,
   fetchUsageBreakdown,
+  fetchUsageByLoop,
   fetchUsageModels,
   fetchUsageUsers,
   parseUsageFilters,
@@ -93,6 +96,51 @@ class UsageService {
     const { days, search, userId } = parseUsageFilters(data, params.query);
     return fetchUsageModels(db, { days, search, userId });
   }
+
+  async topSessions(data = {}, params = {}) {
+    const db = this.app.get('db');
+    const filters = parseUsageFilters(data, params.query);
+    return fetchTopSessionsUsage(db, filters);
+  }
+
+  async byLoop(data = {}, params = {}) {
+    const db = this.app.get('db');
+    const filters = parseUsageFilters(data, params.query);
+    return fetchUsageByLoop(db, filters);
+  }
+
+  /**
+   * Current spend versus configured USD caps for the caller, or for a session they can see.
+   * Admins may pass `user_id` when no session is given.
+   */
+  async budgetStatus(data = {}, params = {}) {
+    const caller = params.user;
+    if (!caller?.id) throw new NotAuthenticated('Not authenticated');
+    const db = this.app.get('db');
+    const sessionId = finiteId(data.session_id ?? params.query?.session_id);
+    const loopId = finiteId(data.loop_id ?? params.query?.loop_id);
+    let userId = caller.id;
+
+    if (sessionId != null) {
+      const session = await db('sessions').where({ id: sessionId }).first();
+      if (!session) throw new NotFound('Session not found');
+      const owns = String(session.user_id) === String(caller.id);
+      if (!owns && !caller.admin && !session.is_shared) throw new Forbidden('Not allowed');
+      userId = session.user_id;
+    } else if (caller.admin) {
+      const requested = finiteId(data.user_id ?? params.query?.user_id);
+      if (requested != null) userId = requested;
+    }
+
+    return evaluateSpendBudgets(db, { userId, sessionId, loopId });
+  }
+}
+
+function finiteId(value) {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return n;
 }
 
 export function registerUsageService(app, path = 'usage') {
@@ -104,6 +152,9 @@ export function registerUsageService(app, path = 'usage') {
       'activeAgents',
       'usageUsers',
       'usageModels',
+      'topSessions',
+      'byLoop',
+      'budgetStatus',
     ],
   });
   app.service(path).hooks({

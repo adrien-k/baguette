@@ -361,6 +361,35 @@ describe('Users service - patch', () => {
     ).rejects.toThrow('Can only patch own user');
   });
 
+  it('non-admin cannot raise their own daily or monthly spend budget', async () => {
+    await expect(
+      app.service('users').patch(user2.id, { daily_budget_usd: 25 }, params(user2))
+    ).rejects.toThrow('Only an admin can change spend budgets');
+    await expect(
+      app.service('users').patch(user2.id, { monthly_budget_usd: 100 }, params(user2))
+    ).rejects.toThrow('Only an admin can change spend budgets');
+    const row = await db('users').where({ id: user2.id }).first();
+    expect(row.daily_budget_usd).toBeNull();
+    expect(row.monthly_budget_usd).toBeNull();
+    const self = await app.service('users').get(user2.id, params(user2));
+    expect(self.daily_budget_usd).toBeNull();
+    expect(self.monthly_budget_usd).toBeNull();
+    expect(self.budget_alert_pct).toBe(80);
+  });
+
+  it('admin can set another user spend budget', async () => {
+    const updated = await app
+      .service('users')
+      .patch(
+        user2.id,
+        { daily_budget_usd: 5, monthly_budget_usd: 40, budget_alert_pct: 90 },
+        params(user1)
+      );
+    expect(updated.daily_budget_usd).toBe(5);
+    expect(updated.monthly_budget_usd).toBe(40);
+    expect(updated.budget_alert_pct).toBe(90);
+  });
+
   it('external patch cannot set admin', async () => {
     await app
       .service('users')
@@ -781,5 +810,66 @@ describe('Users service - owner', () => {
       .patch(user2.id, { owner: true, color_scheme: 'light' }, params(user2));
     const row = await db('users').where({ id: user2.id }).first();
     expect(row.owner).toBe(0);
+  });
+
+  it('external patch strips invite_token_hash, invite_expires_at, last_ip, and *_encrypted columns', async () => {
+    await app.service('users').patch(
+      user2.id,
+      {
+        invite_token_hash: 'forged-hash',
+        invite_expires_at: '2099-01-01T00:00:00.000Z',
+        last_ip: '1.2.3.4',
+        access_token_encrypted: 'forged-access',
+        github_token_encrypted: 'forged-gh',
+        mcp_api_token_encrypted: 'forged-mcp',
+        color_scheme: 'light',
+      },
+      params(user2)
+    );
+    const row = await db('users').where({ id: user2.id }).first();
+    expect(row.invite_token_hash).toBeNull();
+    expect(row.invite_expires_at).toBeNull();
+    expect(row.last_ip).toBeNull();
+    expect(row.access_token_encrypted).toBeNull();
+    expect(row.github_token_encrypted).toBeNull();
+    expect(row.mcp_api_token_encrypted).toBeNull();
+    expect(row.color_scheme).toBe('light');
+  });
+
+  it('approve, reject, and remove return formatted external user objects without encrypted or invite hash fields', async () => {
+    await db('users').where({ id: pendingUser.id }).update({
+      access_token_encrypted: 'enc-access',
+      github_token_encrypted: 'enc-gh',
+      mcp_api_token_encrypted: 'enc-mcp',
+      invite_token_hash: 'secret-hash',
+      invite_expires_at: '2099-01-01T00:00:00.000Z',
+    });
+
+    const approvedRes = await app.service('users').approve(pendingUser.id, params(user1));
+    expect(approvedRes.approved).toBe(true);
+    expect(approvedRes.access_token).toBeUndefined();
+    expect(approvedRes.access_token_encrypted).toBeUndefined();
+    expect(approvedRes.github_token_encrypted).toBeUndefined();
+    expect(approvedRes.mcp_api_token_encrypted).toBeUndefined();
+    expect(approvedRes.invite_token_hash).toBeUndefined();
+    expect(approvedRes.invite_expires_at).toBeUndefined();
+    expect(approvedRes.invite_pending).toBe(true);
+
+    const rejectedRes = await app.service('users').reject(pendingUser.id, params(user1));
+    expect(rejectedRes.approved).toBe(false);
+    expect(rejectedRes.status).toBe('revoked');
+    expect(rejectedRes.access_token).toBeUndefined();
+    expect(rejectedRes.access_token_encrypted).toBeUndefined();
+    expect(rejectedRes.github_token_encrypted).toBeUndefined();
+    expect(rejectedRes.mcp_api_token_encrypted).toBeUndefined();
+    expect(rejectedRes.invite_token_hash).toBeUndefined();
+
+    const removedRes = await app.service('users').remove(pendingUser.id, params(user1));
+    expect(removedRes.id).toBe(pendingUser.id);
+    expect(removedRes.access_token).toBeUndefined();
+    expect(removedRes.access_token_encrypted).toBeUndefined();
+    expect(removedRes.github_token_encrypted).toBeUndefined();
+    expect(removedRes.mcp_api_token_encrypted).toBeUndefined();
+    expect(removedRes.invite_token_hash).toBeUndefined();
   });
 });

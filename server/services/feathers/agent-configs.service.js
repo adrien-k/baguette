@@ -163,8 +163,10 @@ class AgentConfigsService extends KnexService {
     const userId = params.user?.id;
     if (!userId) throw new Forbidden('Not authenticated');
     const knex = this.options.Model;
-    const { ensureMockAgentConfig } = await import('../../agent-sdks/mock/mock-agent-config.js');
-    await ensureMockAgentConfig(knex, userId);
+    const { registerAllSdkPlugins } = await import('../../agent-sdks/index.js');
+    const { ensureDefaultAgentConfigs } = await import('../../agent-sdks/registry.js');
+    registerAllSdkPlugins();
+    await ensureDefaultAgentConfigs(knex, userId);
     const rows = await this.options
       .Model('agent_configs')
       .where({ user_id: userId })

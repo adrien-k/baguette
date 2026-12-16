@@ -1,15 +1,20 @@
-import Modal, { ModalActions, ModalHeader } from './Modal.jsx';
-import { GHOST_BUTTON_CLASS } from '../utils/buttonStyles.js';
+import ConfirmModal from './ConfirmModal.jsx';
 import { TEXT_SECONDARY } from '../utils/ui.js';
 import { agentDisplayTitle } from '../utils/sessionAgents.js';
 
 export default function SetPrimaryConfirmModal({ agent, onConfirm, onCancel, loading }) {
   const title = agent ? agentDisplayTitle(agent) : 'this builder';
+  let confirmLabel = 'Make primary';
+  if (loading) confirmLabel = 'Switching…';
 
   return (
-    <Modal>
-      <ModalHeader title="Make primary builder?" onClose={onCancel} disabled={loading} />
-
+    <ConfirmModal
+      title="Make primary builder?"
+      confirmLabel={confirmLabel}
+      loading={loading}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
       <p className={`text-sm ${TEXT_SECONDARY} mb-3`}>
         <span className="font-medium text-heading">{title}</span> will become this session&apos;s
         primary builder.
@@ -29,20 +34,6 @@ export default function SetPrimaryConfirmModal({ agent, onConfirm, onCancel, loa
         </li>
         <li>Subagents stay attached to the builder that started them.</li>
       </ul>
-
-      <ModalActions>
-        <button type="button" onClick={onCancel} disabled={loading} className={GHOST_BUTTON_CLASS}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={onConfirm}
-          disabled={loading}
-          className="px-4 py-2 text-sm bg-brand hover:bg-brand-hover disabled:bg-disabled disabled:text-faint text-on-brand font-medium rounded-lg transition-colors"
-        >
-          {loading ? 'Switching…' : 'Make primary'}
-        </button>
-      </ModalActions>
-    </Modal>
+    </ConfirmModal>
   );
 }

@@ -94,4 +94,66 @@ describe('agents setPrimary', () => {
       app.service('agents').setPrimary({ agent_id: secondaryId }, params({ id: userId }))
     ).rejects.toThrow(/current primary/);
   });
+
+  it('rejects a collaborator on a shared session, even if they pass their own session_id', async () => {
+    await db('users').insert({ github_id: 78, username: 'collab', status: 'approved' });
+    const collab = await db('users').where({ username: 'collab' }).first();
+    await db('sessions').where({ id: sessionId }).update({ is_shared: 1 });
+    const ownSessionId = await insertTestSession(db, {
+      user_id: collab.id,
+      repo_id: (await db('repos').first()).id,
+      repo_full_name: 'test/repo',
+      base_branch: 'main',
+      initial_prompt: 'Collab',
+      short_id: 'sp01bb',
+      status: 'stopped',
+    });
+
+    const missing = await app
+      .service('agents')
+      .setPrimary({ agent_id: secondaryId }, params({ id: collab.id }))
+      .then(
+        () => null,
+        (error) => error
+      );
+    expect(missing).toBeNotFoundError();
+    expect(missing.message).toBe('Session not found');
+
+    const spoofed = await app
+      .service('agents')
+      .setPrimary({ agent_id: secondaryId, session_id: ownSessionId }, params({ id: collab.id }))
+      .then(
+        () => null,
+        (error) => error
+      );
+    expect(spoofed).toBeNotFoundError();
+    expect(spoofed.message).toBe('Session not found');
+
+    const primary = await db('agents').where({ id: primaryId }).first();
+    const secondary = await db('agents').where({ id: secondaryId }).first();
+    expect(Number(primary.is_primary)).toBe(1);
+    expect(Number(secondary.is_primary)).toBe(0);
+  });
+
+  it('rejects setPrimary when the agent id is missing or unknown', async () => {
+    const missing = await app
+      .service('agents')
+      .setPrimary({}, params({ id: userId }))
+      .then(
+        () => null,
+        (error) => error
+      );
+    expect(missing).toBeNotFoundError();
+    expect(missing.message).toBe('Session not found');
+
+    const unknown = await app
+      .service('agents')
+      .setPrimary({ agent_id: 999999 }, params({ id: userId }))
+      .then(
+        () => null,
+        (error) => error
+      );
+    expect(unknown).toBeNotFoundError();
+    expect(unknown.message).toBe('Agent not found');
+  });
 });

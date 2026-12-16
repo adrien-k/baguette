@@ -3,6 +3,7 @@ import { BadRequest } from 'feathers/errors';
 import { acpToolCallBuilders } from '../acp-mapping.ts';
 import { registerMockAgentService } from './agent-service.ts';
 import { MOCK_AGENT_SDK, MOCK_AGENT_SDK_LABEL, MOCK_AGENT_SERVICE_PATH } from './meta.js';
+import { ensureMockAgentConfig } from './mock-agent-config.js';
 
 /**
  * Mock agent SDK plugin (contract: `agent-sdks/registry.js`).
@@ -18,6 +19,7 @@ export const mockAgentSdkPlugin = {
   requiresApiKey: false,
   ownerOnlySystemAuth: false,
   supportsModelParams: false,
+  supportsUnboundModelListing: false,
   requiresModelParamsOnTurn: false,
   usesAgentPricingTable: false,
   storedSessionIdColumn: null,
@@ -34,6 +36,10 @@ export const mockAgentSdkPlugin = {
 
   register(app, { servicePath } = {}) {
     registerMockAgentService(app, servicePath);
+  },
+
+  ensureDefaultConfig(db, userId) {
+    return ensureMockAgentConfig(db, userId);
   },
 
   listModels(config) {

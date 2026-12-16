@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import ComposerTextarea from '../ComposerTextarea.jsx';
 import CollapsibleMarkdown from '../chat/CollapsibleMarkdown.tsx';
@@ -28,6 +28,7 @@ export default function SessionTodoCard({
   const [draftTitle, setDraftTitle] = useState('');
   const [draftContent, setDraftContent] = useState('');
   const [draftStatus, setDraftStatus] = useState('pending');
+  const contentId = useId();
 
   const startEdit = () => {
     setDraftTitle(todo.title?.trim() || sessionTodoTitle(todo));
@@ -64,9 +65,10 @@ export default function SessionTodoCard({
             disabled={busy}
           />
         </label>
-        <label className="block">
+        <label htmlFor={contentId} className="block">
           <span className="text-[11px] text-faint mb-1 block">Content</span>
           <ComposerTextarea
+            id={contentId}
             value={draftContent}
             onChange={(e) => setDraftContent(e.target.value)}
             onSubmit={() => {
@@ -165,6 +167,7 @@ export default function SessionTodoCard({
               onClick={startEdit}
               disabled={busy}
               title="Edit todo"
+              aria-label="Edit todo"
               className="p-1.5 rounded-md text-faint hover:text-accent hover:bg-brand/10 transition-colors disabled:opacity-50"
             >
               <Pencil className="w-4 h-4" />
@@ -174,6 +177,7 @@ export default function SessionTodoCard({
               onClick={() => onDelete(todo)}
               disabled={busy}
               title="Delete todo"
+              aria-label="Delete todo"
               className="p-1.5 rounded-md text-faint hover:text-danger hover:bg-red-500/10 transition-colors disabled:opacity-50"
             >
               <Trash2 className="w-4 h-4" />

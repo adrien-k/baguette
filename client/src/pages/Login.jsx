@@ -47,7 +47,7 @@ function GithubSignInButton({ redirectTo }) {
   return (
     <a
       href={withRedirectTo('/auth/github', redirectTo)}
-      className="inline-flex items-center justify-center gap-3 bg-white text-black px-6 py-3 rounded-lg font-medium hover:bg-zinc-200 transition-colors w-full"
+      className="inline-flex items-center justify-center gap-3 bg-fg text-page px-6 py-3 rounded-lg font-medium hover:opacity-90 transition-opacity w-full"
     >
       <GithubIcon className="w-5 h-5" />
       Sign in with GitHub

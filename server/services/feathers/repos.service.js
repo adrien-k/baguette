@@ -265,7 +265,7 @@ class ReposService extends KnexService {
    * Also checks for baguette/host config in the repo.
    */
   async create(data, params) {
-    const { fullName } = data;
+    const fullName = data.full_name ?? data.fullName;
     const db = this.options.Model;
     const origin = gitHubOriginFromFullName(fullName);
     if (!origin) throw new Error(`Not a GitHub repository full name: ${fullName}`);
@@ -429,7 +429,7 @@ class ReposService extends KnexService {
     }));
   }
 
-  /** List and filter the repos granted to an App installation. Returns { repos, hasMore }. */
+  /** List and filter the repos granted to an App installation. Returns { repos, has_more }. */
   async findRemote(data, params) {
     const { org = '', query = '' } = typeof data === 'string' ? { query: data } : data || {};
     const user = await this._loadUserForGithub(params);
@@ -444,7 +444,7 @@ class ReposService extends KnexService {
         ? allRepos.filter((r) => r.full_name.toLowerCase().startsWith(orgPrefix))
         : allRepos;
       const filtered = q ? scoped.filter((r) => r.full_name.toLowerCase().includes(q)) : scoped;
-      return { repos: filtered.slice(0, 20), hasMore: filtered.length > 20 };
+      return { repos: filtered.slice(0, 20), has_more: filtered.length > 20 };
     }
 
     // `org` is the installation account login; resolve it to an installation id. The
@@ -453,7 +453,7 @@ class ReposService extends KnexService {
     const installation = installations.find((i) => i.login === org);
     const allRepos = installation ? await listInstallationRepos(token, scope, installation.id) : [];
     const filtered = q ? allRepos.filter((r) => r.full_name.toLowerCase().includes(q)) : allRepos;
-    return { repos: filtered.slice(0, 20), hasMore: filtered.length > 20 };
+    return { repos: filtered.slice(0, 20), has_more: filtered.length > 20 };
   }
 
   /** Search public GitHub repositories (not limited to App-granted repos). */
@@ -462,7 +462,7 @@ class ReposService extends KnexService {
     const user = await this._loadUserForGithub(params);
     const token = getGithubToken(user);
     const repos = await findPublicRemoteRepos(token, { query, org });
-    return { repos, hasMore: repos.length >= 20 };
+    return { repos, has_more: repos.length >= 20 };
   }
 
   async refresh(data, params) {

@@ -6,7 +6,7 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 
 /**
  * @param {{ baseUrl: string, apiKey?: string | null, authToken?: string | null }} config
- * @param {{ limit?: number, signal?: AbortSignal }} [options]
+ * @param {{ limit?: number, signal?: AbortSignal, extraHeaders?: Record<string, string> }} [options]
  * @returns {Promise<Array<{ id: string, display_name: string, description: string | null }>>}
  */
 export async function listAnthropicApiModels(config, options = {}) {
@@ -15,6 +15,7 @@ export async function listAnthropicApiModels(config, options = {}) {
   const { data, error, response } = await anthropicApiRequest(config, 'GET', '/v1/models', {
     query: { limit },
     signal,
+    extraHeaders: options.extraHeaders,
   });
   if (error || !response?.ok) {
     const status = response?.status ?? 'unknown';

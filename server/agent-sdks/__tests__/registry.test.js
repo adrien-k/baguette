@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   registerSdkPlugin,
   getSdkPlugin,
@@ -6,7 +6,12 @@ import {
   servicePathForSdk,
   sdkPluginPublicMeta,
   storedSessionIdColumns,
+  ensureSdkDefaultConfig,
+  ensureDefaultAgentConfigs,
+  isBenignSdkUnhandledRejection,
+  registerSdkServices,
 } from '../registry.js';
+import { SDK_QUERY_CLOSED_MESSAGE } from '../claude/claude-agent-sdk-constants.js';
 import { claudeAgentSdkPlugin } from '../claude/index.js';
 import { cursorAgentSdkPlugin } from '../cursor/index.js';
 import { piAgentSdkPlugin } from '../pi/index.js';
@@ -75,6 +80,7 @@ describe('agent SDK plugin registry', () => {
       servicePath: 'future-agent',
       service_path: 'future-agent',
       supportsModelParams: false,
+      supportsUnboundModelListing: false,
       requiresModelParamsOnTurn: false,
       usesAgentPricingTable: false,
       appliesUserModelPrefs: false,
@@ -207,6 +213,18 @@ describe('built-in SDK plugin contract', () => {
     expect(codexAgentSdkPlugin.normalizePickerModelId('gpt-5.3-codex')).toBe('gpt-5.3-codex');
     expect(mockAgentSdkPlugin.hasStoredSession({ claude_session_id: 'sess' })).toBe(false);
     expect(mockAgentSdkPlugin.adaptTools([{ name: 'x' }])).toEqual([]);
+    expect(mockAgentSdkPlugin.supportsUnboundModelListing).toBe(false);
+    expect(claudeAgentSdkPlugin.supportsUnboundModelListing).toBe(true);
+    expect(cursorAgentSdkPlugin.supportsUnboundModelListing).toBe(true);
+    expect(piAgentSdkPlugin.supportsUnboundModelListing).toBe(true);
+    expect(antigravityAgentSdkPlugin.supportsUnboundModelListing).toBe(true);
+    expect(codexAgentSdkPlugin.supportsUnboundModelListing).toBe(true);
+    expect(
+      claudeAgentSdkPlugin.isBenignUnhandledRejection({ message: SDK_QUERY_CLOSED_MESSAGE })
+    ).toBe(true);
+    expect(claudeAgentSdkPlugin.isBenignUnhandledRejection(new Error('other'))).toBe(false);
+    expect(typeof mockAgentSdkPlugin.ensureDefaultConfig).toBe('function');
+    expect(typeof codexAgentSdkPlugin.registerServices).toBe('function');
   });
 
   it('omits functions from sdkPluginPublicMeta', () => {
@@ -217,7 +235,9 @@ describe('built-in SDK plugin contract', () => {
     expect(meta.normalizeApiUrl).toBeUndefined();
     expect(meta.credentialSchema.hasApiUrl).toBe(true);
     expect(meta.supportsModelParams).toBe(true);
+    expect(meta.supportsUnboundModelListing).toBe(true);
     expect(meta.appliesUserModelPrefs).toBe(false);
+    expect(sdkPluginPublicMeta(mockAgentSdkPlugin).supportsUnboundModelListing).toBe(false);
   });
 
   it('storedSessionIdColumns skips plugins with a null column', () => {
@@ -243,5 +263,60 @@ describe('built-in SDK plugin contract', () => {
     expect(cols).toEqual(expect.arrayContaining(['col_a', 'col_b']));
     expect(cols).not.toContain(null);
     expect(cols).not.toContain(undefined);
+  });
+});
+
+describe('SDK plugin registry hooks', () => {
+  it('ensureSdkDefaultConfig delegates to the plugin and returns null when missing', async () => {
+    const ensureDefaultConfig = vi.fn(async () => 42);
+    registerSdkPlugin({
+      key: 'default-config-sdk',
+      label: 'Default',
+      servicePath: 'default-agent',
+      ensureDefaultConfig,
+    });
+    await expect(ensureSdkDefaultConfig('default-config-sdk', { db: true }, 7)).resolves.toBe(42);
+    expect(ensureDefaultConfig).toHaveBeenCalledWith({ db: true }, 7);
+    await expect(ensureSdkDefaultConfig('missing-sdk', {}, 1)).resolves.toBeNull();
+  });
+
+  it('ensureDefaultAgentConfigs runs every plugin hook', async () => {
+    const hook = vi.fn(async () => 1);
+    registerSdkPlugin({
+      key: 'ensure-all-sdk',
+      label: 'All',
+      servicePath: 'all-agent',
+      ensureDefaultConfig: hook,
+    });
+    await ensureDefaultAgentConfigs({ db: true }, 3);
+    expect(hook).toHaveBeenCalledWith({ db: true }, 3);
+  });
+
+  it('isBenignSdkUnhandledRejection is true only when a plugin hook matches', () => {
+    registerSdkPlugin({
+      key: 'benign-hook-sdk',
+      label: 'Benign',
+      servicePath: 'benign-agent',
+      isBenignUnhandledRejection(reason) {
+        return Boolean(reason && reason.message === 'closed');
+      },
+    });
+    expect(isBenignSdkUnhandledRejection({ message: 'closed' })).toBe(true);
+    expect(isBenignSdkUnhandledRejection({ message: 'other' })).toBe(false);
+    expect(isBenignSdkUnhandledRejection('nope')).toBe(false);
+  });
+
+  it('registerSdkServices invokes plugin registerServices hooks', () => {
+    const registerServices = vi.fn();
+    registerSdkPlugin({
+      key: 'services-sdk',
+      label: 'Services',
+      servicePath: 'services-agent',
+      registerServices,
+    });
+    const app = { name: 'app' };
+    const deps = { dep: 1 };
+    registerSdkServices(app, deps);
+    expect(registerServices).toHaveBeenCalledWith(app, deps);
   });
 });

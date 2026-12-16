@@ -28,7 +28,7 @@ export function useLoopWorkspace({ routeLoopId, isNewLoopRoute = false, loops = 
   const { pathname } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const viewParam = searchParams.get('view');
-  const activeTab = viewParam === 'edit' ? 'edit' : viewParam === 'runs' ? 'overview' : 'overview';
+  const activeTab = viewParam === 'edit' ? 'edit' : 'overview';
   const { loopEditUrl, loopsHomeUrl } = useFilterRoutes();
   const { selectedRepo } = useRepoContext();
   const fromAllSessions = isAllSessionsPath(pathname);

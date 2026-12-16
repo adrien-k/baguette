@@ -94,14 +94,14 @@ export function resolveCreateSessionAgentFields(
   const useLastUsed = isLastUsedAgentDefaults(defaults);
   const fixed = !useLastUsed;
 
-  const agent_sdk =
-    explicit.agent_sdk !== undefined && explicit.agent_sdk !== null
-      ? explicit.agent_sdk
-      : fixed && defaults.agent_sdk
-        ? defaults.agent_sdk
-        : useLastUsed && lastUsed?.agent_sdk
-          ? lastUsed.agent_sdk
-          : defaultSdk;
+  let agent_sdk = defaultSdk;
+  if (explicit.agent_sdk !== undefined && explicit.agent_sdk !== null) {
+    agent_sdk = explicit.agent_sdk;
+  } else if (fixed && defaults.agent_sdk) {
+    agent_sdk = defaults.agent_sdk;
+  } else if (useLastUsed && lastUsed?.agent_sdk) {
+    agent_sdk = lastUsed.agent_sdk;
+  }
 
   let model =
     explicit.model !== undefined && explicit.model !== null && explicit.model !== ''

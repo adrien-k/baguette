@@ -164,14 +164,14 @@ export function createGitPushTool(ctx) {
 
       const requestId = randomUUID();
       app.service('sessions').emit('push:request', {
-        sessionId: session.id,
+        session_id: session.id,
         request_id: requestId,
         branch: targetBranch,
         source_branch: cleanedSourceBranch,
-        forceMode: force || null,
+        force_mode: force || null,
         reason: cleanedReason,
-        autoPushOff,
-        agentRequest: true,
+        auto_push_off: autoPushOff,
+        agent_request: true,
         ...(wantsCreateNewPr ? { create_new_pull_request: true } : {}),
         ...(terminalPr ? { pr_status: freshSession.pr_status } : {}),
       });

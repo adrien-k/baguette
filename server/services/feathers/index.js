@@ -7,12 +7,11 @@ import { registerSecretsService } from './secrets.service.js';
 import { registerUsersService } from './users.service.js';
 import { registerReposService } from './repos.service.js';
 import { registerUserReposService } from './user-repos.service.js';
-import { registerAgentSdkServices } from '../../agent-sdks/index.js';
+import { registerAgentSdkServices, registerSdkServices } from '../../agent-sdks/index.js';
 import { registerInstanceSettingsService } from './instance-settings.service.js';
 import { registerPublicStorageService } from './public-storage.service.js';
 import { registerAgentConfigsService } from './agent-configs.service.js';
 import { registerMcpServersService } from './mcp-servers.service.js';
-import { registerCodexLoginService } from './codex-login.service.js';
 import { registerAgentModelPresetsService } from './agent-model-presets.service.js';
 import { registerPluginsService } from './plugins.service.js';
 import { registerSkillsService } from './skills.service.js';
@@ -30,6 +29,8 @@ import { registerSessionFilesService } from './session-files.service.js';
 import { registerReviewAgentTurn } from '../review-agent-turn.js';
 import { registerUsageModelPricingService } from './usage-model-pricing.service.js';
 import { registerUsageService } from './usage.service.js';
+import { registerSystemService } from './system.service.js';
+import { registerSystemMaintenanceService } from './system-maintenance.service.js';
 import { registerFeathersRealtime } from './realtime.js';
 
 /**
@@ -47,7 +48,7 @@ export function registerFeathersServices(app, { realtime = true } = {}) {
   registerQueuedMessagesService(app);
   registerAgentConfigsService(app);
   registerMcpServersService(app);
-  registerCodexLoginService(app);
+  registerSdkServices(app);
   registerInstanceSettingsService(app);
   registerPublicStorageService(app);
   registerAgentModelPresetsService(app);
@@ -72,6 +73,8 @@ export function registerFeathersServices(app, { realtime = true } = {}) {
   registerReviewAgentTurn(app);
   registerUsageModelPricingService(app);
   registerUsageService(app);
+  registerSystemService(app);
+  registerSystemMaintenanceService(app);
 
   app.service('sessions').registerActivityMessageListeners(app);
 

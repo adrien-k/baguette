@@ -66,7 +66,7 @@ const DEV_SEED_SKILLS = [
       '',
       '- Prefer mock agent sessions for UI work.',
       '- Use the Recipes dropdown in the composer for one-click prompts.',
-      '- Run `pnpm run fix` before committing.',
+      '- Run `npm run fix` before committing.',
     ].join('\n'),
   },
   {
@@ -630,13 +630,10 @@ export async function seedDevEnvironment(db, opts = {}) {
   if (userScopedConfigs.has('mock')) {
     await seedShowcaseSession(db, userId, repo, userScopedConfigs);
   }
-  const secondarySdk = userScopedConfigs.has('cursor')
-    ? 'cursor'
-    : userScopedConfigs.has('claude')
-      ? 'claude'
-      : userScopedConfigs.has('pi')
-        ? 'pi'
-        : null;
+  let secondarySdk = null;
+  if (userScopedConfigs.has('cursor')) secondarySdk = 'cursor';
+  else if (userScopedConfigs.has('claude')) secondarySdk = 'claude';
+  else if (userScopedConfigs.has('pi')) secondarySdk = 'pi';
   if (secondarySdk) {
     await seedSecondarySession(
       db,

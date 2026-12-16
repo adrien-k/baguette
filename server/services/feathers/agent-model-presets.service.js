@@ -1,6 +1,6 @@
 import { KnexService } from '@feathersjs/knex';
 import { BadRequest, Forbidden, NotFound } from 'feathers/errors';
-import { requireUser, scopeByUser, only } from './hooks.js';
+import { requireUser, scopeByUser, only, requireOwnRecord } from './hooks.js';
 import { DEFAULT_PAGINATE } from '../../config.js';
 import { loadOwnedAgentConfig } from '../agent-config-resolver.js';
 import {
@@ -118,20 +118,19 @@ async function beforePatch(context) {
 
 /**
  * scopeByUser sets params.knex; @feathersjs/knex _patch re-fetches with id $in but _find
- * ignores params.query when params.knex is set, so the post-patch find returns wrong rows
- * and throws NotFound. Verify ownership, then clear knex (same as user-repos / loops).
+ * ignores params.query when params.knex is set. requireOwnRecord checks ownership and
+ * clears knex. Internal patches with no user stay unchecked.
  */
-async function requireOwnPreset(context) {
+const requireOwnedPreset = requireOwnRecord({
+  table: 'agent_model_presets',
+  notFoundMessage: 'Preset not found',
+  allowInternal: false,
+});
+
+function requireOwnPreset(context) {
   if (context.method !== 'patch' || context.id == null) return context;
-  const userId = context.params.user?.id;
-  if (!userId) return context;
-  const row = await context.app
-    .get('db')('agent_model_presets')
-    .where({ id: context.id, user_id: userId })
-    .first();
-  if (!row) throw new NotFound('Preset not found');
-  delete context.params.knex;
-  return context;
+  if (!context.params.user?.id) return context;
+  return requireOwnedPreset(context);
 }
 
 async function beforeRemove(context) {

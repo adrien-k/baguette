@@ -1,6 +1,6 @@
 import { KnexService } from '@feathersjs/knex';
 import { Forbidden, NotFound } from 'feathers/errors';
-import { requireUser, maskValue } from './hooks.js';
+import { requireUser, maskValue, encryptFields, decryptFields } from './hooks.js';
 import { DEFAULT_PAGINATE } from '../../config.js';
 
 /**
@@ -53,20 +53,23 @@ class SecretsService extends KnexService {
         ? await existingQuery.whereNull('user_id').first()
         : await existingQuery.where({ user_id }).first();
 
-    const value = data.value ?? '';
+    const value_encrypted = data.value_encrypted ?? null;
     if (existing) {
-      await db('secrets').where({ id: existing.id }).update({ value });
+      await db('secrets').where({ id: existing.id }).update({ value_encrypted });
       return db('secrets').where({ id: existing.id }).first();
     }
 
-    const [id] = await db('secrets').insert({ key, value, user_id });
+    const [id] = await db('secrets').insert({ key, value_encrypted, user_id });
     return db('secrets').where({ id }).first();
   }
 
   async patch(id, data, params) {
     const row = await this.get(id, params);
-    if (data.value === undefined) return row;
-    await this.options.Model('secrets').where({ id }).update({ value: data.value });
+    if (data.value_encrypted === undefined) return row;
+    await this.options
+      .Model('secrets')
+      .where({ id })
+      .update({ value_encrypted: data.value_encrypted });
     return this.options.Model('secrets').where({ id }).first();
   }
 
@@ -77,13 +80,20 @@ class SecretsService extends KnexService {
   }
 }
 
+const encryptSecretValue = encryptFields({ value: 'value_encrypted' });
+const decryptSecretValue = decryptFields({ value: 'value_encrypted' });
+
 function maskSecretValues(context) {
-  const mask = ({ value, ...row }) => ({ ...row, safeValue: maskValue(value) });
+  if (!context.params.provider) return context;
+  const mask = ({ value, ...row }) => ({
+    ...row,
+    safeValue: value ?? maskValue(value),
+  });
   if (context.result?.data) {
     context.result.data = context.result.data.map(mask);
   } else if (Array.isArray(context.result)) {
     context.result = context.result.map(mask);
-  } else if (context.result?.value !== undefined) {
+  } else if (context.result && typeof context.result === 'object' && 'value' in context.result) {
     context.result = mask(context.result);
   }
   return context;
@@ -110,15 +120,16 @@ async function requireAdminForGlobalSecretMutate(context) {
 const secretsHooks = {
   before: {
     all: [requireUser],
-    create: [requireAdminForGlobalSecretCreate],
-    patch: [requireAdminForGlobalSecretMutate],
+    create: [requireAdminForGlobalSecretCreate, encryptSecretValue],
+    patch: [requireAdminForGlobalSecretMutate, encryptSecretValue],
     remove: [requireAdminForGlobalSecretMutate],
   },
   after: {
-    find: [maskSecretValues],
-    get: [maskSecretValues],
-    create: [maskSecretValues],
-    patch: [maskSecretValues],
+    find: [decryptSecretValue, maskSecretValues],
+    get: [decryptSecretValue, maskSecretValues],
+    create: [decryptSecretValue, maskSecretValues],
+    patch: [decryptSecretValue, maskSecretValues],
+    remove: [decryptSecretValue, maskSecretValues],
   },
 };
 

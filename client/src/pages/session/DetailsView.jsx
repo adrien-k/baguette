@@ -72,8 +72,10 @@ function GitBranchRow({ label, value, emptyMessage }) {
         <button
           type="button"
           onClick={() => {
-            navigator.clipboard.writeText(branch);
-            toast.success(`${label} branch copied`);
+            navigator.clipboard
+              .writeText(branch)
+              .then(() => toast.success(`${label} branch copied`))
+              .catch((err) => toastError('Failed to copy', err));
           }}
           className="shrink-0 rounded p-1 text-faint hover:text-fg-muted hover:bg-control transition-colors"
           title={`Copy ${label.toLowerCase()} branch`}
@@ -438,6 +440,65 @@ export default function DetailsView({ session, readonly, onSessionUpdate }) {
   const hasPr = !!(session?.pr_url || session?.pr_number != null);
   const showCost = usage?.breakdown?.some((row) => row.cost_usd > 0);
 
+  function usageBreakdown() {
+    if (usageLoading) return <p className="text-sm text-faint">Loading usage…</p>;
+    if (!usage?.breakdown?.length) {
+      return <p className="text-sm text-faint">No token usage recorded yet.</p>;
+    }
+    return (
+      <>
+        <p className="text-sm text-secondary">
+          <span className="text-faint">Total:</span> {formatTokens(usage.totals.total_tokens)}{' '}
+          tokens
+          {showCost && (
+            <>
+              {' '}
+              <span className="text-faint">·</span> {formatUsd(usage.totals.cost_usd)}
+            </>
+          )}
+        </p>
+        <div className="overflow-x-auto -mx-1 px-1">
+          <table className="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr className="text-faint border-b border-line">
+                <th className="py-1.5 pr-3 font-medium">Type</th>
+                <th className="py-1.5 pr-3 font-medium">Model</th>
+                <th className="py-1.5 pr-3 font-medium text-right">Tokens</th>
+                {showCost && <th className="py-1.5 font-medium text-right">Cost</th>}
+              </tr>
+            </thead>
+            <tbody className="text-secondary">
+              {usage.breakdown.map((row) => (
+                <tr
+                  key={`${row.agent_type}-${row.model}-${row.agent_sdk}`}
+                  className="border-b border-line/60"
+                >
+                  <td className="py-2 pr-3 whitespace-nowrap">
+                    {AGENT_TYPE_LABELS[row.agent_type] ?? row.agent_type}
+                  </td>
+                  <td className="py-2 pr-3 min-w-0">
+                    <span className="block truncate max-w-[14rem] sm:max-w-none" title={row.model}>
+                      {row.model}
+                    </span>
+                    <span className="text-faint">{formatAgentSdkDisplayName(row.agent_sdk)}</span>
+                  </td>
+                  <td className="py-2 pr-3 text-right tabular-nums whitespace-nowrap">
+                    {formatTokens(row.total_tokens)}
+                  </td>
+                  {showCost && (
+                    <td className="py-2 text-right tabular-nums whitespace-nowrap">
+                      {row.cost_usd > 0 ? formatUsd(row.cost_usd) : '—'}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </>
+    );
+  }
+
   return (
     <div className="flex-1 min-h-0 overflow-auto bg-page p-4 pb-16 sm:p-6 sm:pb-20">
       <div className={`${SESSION_CONTENT_MAX_WIDTH_CLASS} space-y-4`}>
@@ -592,69 +653,7 @@ export default function DetailsView({ session, readonly, onSessionUpdate }) {
           />
         </DetailsCard>
 
-        <DetailsCard label="Usage">
-          {usageLoading ? (
-            <p className="text-sm text-faint">Loading usage…</p>
-          ) : !usage?.breakdown?.length ? (
-            <p className="text-sm text-faint">No token usage recorded yet.</p>
-          ) : (
-            <>
-              <p className="text-sm text-secondary">
-                <span className="text-faint">Total:</span> {formatTokens(usage.totals.total_tokens)}{' '}
-                tokens
-                {showCost && (
-                  <>
-                    {' '}
-                    <span className="text-faint">·</span> {formatUsd(usage.totals.cost_usd)}
-                  </>
-                )}
-              </p>
-              <div className="overflow-x-auto -mx-1 px-1">
-                <table className="w-full text-xs text-left border-collapse">
-                  <thead>
-                    <tr className="text-faint border-b border-line">
-                      <th className="py-1.5 pr-3 font-medium">Type</th>
-                      <th className="py-1.5 pr-3 font-medium">Model</th>
-                      <th className="py-1.5 pr-3 font-medium text-right">Tokens</th>
-                      {showCost && <th className="py-1.5 font-medium text-right">Cost</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="text-secondary">
-                    {usage.breakdown.map((row) => (
-                      <tr
-                        key={`${row.agent_type}-${row.model}-${row.agent_sdk}`}
-                        className="border-b border-line/60"
-                      >
-                        <td className="py-2 pr-3 whitespace-nowrap">
-                          {AGENT_TYPE_LABELS[row.agent_type] ?? row.agent_type}
-                        </td>
-                        <td className="py-2 pr-3 min-w-0">
-                          <span
-                            className="block truncate max-w-[14rem] sm:max-w-none"
-                            title={row.model}
-                          >
-                            {row.model}
-                          </span>
-                          <span className="text-faint">
-                            {formatAgentSdkDisplayName(row.agent_sdk)}
-                          </span>
-                        </td>
-                        <td className="py-2 pr-3 text-right tabular-nums whitespace-nowrap">
-                          {formatTokens(row.total_tokens)}
-                        </td>
-                        {showCost && (
-                          <td className="py-2 text-right tabular-nums whitespace-nowrap">
-                            {row.cost_usd > 0 ? formatUsd(row.cost_usd) : '—'}
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-        </DetailsCard>
+        <DetailsCard label="Usage">{usageBreakdown()}</DetailsCard>
 
         <SubscriptionCard
           session={session}

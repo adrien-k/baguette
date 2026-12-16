@@ -45,22 +45,13 @@ export function useCursorModelPrefs() {
       setLoaded(false);
       return;
     }
+    // A debounced save is in flight — don't clobber the optimistic prefs with
+    // a user row that has not absorbed this patch yet. `CurrentUserContext`
+    // already merges `users` `patched` events into `fullUser`.
+    if (Object.keys(pendingPatchRef.current).length) return;
     setCursorModelPrefsState(normalizeCursorModelPrefs(fullUser.agent_preferences));
     setLoaded(true);
-    // Intentionally omit fullUser — refetch updates are applied via `patched` below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fullUser read when id/loading settle
-  }, [user?.id, userLoading, userError, fullUser?.id]);
-
-  useEffect(() => {
-    if (!user?.id) return;
-    const onPatched = (updated) => {
-      if (String(updated.id) !== String(user.id)) return;
-      if (Object.keys(pendingPatchRef.current).length) return;
-      setCursorModelPrefsState(normalizeCursorModelPrefs(updated.agent_preferences));
-    };
-    usersService.on('patched', onPatched);
-    return () => usersService.off('patched', onPatched);
-  }, [user?.id]);
+  }, [user?.id, userLoading, userError, fullUser]);
 
   const flushSave = useCallback(() => {
     const id = userIdRef.current;

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { sessionsService } from '../feathers.js';
+import { sessionKeys } from '../queries/keys.js';
 
 /**
  * Limited description projection for the standalone description page
@@ -7,28 +8,22 @@ import { sessionsService } from '../feathers.js';
  * does not have to be shared with the viewer.
  */
 export function useSessionDescription(sessionId) {
-  const [state, setState] = useState({ loading: true, error: null, description: null });
+  const active = sessionId != null && sessionId !== '';
 
-  useEffect(() => {
-    if (sessionId == null || sessionId === '') {
-      setState({ loading: false, error: null, description: null });
-      return undefined;
-    }
-    let cancelled = false;
-    setState({ loading: true, error: null, description: null });
-    sessionsService
-      .getDescription(sessionId)
-      .then((description) => {
-        if (!cancelled) setState({ loading: false, error: null, description });
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setState({ loading: false, error: err, description: null });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionId]);
+  const query = useQuery({
+    queryKey: sessionKeys.description(sessionId),
+    enabled: active,
+    retry: false,
+    queryFn: () => sessionsService.getDescription(sessionId),
+  });
 
-  return state;
+  if (!active) {
+    return { loading: false, error: null, description: null };
+  }
+
+  return {
+    loading: query.isPending,
+    error: query.error ?? null,
+    description: query.error ? null : (query.data ?? null),
+  };
 }

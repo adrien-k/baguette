@@ -73,10 +73,12 @@ export async function runPiConnectivityTest(config) {
         runtime,
       }));
     } catch (probeErr) {
+      // Static catalog rows only prove the provider exists locally. Use them when
+      // there is no HTTP endpoint to probe (status 0), not when auth failed.
       const snapshot = runtime
         .getAvailableSnapshot()
-        .filter((m) => (m.providerId ?? m.provider_id) === providerId);
-      if (snapshot.length > 0) {
+        .filter((m) => (m.provider ?? m.providerId ?? m.provider_id) === providerId);
+      if (probeErr?.status === 0 && snapshot.length > 0) {
         modelCount = snapshot.length;
       } else {
         throw probeErr;

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createElement } from 'react';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -26,11 +26,12 @@ vi.mock('../../../feathers.js', () => ({
         handler(payload);
       }
     },
-    get: vi.fn(),
+    get: vi.fn().mockResolvedValue(null),
     find: vi.fn(),
   },
   sessionIssuesService: { find: vi.fn(() => Promise.resolve({ total: 0 })) },
   tasksService: { find: vi.fn(() => Promise.resolve({ total: 0 })) },
+  reposService: { find: vi.fn().mockResolvedValue({ data: [] }) },
 }));
 
 function emitSessionEvent(event, payload) {
@@ -112,6 +113,10 @@ function renderCardStatic(props, { sessionId = 42, session } = {}) {
 
 describe('GitPushToolBlock', () => {
   beforeEach(() => {
+    sessionsListeners.clear();
+  });
+
+  afterEach(() => {
     cleanup();
     sessionsListeners.clear();
   });
@@ -153,8 +158,8 @@ describe('GitPushToolBlock', () => {
     await screen.getByRole('button', { name: 'Open push approval' }).click();
     expect(openAgentPushApproval).toHaveBeenCalledTimes(1);
     expect(openAgentPushApproval.mock.calls[0][0]).toMatchObject({
-      sessionId: 42,
-      agentRequest: true,
+      session_id: 42,
+      agent_request: true,
       request_id: APPROVAL_REQUEST_ID,
       branch: 'development',
     });

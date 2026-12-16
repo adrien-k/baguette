@@ -172,6 +172,7 @@ export default function SessionWorkspaceHeader({
                     {headerSession.remote_branch || headerSession.local_branch}
                   </span>
                   <button
+                    type="button"
                     onClick={() => {
                       navigator.clipboard.writeText(
                         headerSession.remote_branch || headerSession.local_branch
@@ -180,6 +181,7 @@ export default function SessionWorkspaceHeader({
                     }}
                     className="shrink-0 text-faint hover:text-fg-muted"
                     title="Copy branch name"
+                    aria-label="Copy branch name"
                   >
                     <Copy className="w-3 h-3" />
                   </button>

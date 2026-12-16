@@ -1,10 +1,34 @@
+import crypto from 'node:crypto';
 import express, { Router } from 'express';
 import { isApprovedUser } from '../../shared/user-status.js';
 import { PUBLIC_HOST } from '../config.js';
 import { readSlackToken } from '../services/slack/slack-auth.js';
 import { slackUserName } from '../services/slack/slack-users.js';
 
+const SLACK_LINK_CSRF_COOKIE = 'slack_link_csrf';
+const SLACK_LINK_CSRF_MAX_AGE_MS = 10 * 60 * 1000;
+
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+function csrfCookieBaseOptions() {
+  return {
+    httpOnly: true,
+    signed: true,
+    sameSite: 'lax',
+    secure: PUBLIC_HOST.startsWith('https://'),
+  };
+}
+
+function verifyCsrfNonce(expectedNonce, providedNonce) {
+  if (typeof expectedNonce !== 'string' || typeof providedNonce !== 'string') {
+    return false;
+  }
+  if (!expectedNonce || !providedNonce) return false;
+  const expectedBuf = Buffer.from(expectedNonce, 'utf8');
+  const providedBuf = Buffer.from(providedNonce, 'utf8');
+  if (expectedBuf.length !== providedBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, providedBuf);
+}
 
 function page(title, body) {
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -27,6 +51,12 @@ export default function createSlackRoutes(app) {
 
   /** Cookie user for browser flows; returns null when signed out so we can explain instead of 401. */
   async function currentUser(req) {
+    if (req.user) {
+      return isApprovedUser(req.user) ? req.user : null;
+    }
+    if (req.pendingUser) {
+      return null;
+    }
     const userId = req.signedCookies?.userId;
     if (!userId) return null;
     try {
@@ -68,6 +98,12 @@ export default function createSlackRoutes(app) {
     const link = await readLinkToken(req.query.token);
     if (!link) return expiredLinkPage(res);
 
+    const csrfNonce = crypto.randomBytes(32).toString('hex');
+    res.cookie(SLACK_LINK_CSRF_COOKIE, csrfNonce, {
+      ...csrfCookieBaseOptions(),
+      maxAge: SLACK_LINK_CSRF_MAX_AGE_MS,
+    });
+
     const name = await slackUserName(link.slackApp.bot_token, link.slackUserId);
     const who = name ? `${name} (${link.slackUserId})` : link.slackUserId;
     res.send(
@@ -79,6 +115,7 @@ export default function createSlackRoutes(app) {
           'repositories and GitHub access. Only continue if that Slack account is yours.</p>' +
           '<form method="post" action="/api/slack/link">' +
           `<input type="hidden" name="token" value="${escapeHtml(req.query.token)}">` +
+          `<input type="hidden" name="csrf" value="${escapeHtml(csrfNonce)}">` +
           '<button type="submit" style="font-size:1rem;padding:.5rem 1rem">Connect</button></form>'
       )
     );
@@ -87,6 +124,21 @@ export default function createSlackRoutes(app) {
   router.post('/api/slack/link', express.urlencoded({ extended: true }), async (req, res) => {
     const user = await currentUser(req);
     if (!user) return signInPage(res);
+
+    const expectedCsrf = req.signedCookies?.[SLACK_LINK_CSRF_COOKIE];
+    const providedCsrf = req.body?.csrf;
+    res.clearCookie(SLACK_LINK_CSRF_COOKIE, csrfCookieBaseOptions());
+    if (!verifyCsrfNonce(expectedCsrf, providedCsrf)) {
+      return res
+        .status(403)
+        .send(
+          page(
+            'Forbidden',
+            '<p>Invalid or expired form submission. Please reopen the link from Slack.</p>'
+          )
+        );
+    }
+
     const link = await readLinkToken(req.body?.token);
     if (!link) return expiredLinkPage(res);
 

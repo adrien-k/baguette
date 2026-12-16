@@ -3,37 +3,72 @@ import { ENCRYPTION_KEY } from '../config.js';
 import { resolveSessionSubdomainPublicUrl } from '../lib/public-host.js';
 
 const TTL_MS = 5 * 60 * 1000; // 5 minutes
+const DEFAULT_COOKIE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
-function _sign(payload) {
+const PROXY_TOKEN_KEY = Buffer.from(
+  crypto.hkdfSync('sha256', ENCRYPTION_KEY, '', 'baguette-proxy-token', 32)
+);
+const PROXY_COOKIE_KEY = Buffer.from(
+  crypto.hkdfSync('sha256', ENCRYPTION_KEY, '', 'baguette-proxy-cookie', 32)
+);
+
+function _sign(payload, key) {
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  const sig = crypto.createHmac('sha256', ENCRYPTION_KEY).update(encoded).digest('base64url');
+  const sig = crypto.createHmac('sha256', key).update(encoded).digest('base64url');
   return `${encoded}.${sig}`;
 }
 
-function _verify(token) {
+function _verify(token, key, expectedHostname) {
+  if (typeof token !== 'string') throw new Error('Invalid token format');
   const dotIdx = token.lastIndexOf('.');
   if (dotIdx < 0) throw new Error('Invalid token format');
   const encoded = token.slice(0, dotIdx);
   const sig = token.slice(dotIdx + 1);
-  const expected = crypto.createHmac('sha256', ENCRYPTION_KEY).update(encoded).digest('base64url');
+  const expected = crypto.createHmac('sha256', key).update(encoded).digest('base64url');
   const sigBuf = Buffer.from(sig);
   const expectedBuf = Buffer.from(expected);
   if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
     throw new Error('Invalid signature');
   }
   const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
-  if (Date.now() > payload.e) throw new Error('Token expired');
+  const normalizedExpected = String(expectedHostname || '').toLowerCase();
+  if (!normalizedExpected || payload.h !== normalizedExpected) {
+    throw new Error('Token host mismatch');
+  }
+  if (typeof payload.e !== 'number' || Date.now() > payload.e) {
+    throw new Error('Token expired');
+  }
   return payload;
 }
 
-/** Signs a short-lived token containing the user ID for proxy authentication. */
-export function signProxyToken(userId) {
-  return _sign({ u: userId, e: Date.now() + TTL_MS });
+/** Signs a short-lived token containing the user ID and target hostname for proxy authentication. */
+export function signProxyToken(userId, targetHostname) {
+  const host = String(targetHostname || '').toLowerCase();
+  if (!host) throw new Error('Target hostname is required');
+  return _sign({ u: userId, h: host, e: Date.now() + TTL_MS }, PROXY_TOKEN_KEY);
 }
 
-/** Verifies a proxy token and returns the userId. */
-export function verifyProxyToken(token) {
-  return _verify(token).u;
+/** Verifies a proxy token against the expected hostname and returns the userId. */
+export function verifyProxyToken(token, expectedHostname) {
+  return _verify(token, PROXY_TOKEN_KEY, expectedHostname).u;
+}
+
+/** Signs a proxy session cookie value bound to a specific target hostname. */
+export function signProxyCookie(userId, targetHostname, ttlMs = DEFAULT_COOKIE_TTL_MS) {
+  const host = String(targetHostname || '').toLowerCase();
+  if (!host) throw new Error('Target hostname is required');
+  return _sign({ u: userId, h: host, e: Date.now() + ttlMs }, PROXY_COOKIE_KEY);
+}
+
+/** Verifies a proxy session cookie value against the expected hostname, returning userId or null. */
+export function verifyProxyCookie(cookieValue, expectedHostname) {
+  if (!cookieValue || !expectedHostname) return null;
+  try {
+    const payload = _verify(cookieValue, PROXY_COOKIE_KEY, expectedHostname);
+    return payload.u ?? null;
+  } catch {
+    return null;
+  }
 }
 
 const SESSION_PREFIX = 'session-';

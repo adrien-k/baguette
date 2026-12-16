@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Spinner } from '../Spinner.jsx';
 import { ChevronDown } from 'lucide-react';
 import { resolveBashCommand } from '@baguette/shared/resolve-bash-command.js';
 import { parseShellToolResult } from '../../utils/shellToolResult.js';
@@ -83,7 +84,7 @@ export default function BashToolBlock({
         <div className="flex items-center gap-2 shrink-0">
           {isRunning && startedAt ? <ToolRunElapsed startedAt={startedAt} /> : null}
           {isRunning ? (
-            <div className="w-3.5 h-3.5 border border-strong border-t-zinc-400 rounded-full animate-spin shrink-0" />
+            <Spinner size="sm" />
           ) : (
             <ChevronDown
               className={`w-4 h-4 text-faint shrink-0 transition-transform ${expanded ? 'rotate-180' : ''}`}

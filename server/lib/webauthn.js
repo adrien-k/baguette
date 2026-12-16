@@ -14,12 +14,44 @@ import {
   verifyAuthenticationResponse,
 } from '@simplewebauthn/server';
 import { isoBase64URL, isoUint8Array } from '@simplewebauthn/server/helpers';
-import { PUBLIC_HOST, ENCRYPTION_KEY } from '../config.js';
+import { PUBLIC_HOST } from '../config.js';
 import { BadRequest, NotAuthenticated } from 'feathers/errors';
+import { WEBAUTHN_CHALLENGE_KEY, isSecureCookieHost } from './session-cookie.js';
 
 export const WEBAUTHN_CHALLENGE_COOKIE = 'webauthn_challenge';
 const CHALLENGE_MAX_AGE_MS = 5 * 60 * 1000;
 const RP_NAME = 'Baguette';
+const MAX_CONSUMED_CHALLENGES = 10_000;
+const consumedChallenges = new Map();
+
+function pruneConsumedChallenges(now = Date.now()) {
+  for (const [challenge, exp] of consumedChallenges) {
+    if (exp <= now) {
+      consumedChallenges.delete(challenge);
+    }
+  }
+  while (consumedChallenges.size > MAX_CONSUMED_CHALLENGES) {
+    const oldestKey = consumedChallenges.keys().next().value;
+    if (oldestKey === undefined) break;
+    consumedChallenges.delete(oldestKey);
+  }
+}
+
+function isChallengeConsumed(challenge, now = Date.now()) {
+  pruneConsumedChallenges(now);
+  const exp = consumedChallenges.get(challenge);
+  return typeof exp === 'number' && exp > now;
+}
+
+function markChallengeConsumed(challenge, expiresAtMs) {
+  const now = Date.now();
+  consumedChallenges.set(challenge, expiresAtMs);
+  pruneConsumedChallenges(now);
+}
+
+export function clearConsumedWebAuthnChallenges() {
+  consumedChallenges.clear();
+}
 
 export function getWebAuthnConfig() {
   const origin = PUBLIC_HOST.replace(/\/$/, '');
@@ -36,7 +68,7 @@ function signedChallengePayload({ challenge, purpose, userId, username }) {
       n: username ?? null,
       exp: Date.now() + CHALLENGE_MAX_AGE_MS,
     }),
-    ENCRYPTION_KEY
+    WEBAUTHN_CHALLENGE_KEY
   );
 }
 
@@ -48,6 +80,7 @@ export function buildPasskeyChallengeSetCookie({ challenge, purpose, userId, use
     value,
     httpOnly: true,
     sameSite: 'lax',
+    secure: isSecureCookieHost(),
     maxAge: Math.floor(CHALLENGE_MAX_AGE_MS / 1000),
     path: '/',
   });
@@ -59,6 +92,7 @@ export function buildPasskeyChallengeClearCookie() {
     value: '',
     httpOnly: true,
     sameSite: 'lax',
+    secure: isSecureCookieHost(),
     maxAge: 0,
     path: '/',
   });
@@ -68,7 +102,7 @@ export function readPasskeyChallengeCookie(cookieHeader) {
   const cookies = parseCookie(cookieHeader || '');
   const raw = cookies[WEBAUTHN_CHALLENGE_COOKIE];
   if (!raw || !raw.startsWith('s:')) return null;
-  const unsigned = unsign(raw.slice(2), ENCRYPTION_KEY);
+  const unsigned = unsign(raw.slice(2), WEBAUTHN_CHALLENGE_KEY);
   if (unsigned === false) return null;
   try {
     const parsed = JSON.parse(unsigned);
@@ -176,8 +210,12 @@ export async function verifyPasskeyRegistration(db, user, response, cookieHeader
   if (!stored || stored.p !== 'register' || String(stored.u) !== String(user.id)) {
     throw new BadRequest('Invalid or expired passkey challenge');
   }
+  if (isChallengeConsumed(stored.c)) {
+    throw new NotAuthenticated('Passkey challenge already used');
+  }
 
   const registrationInfo = await verifyRegistrationResponseAgainstChallenge(response, stored.c);
+  markChallengeConsumed(stored.c, stored.exp);
   return insertUserPasskey(db, user.id, registrationInfo);
 }
 
@@ -197,7 +235,12 @@ export async function verifyInvitePasskeyRegistration(
   if (stored.n != null && stored.n !== username) {
     throw new BadRequest('Invalid or expired passkey challenge');
   }
-  return verifyRegistrationResponseAgainstChallenge(response, stored.c);
+  if (isChallengeConsumed(stored.c)) {
+    throw new NotAuthenticated('Passkey challenge already used');
+  }
+  const registrationInfo = await verifyRegistrationResponseAgainstChallenge(response, stored.c);
+  markChallengeConsumed(stored.c, stored.exp);
+  return registrationInfo;
 }
 
 export async function buildPasskeyAuthenticationOptions() {
@@ -213,6 +256,9 @@ export async function verifyPasskeyAuthentication(db, response, cookieHeader) {
   const stored = readPasskeyChallengeCookie(cookieHeader);
   if (!stored || stored.p !== 'login') {
     throw new BadRequest('Invalid or expired passkey challenge');
+  }
+  if (isChallengeConsumed(stored.c)) {
+    throw new NotAuthenticated('Passkey challenge already used');
   }
 
   const passkey = await db('user_passkeys').where({ credential_id: response.id }).first();
@@ -237,6 +283,8 @@ export async function verifyPasskeyAuthentication(db, response, cookieHeader) {
   if (!verification.verified) {
     throw new NotAuthenticated('Passkey verification failed');
   }
+
+  markChallengeConsumed(stored.c, stored.exp);
 
   const newCounter = verification.authenticationInfo.newCounter;
   await db('user_passkeys').where({ id: passkey.id }).update({ counter: newCounter });

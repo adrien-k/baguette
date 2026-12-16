@@ -19,6 +19,7 @@ import { tmpdir } from 'os';
 import { feathers } from 'feathers';
 import { BadRequest } from 'feathers/errors';
 import {
+  createMigratedTestDb,
   createTestDb,
   getPrimaryBuilderAgentId,
   insertTestSession,
@@ -1666,6 +1667,84 @@ describe('Sessions service - find, get, create', () => {
       expect(result.data ?? result).toHaveLength(0);
     });
 
+    it('runs O(1) SQL queries regardless of page size (batching agent and cost lookups)', async () => {
+      const realDb = await createMigratedTestDb();
+      try {
+        await realDb('users').insert({ github_id: 2001, username: 'alice', status: 'approved' });
+        const aliceId = (await realDb('users').where({ username: 'alice' }).first()).id;
+        await realDb('repos').insert({ full_name: 'test/repo', repo_path: '/tmp/repo' });
+        const testRepoId = (await realDb('repos').where({ full_name: 'test/repo' }).first()).id;
+
+        const sessionIds = [];
+        for (let i = 0; i < 20; i++) {
+          const id = await insertTestSession(realDb, {
+            user_id: aliceId,
+            repo_id: testRepoId,
+            repo_full_name: 'test/repo',
+            base_branch: 'main',
+            initial_prompt: `Batch task ${i}`,
+            short_id: `bat${String(i).padStart(3, '0')}`,
+            status: 'active',
+          });
+          sessionIds.push(id);
+        }
+
+        const targetSessionId = sessionIds[0];
+        const builderId = await getPrimaryBuilderAgentId(realDb, targetSessionId);
+        const [reviewerId] = await realDb('agents').insert({
+          session_id: targetSessionId,
+          ref: 'r1',
+          name: 'Reviewer',
+          agent_type: 'reviewer',
+          is_primary: 0,
+          status: 'stopped',
+          agent_sdk: 'claude',
+          model: 'claude-sonnet-4-6',
+          current_turn_id: 0,
+        });
+        await realDb('usage').insert({
+          user_id: aliceId,
+          session_id: targetSessionId,
+          agent_id: builderId,
+          repo_full_name: 'test/repo',
+          model: 'claude-sonnet-4-6',
+          input_tokens: 100,
+          output_tokens: 50,
+          cost_usd: 0.42,
+        });
+
+        const realApp = makeApp(realDb);
+        await realApp.setup();
+
+        let queryCount = 0;
+        const onQuery = () => {
+          queryCount += 1;
+        };
+        realDb.on('query', onQuery);
+        let result;
+        try {
+          result = await realApp
+            .service('sessions')
+            .find({ query: { $limit: 20 }, ...params({ id: aliceId }) });
+        } finally {
+          realDb.off('query', onQuery);
+        }
+
+        const data = result.data ?? result;
+        expect(data).toHaveLength(20);
+        expect(queryCount).toBeLessThanOrEqual(10);
+
+        const target = data.find((s) => s.id === targetSessionId);
+        expect(target.builder_agent_id).toBe(builderId);
+        expect(target.reviewer_agent_id).toBe(reviewerId);
+        expect(target.agents).toHaveLength(2);
+        const builderAgent = target.agents.find((a) => a.id === builderId);
+        expect(builderAgent.cost_usd).toBeCloseTo(0.42);
+      } finally {
+        await realDb.destroy();
+      }
+    });
+
     it('supports filtering by status within the user scope', async () => {
       await insertTestSession(db, {
         user_id: userId1,
@@ -2260,10 +2339,10 @@ describe('Sessions service - find, get, create', () => {
       expect(builder.model_params).toBe('[{"id":"fast","value":"false"}]');
     });
 
-    it('updates status on own session and returns the updated row', async () => {
+    it('updates status on own session via internal patch and returns the updated row', async () => {
       const session = await app
         .service('sessions')
-        .patch(sessId1, { status: 'completed' }, params({ id: userId1 }));
+        .patch(sessId1, { status: 'completed' }, { user: { id: userId1 } });
 
       expect(session.id).toBe(sessId1);
       expect(session.status).toBe('completed');
@@ -2272,12 +2351,43 @@ describe('Sessions service - find, get, create', () => {
     it('calls claude-agent.syncSessionSettingsFromPatch after patch', async () => {
       await app
         .service('sessions')
-        .patch(sessId1, { status: 'completed' }, params({ id: userId1 }));
+        .patch(sessId1, { status: 'completed' }, { user: { id: userId1 } });
 
       expect(syncSessionSettingsFromPatch).toHaveBeenCalledWith(
         sessId1,
         expect.objectContaining({ id: sessId1, status: 'completed' })
       );
+    });
+
+    it('strips restricted server-owned fields on external patch while allowing legitimate fields', async () => {
+      const before = await db('sessions').where({ id: sessId1 }).first();
+      const updated = await app.service('sessions').patch(
+        sessId1,
+        {
+          session_path: '/tmp/pwn',
+          user_id: 999,
+          short_id: '../evil',
+          archived_at: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+          label: 'Allowed title',
+          pr_description: 'Allowed PR body',
+          is_shared: true,
+          auto_push: false,
+        },
+        params({ id: userId1 })
+      );
+
+      expect(updated.label).toBe('Allowed title');
+      expect(updated.pr_description).toBe('Allowed PR body');
+      expect(updated.is_shared).toBe(true);
+      expect(updated.auto_push).toBe(0);
+
+      const after = await db('sessions').where({ id: sessId1 }).first();
+      expect(after.session_path).toBe(before.session_path);
+      expect(after.user_id).toBe(userId1);
+      expect(after.short_id).toBe(before.short_id);
+      expect(after.archived_at).toBeNull();
+      expect(after.status).toBe(before.status);
     });
 
     it("throws NotFound when patching another user's session", async () => {
@@ -2328,7 +2438,7 @@ describe('Sessions service - find, get, create', () => {
           claude_session_id: 'claude-thread-1',
           cursor_agent_id: 'cursor-thread-1',
         },
-        params({ id: userId1 })
+        { user: { id: userId1 } }
       );
 
       const updated = await app
@@ -2359,7 +2469,7 @@ describe('Sessions service - find, get, create', () => {
           claude_session_id: 'claude-thread-1',
           cursor_agent_id: 'cursor-thread-1',
         },
-        params({ id: userId1 })
+        { user: { id: userId1 } }
       );
 
       const updated = await app
@@ -2389,7 +2499,7 @@ describe('Sessions service - find, get, create', () => {
           agent_config_id: claudeA,
           claude_session_id: 'claude-thread-1',
         },
-        params({ id: userId1 })
+        { user: { id: userId1 } }
       );
 
       const updated = await app
@@ -2594,7 +2704,7 @@ describe('Sessions service - find, get, create', () => {
       });
       const session = await app
         .service('sessions')
-        .create(sessionData({ repo_id: repoId, loop_id: loopId }), params({ id: userId1 }));
+        .create(sessionData({ repo_id: repoId, loop_id: loopId }), { user: { id: userId1 } });
       expect(session.auto_load_skills).toEqual([]);
     });
 
@@ -2652,6 +2762,32 @@ describe('Sessions service - find, get, create', () => {
       for (let i = 0; i < 30; i += 1) {
         expect(generateSessionShortId()).toMatch(/^[a-z0-9]{6}$/);
       }
+    });
+
+    it('ignores client-supplied short_id on external create and generates a safe server-side short_id', async () => {
+      const session = await app.service('sessions').create(
+        sessionData({
+          repo_id: repoId,
+          short_id: '../../tmp/x',
+          user_id: 999,
+          status: 'running',
+        }),
+        params({ id: userId1 })
+      );
+
+      expect(session.user_id).toBe(userId1);
+      expect(session.short_id).toBeUndefined();
+      const row = await db('sessions').where({ id: session.id }).first();
+      expect(row.short_id).toMatch(/^[a-z0-9]{6}$/);
+      expect(row.short_id).not.toBe('../../tmp/x');
+    });
+
+    it('rejects invalid short_id on internal create', async () => {
+      await expect(
+        app
+          .service('sessions')
+          .create(sessionData({ repo_id: repoId, short_id: '../evil' }), { user: { id: userId1 } })
+      ).rejects.toThrow('Invalid session short_id');
     });
 
     it('auto-generates short_id if not provided', async () => {
@@ -4117,7 +4253,7 @@ describe('Sessions service - find, get, create', () => {
 
       await app
         .service('sessions')
-        .patch(created.id, { status: 'stopped' }, params({ id: userId1 }));
+        .patch(created.id, { status: 'stopped' }, { user: { id: userId1 } });
       await db('agents')
         .where({ session_id: created.id, is_primary: 1 })
         .update({ status: 'stopped' });
@@ -4269,7 +4405,7 @@ describe('Sessions service - find, get, create', () => {
           loop_id: 99,
           label: 'Weekly audit #2',
         }),
-        params({ id: userId1 })
+        { user: { id: userId1 } }
       );
 
       expect(session.label).toBe('Weekly audit #2');

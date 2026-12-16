@@ -32,6 +32,25 @@ function blocksFromLegacyContent(content: unknown): AssistantBlock[] {
   return blocks;
 }
 
+function turnResultStatus(
+  payload: Record<string, unknown>,
+  payloadType: string | null,
+  rowType: string | null | undefined
+): 'ok' | 'error' {
+  if (payloadType === 'result' || rowType === 'result') {
+    if (payload.subtype === 'success' && !payload.is_error) return 'ok';
+    return 'error';
+  }
+  if (payload.status === 'error') return 'error';
+  return 'ok';
+}
+
+function systemStatusText(status: unknown, message: unknown): string | undefined {
+  if (typeof status === 'string') return status;
+  if (typeof message === 'string') return message;
+  return undefined;
+}
+
 /**
  * Merge a DB row + message_json into a client view model for chat, logs, and grouping.
  *
@@ -182,15 +201,7 @@ export function parseMessageRow(row: SessionMessageRow): ChatMessageView {
     payloadType === 'result' ||
     row.type === 'result'
   ) {
-    const status: 'ok' | 'error' =
-      payloadType === 'result' || row.type === 'result'
-        ? (payload as { subtype?: string; is_error?: boolean }).subtype === 'success' &&
-          !(payload as { is_error?: boolean }).is_error
-          ? 'ok'
-          : 'error'
-        : (payload as { status?: string }).status === 'error'
-          ? 'error'
-          : 'ok';
+    const status = turnResultStatus(payload, payloadType, row.type);
     const typed = payload as Partial<TurnResultPayload>;
     return {
       ...meta,
@@ -213,12 +224,7 @@ export function parseMessageRow(row: SessionMessageRow): ChatMessageView {
       ...meta,
       type: 'system',
       subtype,
-      status:
-        typeof typed.status === 'string'
-          ? typed.status
-          : typeof payload.message === 'string'
-            ? payload.message
-            : undefined,
+      status: systemStatusText(typed.status, payload.message),
       content: typeof typed.content === 'string' ? typed.content : undefined,
       text: typeof typed.text === 'string' ? typed.text : (payload.text as string | undefined),
       task_status: payload.task_status as string | undefined,

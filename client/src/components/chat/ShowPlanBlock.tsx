@@ -1,5 +1,18 @@
+import { Spinner } from '../Spinner.jsx';
 import CollapsibleMarkdown from './CollapsibleMarkdown.tsx';
 import RunPlanButton from './RunPlanButton.tsx';
+
+function planBody(isError: boolean, errorMessage: string | null, markdown?: string | null) {
+  if (isError && errorMessage) return <p className="text-sm text-danger">{errorMessage}</p>;
+  if (markdown?.trim()) {
+    return (
+      <CollapsibleMarkdown previewLines={12} simpleToggle>
+        {markdown}
+      </CollapsibleMarkdown>
+    );
+  }
+  return <p className="text-sm text-faint italic">No plan content yet.</p>;
+}
 
 export default function ShowPlanBlock({
   heading = 'Plan ready for review',
@@ -34,21 +47,9 @@ export default function ShowPlanBlock({
       >
         <p className={`text-xs ${isError ? 'text-danger' : 'text-accent'}`}>{heading}</p>
         {isError && <span className="text-danger text-xs font-medium">error</span>}
-        {isRunning && (
-          <div className="w-3 h-3 border border-strong border-t-zinc-400 rounded-full animate-spin shrink-0" />
-        )}
+        {isRunning && <Spinner size="xs" />}
       </div>
-      <div className="px-3 sm:px-4 py-3 text-sm">
-        {isError && errorMessage ? (
-          <p className="text-sm text-danger">{errorMessage}</p>
-        ) : markdown?.trim() ? (
-          <CollapsibleMarkdown previewLines={12} simpleToggle>
-            {markdown}
-          </CollapsibleMarkdown>
-        ) : (
-          <p className="text-sm text-faint italic">No plan content yet.</p>
-        )}
-      </div>
+      <div className="px-3 sm:px-4 py-3 text-sm">{planBody(isError, errorMessage, markdown)}</div>
       {interactive && !isError && (
         <div className="px-3 sm:px-4 pb-4 pt-1 space-y-2">
           <RunPlanButton sessionId={sessionId} agentId={agentId} />

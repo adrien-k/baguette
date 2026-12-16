@@ -1,4 +1,4 @@
-import { NotAuthenticated, Forbidden } from 'feathers/errors';
+import { NotAuthenticated, Forbidden, NotFound } from 'feathers/errors';
 import { encrypt, decrypt } from '../../lib/encrypt.js';
 
 export function maskValue(value) {
@@ -87,6 +87,61 @@ export async function requireOwner(context) {
     throw new Forbidden('Owner required');
   }
   return context;
+}
+
+function invalidRecordId(recordId) {
+  if (recordId == null || recordId === '') return true;
+  if (typeof recordId === 'number') return !Number.isFinite(recordId);
+  if (typeof recordId === 'object') return true;
+  return false;
+}
+
+/**
+ * Before hook: the caller must own the row (`id` + `user_id`).
+ * On success, clears `params.knex` so `@feathersjs/knex` post-patch `_findOrGet`
+ * does not reuse the SELECT builder `scopeByUser` left behind.
+ *
+ * `allowInternal` (default true) returns immediately when there is no provider,
+ * same as `requireAdmin` / `requireOwnSessionForWrite`. Pass `allowInternal: false`
+ * when internal calls still need the ownership check, the stashed row, or the
+ * `params.knex` clear (sessions, loops, skills, and the other record hooks).
+ *
+ * @param {object} [options]
+ * @param {string} [options.table] Defaults to `context.service.options.name`.
+ * @param {string} [options.notFoundMessage]
+ * @param {string} [options.stashParam] When set, `context.params[stashParam] = row`.
+ * @param {(context: object) => unknown} [options.idFrom] Defaults to `context.id`.
+ * @param {boolean} [options.allowInternal]
+ */
+export function requireOwnRecord(options = {}) {
+  const notFoundMessage = options.notFoundMessage ?? 'Not found';
+  const stashParam = options.stashParam;
+  const table = options.table;
+  const idFrom = options.idFrom ?? ((ctx) => ctx.id);
+  const allowInternal = options.allowInternal ?? true;
+
+  return async function requireOwnRecordHook(context) {
+    if (allowInternal && !context.params?.provider) return context;
+
+    const recordId = await idFrom(context);
+    if (invalidRecordId(recordId)) throw new NotFound(notFoundMessage);
+
+    const userId = context.params.user?.id;
+    if (userId == null) throw new NotFound(notFoundMessage);
+
+    const tableName = table || context.service?.options?.name;
+    if (!tableName) throw new NotFound(notFoundMessage);
+
+    const row = await context.app
+      .get('db')(tableName)
+      .where({ id: recordId, user_id: userId })
+      .first();
+    if (!row) throw new NotFound(notFoundMessage);
+
+    if (stashParam) context.params[stashParam] = row;
+    delete context.params.knex;
+    return context;
+  };
 }
 
 export async function scopeByUser(context) {

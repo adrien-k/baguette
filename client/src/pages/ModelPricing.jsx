@@ -18,6 +18,74 @@ function sourceLabel(source) {
   return 'Built-in';
 }
 
+function pricingCatalog(loading, sorted) {
+  if (loading) return <p className="px-4 sm:px-6 py-8 text-sm text-faint">Loading pricing…</p>;
+  if (sorted.length === 0) {
+    return <p className="px-4 sm:px-6 py-8 text-sm text-faint">No model usage recorded yet.</p>;
+  }
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left text-xs text-faint border-b border-line">
+            <th className="font-medium px-4 sm:px-6 py-2">Model</th>
+            <th className="font-medium px-3 py-2">Source</th>
+            <th className="font-medium px-3 py-2 text-right">Input</th>
+            <th className="font-medium px-3 py-2 text-right">Cache write</th>
+            <th className="font-medium px-3 py-2 text-right">Cache read</th>
+            <th className="font-medium px-3 py-2 text-right">Output</th>
+            <th className="font-medium px-4 sm:px-6 py-2 text-right">Usage rows</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((row) => {
+            const missing = row.source === 'missing';
+            return (
+              <tr
+                key={row.model_id}
+                className={`border-b border-line/80 last:border-0 ${missing ? 'bg-info/10' : ''}`}
+              >
+                <td className="px-4 sm:px-6 py-2.5">
+                  <div
+                    className="font-mono text-sm text-heading truncate max-w-[18rem]"
+                    title={row.model_id}
+                  >
+                    {row.model_id}
+                  </div>
+                </td>
+                <td className="px-3 py-2.5">
+                  <span
+                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs ${
+                      missing ? 'bg-info/20 text-info' : 'bg-control text-fg-muted'
+                    }`}
+                  >
+                    {sourceLabel(row.source)}
+                  </span>
+                </td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-fg-muted">
+                  {formatRate(row.price_input)}
+                </td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-fg-muted">
+                  {formatRate(row.price_cache_write)}
+                </td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-fg-muted">
+                  {formatRate(row.price_cache_read)}
+                </td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-fg-muted">
+                  {formatRate(row.price_output)}
+                </td>
+                <td className="px-4 sm:px-6 py-2.5 text-right tabular-nums text-fg-muted">
+                  {row.usage_rows || 0}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function ModelPricing() {
   const [rows, setRows] = useState(null);
 
@@ -78,73 +146,7 @@ export default function ModelPricing() {
             Built-in list prices plus instance overrides. Missing models are listed first.
           </p>
         </div>
-        {loading ? (
-          <p className="px-4 sm:px-6 py-8 text-sm text-faint">Loading pricing…</p>
-        ) : sorted.length === 0 ? (
-          <p className="px-4 sm:px-6 py-8 text-sm text-faint">No model usage recorded yet.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs text-faint border-b border-line">
-                  <th className="font-medium px-4 sm:px-6 py-2">Model</th>
-                  <th className="font-medium px-3 py-2">Source</th>
-                  <th className="font-medium px-3 py-2 text-right">Input</th>
-                  <th className="font-medium px-3 py-2 text-right">Cache write</th>
-                  <th className="font-medium px-3 py-2 text-right">Cache read</th>
-                  <th className="font-medium px-3 py-2 text-right">Output</th>
-                  <th className="font-medium px-4 sm:px-6 py-2 text-right">Usage rows</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sorted.map((row) => {
-                  const missing = row.source === 'missing';
-                  return (
-                    <tr
-                      key={row.model_id}
-                      className={`border-b border-line/80 last:border-0 ${
-                        missing ? 'bg-info/10' : ''
-                      }`}
-                    >
-                      <td className="px-4 sm:px-6 py-2.5">
-                        <div
-                          className="font-mono text-sm text-heading truncate max-w-[18rem]"
-                          title={row.model_id}
-                        >
-                          {row.model_id}
-                        </div>
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <span
-                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs ${
-                            missing ? 'bg-info/20 text-info' : 'bg-control text-fg-muted'
-                          }`}
-                        >
-                          {sourceLabel(row.source)}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-fg-muted">
-                        {formatRate(row.price_input)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-fg-muted">
-                        {formatRate(row.price_cache_write)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-fg-muted">
-                        {formatRate(row.price_cache_read)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-fg-muted">
-                        {formatRate(row.price_output)}
-                      </td>
-                      <td className="px-4 sm:px-6 py-2.5 text-right tabular-nums text-fg-muted">
-                        {row.usage_rows || 0}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+        {pricingCatalog(loading, sorted)}
       </section>
     </div>
   );

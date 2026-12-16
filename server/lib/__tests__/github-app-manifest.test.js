@@ -20,7 +20,7 @@ vi.mock('../config.js', () => ({
 const db = createTestDb();
 
 describe('buildGithubAppManifest', () => {
-  it('includes permissions, OAuth URLs, name, request_oauth_on_install, and no hook_attributes', () => {
+  it('includes permissions, OAuth URLs, name, and request_oauth_on_install without webhook events', () => {
     const manifest = buildGithubAppManifest('http://localhost:5173');
 
     expect(manifest.name).toBe('Baguette (localhost)');
@@ -28,6 +28,8 @@ describe('buildGithubAppManifest', () => {
     expect(manifest.redirect_url).toBe('http://localhost:5173/auth/github/manifest/callback');
     expect(manifest.callback_urls).toEqual(['http://localhost:5173/auth/github/callback']);
     expect(manifest.setup_url).toBe('http://localhost:5173/auth/github/callback');
+    expect(manifest).not.toHaveProperty('hook_attributes');
+    expect(manifest).not.toHaveProperty('default_events');
     expect(manifest.public).toBe(false);
     expect(manifest.request_oauth_on_install).toBe(true);
     expect(manifest.default_permissions).toEqual({
@@ -39,7 +41,6 @@ describe('buildGithubAppManifest', () => {
       workflows: 'write',
       emails: 'read',
     });
-    expect(manifest.hook_attributes).toBeUndefined();
     expect(manifest).not.toHaveProperty('expire_user_authorization_tokens');
   });
 
@@ -99,6 +100,7 @@ describe('persistGithubAppConversion', () => {
     expect(config.client_secret).toBe('secret-new');
     expect(config.slug).toBe('baguette-dev');
     expect(config.app_id).toBe(99);
+    expect(config.webhook_secret).toBe('whsec');
   });
 });
 

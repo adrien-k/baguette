@@ -8,6 +8,28 @@ import { apiFetch } from '../api.js';
 import { toastError } from '../utils/toastError.jsx';
 import { PRIMARY_BUTTON_SIZED } from '../utils/buttonStyles.js';
 
+function inviteJoinBody({ loadError, username, busy, handleAddPasskey }) {
+  if (loadError) return <p className="text-fg-muted text-sm">{loadError}</p>;
+  if (!username) return <p className="text-fg-muted text-sm">Checking invite…</p>;
+  return (
+    <>
+      <p className="text-fg-muted mb-8 text-sm">
+        Add a passkey for <span className="text-heading font-medium">{username}</span> to finish
+        joining this instance.
+      </p>
+      <button
+        type="button"
+        onClick={handleAddPasskey}
+        disabled={busy}
+        className={`${PRIMARY_BUTTON_SIZED} w-full gap-2`}
+      >
+        <Fingerprint className="w-4 h-4" />
+        {busy ? 'Waiting for passkey…' : 'Add passkey'}
+      </button>
+    </>
+  );
+}
+
 export default function Invite() {
   const { token } = useParams();
   const navigate = useNavigate();
@@ -73,27 +95,7 @@ export default function Invite() {
       <div className="bg-nav rounded-2xl p-10 text-center max-w-sm w-full shadow-2xl border border-line relative">
         <BaguetteIcon className="w-16 h-16 mx-auto mb-4" />
         <h1 className="text-3xl font-bold text-fg mb-2 font-display">Join Baguette</h1>
-        {loadError ? (
-          <p className="text-fg-muted text-sm">{loadError}</p>
-        ) : !username ? (
-          <p className="text-fg-muted text-sm">Checking invite…</p>
-        ) : (
-          <>
-            <p className="text-fg-muted mb-8 text-sm">
-              Add a passkey for <span className="text-heading font-medium">{username}</span> to
-              finish joining this instance.
-            </p>
-            <button
-              type="button"
-              onClick={handleAddPasskey}
-              disabled={busy}
-              className={`${PRIMARY_BUTTON_SIZED} w-full gap-2`}
-            >
-              <Fingerprint className="w-4 h-4" />
-              {busy ? 'Waiting for passkey…' : 'Add passkey'}
-            </button>
-          </>
-        )}
+        {inviteJoinBody({ loadError, username, busy, handleAddPasskey })}
       </div>
     </div>
   );

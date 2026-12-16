@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react';
+import TextInput from './TextInput.jsx';
 
-import { INPUT_CLASS } from '../utils/ui.js';
-
-export default function MaskedSecretInput({ maskedValue, placeholder, onChange }) {
+export default function MaskedSecretInput({ maskedValue, placeholder, onChange, id }) {
   const [value, setValue] = useState(maskedValue || '');
   const [isDirty, setIsDirty] = useState(false);
   /** True once the user actually typed during the current edit epoch.
@@ -45,7 +44,8 @@ export default function MaskedSecretInput({ maskedValue, placeholder, onChange }
   };
 
   return (
-    <input
+    <TextInput
+      id={id}
       type="password"
       value={value}
       onChange={handleChange}
@@ -53,7 +53,7 @@ export default function MaskedSecretInput({ maskedValue, placeholder, onChange }
       onBlur={handleBlur}
       onKeyDown={handleKeyDown}
       placeholder={maskedValue ? '(change to update)' : placeholder}
-      className={`${INPUT_CLASS} font-mono`}
+      className="font-mono"
       autoComplete="off"
     />
   );

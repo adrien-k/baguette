@@ -33,7 +33,7 @@ export default function RepositoriesStep({
     setAdding(true);
     setAddResult(null);
     try {
-      const result = await reposService.create({ fullName: selectedRepo });
+      const result = await reposService.create({ full_name: selectedRepo });
       setSelectedRepo('');
       setAddResult(result);
       await refetchRepos();

@@ -7,8 +7,7 @@ runs:
       uses: actions/setup-node@v4
       with:
         node-version: '24.22.1'
-        cache: 'npm'
-        cache-dependency-path: package-lock.json
+        cache: npm
 
     - name: Install dependencies
       env:

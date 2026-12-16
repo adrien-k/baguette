@@ -2,7 +2,8 @@ import http from 'http';
 import { PassThrough } from 'stream';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { DevProxy } from '../dev-proxy.js';
-import { signProxyToken } from '../preview.js';
+import { signProxyCookie, signProxyToken, verifyProxyCookie } from '../preview.js';
+import { signSessionCookie } from '../../lib/session-cookie.js';
 import { Task, HEARTBEAT_INTERVAL_MS } from '../task.js';
 
 describe('DevProxy._proxyRequest keep-alive', () => {
@@ -224,21 +225,22 @@ describe('DevProxy approved-user gating', () => {
   }
 
   /** Handler stub that matches every host and would dispatch (render returns true). */
-  function stubHandlerClass({ allowIpPublicAccess } = {}) {
+  function stubHandlerClass({ allowIpPublicAccess, host = 'session-abcd.example.com' } = {}) {
     return class {
       constructor(app, req) {
         this.app = app;
         this.req = req;
+        this.host = (req?.headers?.host || host).split(':')[0];
         if (allowIpPublicAccess) this.allowIpPublicAccess = allowIpPublicAccess;
       }
       isValidHost() {
         return true;
       }
       get key() {
-        return 'k';
+        return this.host;
       }
       get subdomain() {
-        return 'k';
+        return this.host.split('.')[0];
       }
       async allowUser() {
         return true;
@@ -296,35 +298,68 @@ describe('DevProxy approved-user gating', () => {
     };
   }
 
-  it('/_baguette/auth sets the proxy cookie for an approved token holder', async () => {
+  it('/_baguette/auth sets a host-bound proxy cookie for an approved token holder', async () => {
+    const host = 'session-abcd.example.com';
     const proxy = new DevProxy(appWithUsers({ 7: { id: 7, status: 'approved' } }), [
-      stubHandlerClass(),
+      stubHandlerClass({ host }),
     ]);
     const req = {
       path: '/_baguette/auth',
-      query: { sign: signProxyToken(7) },
-      signedCookies: {},
-      headers: {},
-      url: '/',
+      query: { sign: signProxyToken(7, host) },
+      cookies: {},
+      headers: { host },
+      url: '/_baguette/auth',
     };
     const res = middlewareRes();
 
     await proxy.middleware(req, res, () => {});
 
-    expect(res.cookie).toHaveBeenCalledWith('baguette_proxy', '7', expect.any(Object));
+    expect(res.cookie).toHaveBeenCalledWith(
+      'baguette_proxy',
+      expect.any(String),
+      expect.objectContaining({
+        signed: false,
+        httpOnly: true,
+        sameSite: 'lax',
+      })
+    );
+    const cookieVal = res.cookie.mock.calls[0][1];
+    expect(verifyProxyCookie(cookieVal, host)).toBe('7');
+    expect(verifyProxyCookie(cookieVal, 'code.example.com')).toBeNull();
     expect(res.redirectedTo).toBe('/');
   });
 
-  it('/_baguette/auth rejects a token for an unapproved user without setting a cookie', async () => {
-    const proxy = new DevProxy(appWithUsers({ 8: { id: 8, status: 'pending' } }), [
+  it('/_baguette/auth rejects a token minted for a different host', async () => {
+    const proxy = new DevProxy(appWithUsers({ 7: { id: 7, status: 'approved' } }), [
       stubHandlerClass(),
     ]);
     const req = {
       path: '/_baguette/auth',
-      query: { sign: signProxyToken(8) },
-      signedCookies: {},
-      headers: {},
-      url: '/',
+      query: { sign: signProxyToken(7, 'session-other.example.com') },
+      cookies: {},
+      headers: { host: 'session-abcd.example.com' },
+      url: '/_baguette/auth',
+    };
+    const res = middlewareRes();
+    const next = vi.fn();
+
+    await proxy.middleware(req, res, next);
+
+    expect(res.cookie).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
+  });
+
+  it('/_baguette/auth rejects a token for an unapproved user without setting a cookie', async () => {
+    const host = 'session-abcd.example.com';
+    const proxy = new DevProxy(appWithUsers({ 8: { id: 8, status: 'pending' } }), [
+      stubHandlerClass({ host }),
+    ]);
+    const req = {
+      path: '/_baguette/auth',
+      query: { sign: signProxyToken(8, host) },
+      cookies: {},
+      headers: { host },
+      url: '/_baguette/auth',
     };
     const res = middlewareRes();
 
@@ -339,15 +374,16 @@ describe('DevProxy approved-user gating', () => {
   });
 
   it('/_baguette/auth rejects a revoked user with revoked copy and no cookie', async () => {
+    const host = 'session-abcd.example.com';
     const proxy = new DevProxy(appWithUsers({ 9: { id: 9, status: 'revoked' } }), [
-      stubHandlerClass(),
+      stubHandlerClass({ host }),
     ]);
     const req = {
       path: '/_baguette/auth',
-      query: { sign: signProxyToken(9) },
-      signedCookies: {},
-      headers: {},
-      url: '/',
+      query: { sign: signProxyToken(9, host) },
+      cookies: {},
+      headers: { host },
+      url: '/_baguette/auth',
     };
     const res = middlewareRes();
 
@@ -359,5 +395,212 @@ describe('DevProxy approved-user gating', () => {
       expect.objectContaining({ title: 'Account access revoked' })
     );
     expect(res.cookie).not.toHaveBeenCalled();
+  });
+
+  it('rejects a baguette_proxy cookie minted for another subdomain and rejects Cookie: userId=...', async () => {
+    const proxy = new DevProxy(appWithUsers({ 7: { id: 7, status: 'approved' } }), [
+      stubHandlerClass(),
+    ]);
+    const abcdCookie = signProxyCookie('7', 'session-abcd.example.com', 60_000);
+
+    // Works on matching host
+    const okRes = middlewareRes();
+    await proxy.middleware(
+      {
+        path: '/',
+        method: 'GET',
+        url: '/',
+        headers: { host: 'session-abcd.example.com', cookie: `baguette_proxy=${abcdCookie}` },
+      },
+      okRes,
+      () => {}
+    );
+    expect(okRes.redirectedTo).toBeNull();
+
+    // Fails on code.<domain>
+    const codeRes = middlewareRes();
+    await proxy.middleware(
+      {
+        path: '/',
+        method: 'GET',
+        url: '/',
+        headers: { host: 'code.example.com', cookie: `baguette_proxy=${abcdCookie}` },
+      },
+      codeRes,
+      () => {}
+    );
+    expect(codeRes.redirectedTo).toContain('/auth/proxy?service=code');
+
+    // Fails on session-efgh.<domain>
+    const efghRes = middlewareRes();
+    await proxy.middleware(
+      {
+        path: '/',
+        method: 'GET',
+        url: '/',
+        headers: { host: 'session-efgh.example.com', cookie: `baguette_proxy=${abcdCookie}` },
+      },
+      efghRes,
+      () => {}
+    );
+    expect(efghRes.redirectedTo).toContain('/auth/proxy?service=session-efgh');
+
+    // Rejects Cookie: userId=... (main app cookie)
+    const userIdRes = middlewareRes();
+    await proxy.middleware(
+      {
+        path: '/',
+        method: 'GET',
+        url: '/',
+        headers: { host: 'session-abcd.example.com', cookie: 'userId=s%3A7.fakesig' },
+      },
+      userIdRes,
+      () => {}
+    );
+    expect(userIdRes.redirectedTo).toContain('/auth/proxy?service=session-abcd');
+  });
+
+  it('rejects cross-subdomain baguette_proxy and userId cookies on WebSocket upgrades', () => {
+    const proxy = new DevProxy({}, []);
+    const abcdCookie = signProxyCookie('7', 'session-abcd.example.com', 60_000);
+
+    expect(
+      proxy._getWsCookieUserId(
+        { headers: { cookie: `baguette_proxy=${abcdCookie}` } },
+        'session-abcd.example.com'
+      )
+    ).toBe('7');
+    expect(
+      proxy._getWsCookieUserId(
+        { headers: { cookie: `baguette_proxy=${abcdCookie}` } },
+        'code.example.com'
+      )
+    ).toBeNull();
+    expect(
+      proxy._getWsCookieUserId(
+        { headers: { cookie: `baguette_proxy=${abcdCookie}` } },
+        'session-efgh.example.com'
+      )
+    ).toBeNull();
+    expect(
+      proxy._getWsCookieUserId(
+        { headers: { cookie: 'userId=s%3A7.fakesig' } },
+        'session-abcd.example.com'
+      )
+    ).toBeNull();
+  });
+});
+
+describe('DevProxy upstream cookie stripping', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('strips baguette_proxy and host-signed session cookies from upstream HTTP while preserving nested sessions', () => {
+    const proxy = new DevProxy({}, []);
+    const requestSpy = vi.spyOn(http, 'request').mockImplementation(() => new PassThrough());
+    const hostUserId = signSessionCookie({ userId: 7, sessionId: 'host-sess', maxAgeMs: 60_000 });
+
+    const req = new PassThrough();
+    req.url = '/app';
+    req.method = 'GET';
+    req.headers = {
+      host: 'session-abcd.example.com',
+      cookie: `baguette_proxy=secret; app_sid=keepme; baguette_session=${hostUserId}; theme=dark`,
+    };
+    const res = new PassThrough();
+    res.socket = {};
+
+    proxy._proxyRequest(req, res, 3000, '127.0.0.1');
+
+    expect(requestSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          cookie: 'app_sid=keepme; theme=dark',
+        }),
+      }),
+      expect.any(Function)
+    );
+  });
+
+  it('forwards a nested Baguette baguette_session cookie that this host did not sign', () => {
+    const proxy = new DevProxy({}, []);
+    const requestSpy = vi.spyOn(http, 'request').mockImplementation(() => new PassThrough());
+    const nestedUserId =
+      'eyJ1IjoiMSIsInMiOiJuZXN0ZWQtc2VzcyIsImUiOjQ5MTMzNjM3NjJ9.not-this-host-hmac';
+
+    const req = new PassThrough();
+    req.url = '/auth/me';
+    req.method = 'GET';
+    req.headers = {
+      host: 'session-abcd.example.com',
+      cookie: `baguette_proxy=secret; baguette_session=${nestedUserId}`,
+    };
+    const res = new PassThrough();
+    res.socket = {};
+
+    proxy._proxyRequest(req, res, 3000, '127.0.0.1');
+
+    expect(requestSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          cookie: `baguette_session=${nestedUserId}`,
+        }),
+      }),
+      expect.any(Function)
+    );
+  });
+
+  it('omits the cookie header on upstream HTTP requests if empty after stripping', () => {
+    const proxy = new DevProxy({}, []);
+    const requestSpy = vi.spyOn(http, 'request').mockImplementation(() => new PassThrough());
+    const hostUserId = signSessionCookie({ userId: 7, sessionId: 'host-sess', maxAgeMs: 60_000 });
+
+    const req = new PassThrough();
+    req.url = '/app';
+    req.method = 'GET';
+    req.headers = {
+      host: 'session-abcd.example.com',
+      cookie: `baguette_proxy=secret; baguette_session=${hostUserId}`,
+    };
+    const res = new PassThrough();
+    res.socket = {};
+
+    proxy._proxyRequest(req, res, 3000, '127.0.0.1');
+
+    const sentHeaders = requestSpy.mock.calls[0][0].headers;
+    expect('cookie' in sentHeaders).toBe(false);
+  });
+
+  it('strips baguette_proxy and host-signed userId from upstream WebSocket upgrades while preserving other cookies', () => {
+    const proxy = new DevProxy({}, []);
+    const requestSpy = vi.spyOn(http, 'request').mockImplementation(() => {
+      const req = new PassThrough();
+      req.end = () => {};
+      return req;
+    });
+    const hostUserId = signSessionCookie({ userId: 7, sessionId: 'host-sess', maxAgeMs: 60_000 });
+
+    const req = {
+      url: '/ws',
+      method: 'GET',
+      headers: {
+        host: 'session-abcd.example.com',
+        cookie: `baguette_session=${hostUserId}; ws_token=abc123; baguette_proxy=secret`,
+      },
+    };
+    const socket = new PassThrough();
+    socket.destroy = vi.fn();
+
+    proxy._proxyUpgrade(req, socket, Buffer.alloc(0), 3000, '127.0.0.1');
+
+    expect(requestSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          cookie: 'ws_token=abc123',
+        }),
+      }),
+      expect.any(Function)
+    );
   });
 });

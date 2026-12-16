@@ -13,6 +13,16 @@ function joinClasses(...parts) {
   return parts.filter(Boolean).join(' ');
 }
 
+function resolveMenuAddon(options, disabled, builtMenuAddon) {
+  if (options == null) return builtMenuAddon;
+  if (isValidElement(options)) {
+    return cloneElement(options, {
+      disabled: disabled || Boolean(options.props.disabled),
+    });
+  }
+  return options;
+}
+
 /**
  * Primary action with an optional caret menu (split button).
  * Brand fill, divider, and rounding are applied internally; pass className /
@@ -43,14 +53,7 @@ export default function ButtonWithOptions({
       />
     ) : null;
 
-  const menuAddon =
-    options != null
-      ? isValidElement(options)
-        ? cloneElement(options, {
-            disabled: disabled || Boolean(options.props.disabled),
-          })
-        : options
-      : builtMenuAddon;
+  const menuAddon = resolveMenuAddon(options, disabled, builtMenuAddon);
 
   const hasMenu = Boolean(menuAddon);
   const primaryClass = joinClasses(

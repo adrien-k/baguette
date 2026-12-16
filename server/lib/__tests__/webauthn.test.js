@@ -3,8 +3,6 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { feathers } from 'feathers';
-import { sign } from 'cookie-signature';
-import { stringifySetCookie } from 'cookie';
 import { createTestDb } from '../../test-utils/db.js';
 
 vi.mock('../../config.js', async (importOriginal) => {
@@ -36,7 +34,12 @@ import { registerUsersService } from '../../services/feathers/users.service.js';
 import {
   WEBAUTHN_CHALLENGE_COOKIE,
   buildPasskeyChallengeSetCookie,
+  buildPasskeyChallengeClearCookie,
+  clearConsumedWebAuthnChallenges,
   readPasskeyChallengeCookie,
+  verifyInvitePasskeyRegistration,
+  verifyPasskeyAuthentication,
+  verifyPasskeyRegistration,
 } from '../webauthn.js';
 import { mountAgentConfigs } from '../../test-utils/agent-sdks.js';
 
@@ -57,6 +60,7 @@ let user;
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  clearConsumedWebAuthnChallenges();
   await db('user_passkeys').delete();
   await db('users').delete();
   const [id] = await db('users').insert({
@@ -106,19 +110,11 @@ describe('passkey challenge cookie', () => {
 
 describe('users passkeyRegisterOptions / passkeyRegisterVerify', () => {
   it('inserts a passkey after verify', async () => {
-    const challengeHeader = stringifySetCookie({
-      name: WEBAUTHN_CHALLENGE_COOKIE,
-      value: `s:${sign(
-        JSON.stringify({
-          c: 'reg-challenge-b64',
-          p: 'register',
-          u: user.id,
-          exp: Date.now() + 60_000,
-        }),
-        'test-encryption-key-at-least-32-chars'
-      )}`,
-      path: '/',
-    });
+    const challengeHeader = buildPasskeyChallengeSetCookie({
+      challenge: 'reg-challenge-b64',
+      purpose: 'register',
+      userId: user.id,
+    }).split(';')[0];
 
     const options = await app.service('users').passkeyRegisterOptions({}, params(user));
     expect(options.challenge).toBe('reg-challenge-b64');
@@ -167,19 +163,11 @@ describe('users passkeyRegisterOptions / passkeyRegisterVerify', () => {
   });
 
   it('patches username when provided on verify', async () => {
-    const challengeHeader = stringifySetCookie({
-      name: WEBAUTHN_CHALLENGE_COOKIE,
-      value: `s:${sign(
-        JSON.stringify({
-          c: 'reg-challenge-b64',
-          p: 'register',
-          u: user.id,
-          exp: Date.now() + 60_000,
-        }),
-        'test-encryption-key-at-least-32-chars'
-      )}`,
-      path: '/',
-    });
+    const challengeHeader = buildPasskeyChallengeSetCookie({
+      challenge: 'reg-challenge-b64',
+      purpose: 'register',
+      userId: user.id,
+    }).split(';')[0];
 
     await app
       .service('users')
@@ -241,5 +229,70 @@ describe('verifyPasskeyAuthentication (login)', () => {
 
     const row = await db('user_passkeys').where({ credential_id: 'login-cred' }).first();
     expect(row.counter).toBe(1);
+  });
+
+  it('rejects replay of a consumed webauthn_challenge cookie with NotAuthenticated', async () => {
+    await db('user_passkeys').insert({
+      user_id: user.id,
+      credential_id: 'replay-cred',
+      public_key: 'AQID',
+      counter: 0,
+    });
+
+    const cookieHeader = buildPasskeyChallengeSetCookie({
+      challenge: 'one-time-login-challenge',
+      purpose: 'login',
+    }).split(';')[0];
+
+    webauthnServerMock.verifyAuthenticationResponse.mockResolvedValue({
+      verified: true,
+      authenticationInfo: { newCounter: 1 },
+    });
+
+    await verifyPasskeyAuthentication(db, { id: 'replay-cred', response: {} }, cookieHeader);
+    await expect(
+      verifyPasskeyAuthentication(db, { id: 'replay-cred', response: {} }, cookieHeader)
+    ).rejects.toMatchObject({ name: 'NotAuthenticated' });
+  });
+
+  it('rejects replay of register and invite challenges with NotAuthenticated', async () => {
+    const regCookie = buildPasskeyChallengeSetCookie({
+      challenge: 'one-time-reg-challenge',
+      purpose: 'register',
+      userId: user.id,
+    }).split(';')[0];
+
+    await verifyPasskeyRegistration(db, user, { id: 'reg-cred', response: {} }, regCookie);
+    await expect(
+      verifyPasskeyRegistration(db, user, { id: 'reg-cred-2', response: {} }, regCookie)
+    ).rejects.toMatchObject({ name: 'NotAuthenticated' });
+
+    const inviteCookie = buildPasskeyChallengeSetCookie({
+      challenge: 'one-time-invite-challenge',
+      purpose: 'invite',
+      userId: user.id,
+      username: user.username,
+    }).split(';')[0];
+
+    await verifyInvitePasskeyRegistration({ id: 'inv-cred', response: {} }, inviteCookie, {
+      userId: user.id,
+      username: user.username,
+    });
+    await expect(
+      verifyInvitePasskeyRegistration({ id: 'inv-cred-2', response: {} }, inviteCookie, {
+        userId: user.id,
+        username: user.username,
+      })
+    ).rejects.toMatchObject({ name: 'NotAuthenticated' });
+  });
+
+  it('omits Secure attribute on http:// PUBLIC_HOST for challenge cookies', () => {
+    const setCookie = buildPasskeyChallengeSetCookie({
+      challenge: 'http-challenge',
+      purpose: 'login',
+    });
+    const clearCookie = buildPasskeyChallengeClearCookie();
+    expect(setCookie).not.toContain('Secure');
+    expect(clearCookie).not.toContain('Secure');
   });
 });

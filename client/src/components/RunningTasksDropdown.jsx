@@ -1,13 +1,21 @@
 import { useState, useMemo } from 'react';
 import { Square, Terminal } from 'lucide-react';
 import { tasksService } from '../feathers.js';
+import { toastError } from '../utils/toastError.jsx';
 import { useGetTasks } from '../hooks/useGetTasks.js';
 import { useSessionsContext } from '../context/SessionsContext.jsx';
 import TaskLogModal from './TaskLogModal.jsx';
 import TaskDockerIcon from './TaskDockerIcon.jsx';
 import { repoDisplayName } from '../utils/repoDisplayName.js';
 import AnchoredMenu from './AnchoredMenu.jsx';
-import { DROPDOWN_PANEL_CLASS } from '../utils/dropdownPanel.js';
+import { DROPDOWN_PANEL_CLASS } from '../utils/ui.js';
+
+function keyEventFromNestedControl(event) {
+  const target = event.target;
+  if (!target || typeof target.closest !== 'function') return false;
+  const control = target.closest('button, a, input, textarea, select');
+  return Boolean(control) && control !== event.currentTarget;
+}
 
 export default function RunningTasksDropdown() {
   const { tasks: runningTasks } = useGetTasks({ status: 'running' });
@@ -40,8 +48,12 @@ export default function RunningTasksDropdown() {
       .map(([key, group]) => ({ key, ...group }));
   }, [runningTasks, sessionById]);
 
-  const handleKill = (taskId) => {
-    tasksService.kill(taskId);
+  const handleKill = async (taskId) => {
+    try {
+      await tasksService.kill(taskId);
+    } catch (err) {
+      toastError('Failed to stop task', err);
+    }
   };
 
   const handleKillFromDropdown = (e, taskId) => {
@@ -105,7 +117,15 @@ export default function RunningTasksDropdown() {
                   return (
                     <div
                       key={task.id}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => openModal(task.id)}
+                      onKeyDown={(event) => {
+                        if (keyEventFromNestedControl(event)) return;
+                        if (event.key !== 'Enter' && event.key !== ' ') return;
+                        event.preventDefault();
+                        openModal(task.id);
+                      }}
                       className="px-3 py-2.5 border-b border-line last:border-b-0 cursor-pointer hover:bg-control/60 transition-colors"
                     >
                       <div className="flex items-center justify-between gap-2 min-w-0">
@@ -128,6 +148,8 @@ export default function RunningTasksDropdown() {
                           )}
                         </div>
                         <button
+                          type="button"
+                          aria-label="Stop task"
                           onClick={(e) => handleKillFromDropdown(e, task.id)}
                           className="text-danger hover:text-danger opacity-60 hover:opacity-100 transition-all shrink-0"
                           title="Stop"

@@ -186,15 +186,31 @@ export const DOCKER_CONTAINER_STRUCTURED_KEYS = new Set([
 export const DOCKER_CONTAINER_RUN_OPTION_CANONICAL = new Set([
   'cap_add',
   'cap_drop',
+  'devices',
   'entrypoint',
   'env_file',
   'memory',
   'mount',
+  'pid',
   'privileged',
   'security_opt',
   'shm_size',
   'user',
   'volumes',
+]);
+
+/**
+ * High-risk `docker run` options blocked by default for untrusted repositories.
+ * Operators can opt in via `ALLOW_PRIVILEGED_DOCKER_CONFIG=true` (or `1`).
+ */
+export const PRIVILEGED_DOCKER_RUN_OPTIONS = new Set([
+  'privileged',
+  'cap_add',
+  'security_opt',
+  'volumes',
+  'mount',
+  'devices',
+  'device',
 ]);
 
 /** Recognized YAML key spellings for extra `container` fields (for docs and validation). */
@@ -237,7 +253,34 @@ function canonicalDockerRunOptionKey(key) {
 /** Docker CLI flag for a canonical snake_case option key (`cap_add` → `--cap-add`). */
 function dockerRunOptionFlag(key) {
   if (key === 'volumes') return '-v';
+  if (key === 'devices') return '--device';
   return `--${key.replace(/_/g, '-')}`;
+}
+
+function isPrivilegedDockerConfigAllowed() {
+  const val = process.env.ALLOW_PRIVILEGED_DOCKER_CONFIG;
+  return val === 'true' || val === '1';
+}
+
+function hasNonEmptyOptionValue(value) {
+  if (Array.isArray(value)) {
+    return value.some((item) => item != null && item !== '');
+  }
+  return value != null && value !== false && value !== '';
+}
+
+function isRootDockerUser(value) {
+  const items = Array.isArray(value) ? value : [value];
+  return items.some((item) => {
+    if (item == null || item === '') return false;
+    const [uid] = String(item).trim().split(':');
+    return uid === '0' || uid.toLowerCase() === 'root';
+  });
+}
+
+function isHostPidOption(value) {
+  const items = Array.isArray(value) ? value : [value];
+  return items.some((item) => item != null && String(item).trim().toLowerCase() === 'host');
 }
 
 function isSupportedContainerRunOptionKey(key) {
@@ -277,6 +320,7 @@ export function normalizeDockerRunOptions(options, keyPrefix = 'container') {
   if (typeof options !== 'object' || Array.isArray(options)) {
     throw new Error(`${keyPrefix} run options must be an object`);
   }
+  const allowPrivileged = isPrivilegedDockerConfigAllowed();
   const args = [];
   for (const [key, value] of Object.entries(options)) {
     const flag = canonicalDockerRunOptionKey(key);
@@ -284,6 +328,24 @@ export function normalizeDockerRunOptions(options, keyPrefix = 'container') {
       throw new Error(`${keyPrefix}.${key} is managed by Baguette and cannot be set`);
     }
     if (value === false || value == null) continue;
+
+    if (!allowPrivileged) {
+      if (PRIVILEGED_DOCKER_RUN_OPTIONS.has(flag) && hasNonEmptyOptionValue(value)) {
+        throw new Error(
+          `${keyPrefix}.${key} is a privileged Docker option and is blocked by default. Set ALLOW_PRIVILEGED_DOCKER_CONFIG=true to allow it.`
+        );
+      }
+      if (flag === 'pid' && isHostPidOption(value)) {
+        throw new Error(
+          `${keyPrefix}.${key}="host" is a privileged Docker option and is blocked by default. Set ALLOW_PRIVILEGED_DOCKER_CONFIG=true to allow it.`
+        );
+      }
+      if (flag === 'user' && isRootDockerUser(value)) {
+        throw new Error(
+          `${keyPrefix}.${key} running as root is a privileged Docker option and is blocked by default. Set ALLOW_PRIVILEGED_DOCKER_CONFIG=true to allow it.`
+        );
+      }
+    }
 
     if (DOCKER_BOOLEAN_RUN_OPTIONS.has(flag)) {
       if (value === true) args.push(dockerRunOptionFlag(flag));

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { Spinner } from '../../components/Spinner.jsx';
 import { useQueryClient } from '@tanstack/react-query';
 import { Download, File as FileIcon, Trash2, Upload } from 'lucide-react';
 import { sessionFilesService } from '../../feathers.js';
@@ -92,6 +93,64 @@ function FileRow({ file, canDelete, deleting, onDelete }) {
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+function sessionFileList({
+  loading,
+  files,
+  agentFiles,
+  userFiles,
+  canModify,
+  deletingId,
+  handleDelete,
+}) {
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <Spinner label="Loading files" />
+      </div>
+    );
+  }
+  if (files.length === 0) {
+    return <p className="py-6 text-center text-xs text-faint">No files in this session yet.</p>;
+  }
+  return (
+    <div className="space-y-6">
+      {agentFiles.length > 0 && (
+        <section className="space-y-2">
+          <h3 className={SECTION_HEADING_CLASS}>Ready for download ({agentFiles.length})</h3>
+          <div className="space-y-2">
+            {agentFiles.map((file) => (
+              <FileRow
+                key={file.id}
+                file={file}
+                canDelete={canModify}
+                deleting={deletingId === file.id}
+                onDelete={handleDelete}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {userFiles.length > 0 && (
+        <section className="space-y-2">
+          <h3 className={SECTION_HEADING_CLASS}>Uploaded by you ({userFiles.length})</h3>
+          <div className="space-y-2">
+            {userFiles.map((file) => (
+              <FileRow
+                key={file.id}
+                file={file}
+                canDelete={canModify}
+                deleting={deletingId === file.id}
+                onDelete={handleDelete}
+              />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
@@ -228,49 +287,15 @@ export default function SessionFilesView({ session, readonly = false }) {
           </div>
         )}
 
-        {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="h-5 w-5 animate-spin rounded-full border-2 border-strong border-t-secondary" />
-          </div>
-        ) : files.length === 0 ? (
-          <p className="py-6 text-center text-xs text-faint">No files in this session yet.</p>
-        ) : (
-          <div className="space-y-6">
-            {agentFiles.length > 0 && (
-              <section className="space-y-2">
-                <h3 className={SECTION_HEADING_CLASS}>Ready for download ({agentFiles.length})</h3>
-                <div className="space-y-2">
-                  {agentFiles.map((file) => (
-                    <FileRow
-                      key={file.id}
-                      file={file}
-                      canDelete={canModify}
-                      deleting={deletingId === file.id}
-                      onDelete={handleDelete}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {userFiles.length > 0 && (
-              <section className="space-y-2">
-                <h3 className={SECTION_HEADING_CLASS}>Uploaded by you ({userFiles.length})</h3>
-                <div className="space-y-2">
-                  {userFiles.map((file) => (
-                    <FileRow
-                      key={file.id}
-                      file={file}
-                      canDelete={canModify}
-                      deleting={deletingId === file.id}
-                      onDelete={handleDelete}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
-        )}
+        {sessionFileList({
+          loading,
+          files,
+          agentFiles,
+          userFiles,
+          canModify,
+          deletingId,
+          handleDelete,
+        })}
       </div>
     </div>
   );

@@ -12,7 +12,7 @@ function optionLabel(entry) {
   return entry.fullTitle || entry.title || entry.id;
 }
 
-export default function AgentConfigLogoPicker({ sdk, value, onChange, disabled = false }) {
+export default function AgentConfigLogoPicker({ sdk, value, onChange, disabled = false, id }) {
   const options = useMemo(() => {
     const sdkLabel = formatAgentSdkDisplayName(sdk);
     return [
@@ -46,6 +46,7 @@ export default function AgentConfigLogoPicker({ sdk, value, onChange, disabled =
 
   return (
     <SearchableSelect
+      id={id}
       value={selectValue}
       onChange={(next) => onChange(next === SDK_DEFAULT_LOGO_OPTION ? null : next)}
       options={options}

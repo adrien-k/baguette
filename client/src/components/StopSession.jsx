@@ -32,6 +32,7 @@ export default function StopSession({ session }) {
       onClick={handleClick}
       disabled={stopping}
       title="Stop"
+      aria-label="Stop"
       className={COMPOSER_STOP_BUTTON_CLASS}
     >
       <Square className="w-3.5 h-3.5 fill-current" />

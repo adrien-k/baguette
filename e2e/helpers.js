@@ -243,6 +243,9 @@ export async function startMockBuilderSession(
   await waitForMockModelPicker(page);
   if (options.shared) {
     const sharedSwitch = page.getByRole('switch', { name: 'Shared' });
+    if (!(await sharedSwitch.isVisible().catch(() => false))) {
+      await page.getByRole('button', { name: /Advanced options/i }).click();
+    }
     await expect(sharedSwitch).toBeVisible({ timeout: 15_000 });
     if ((await sharedSwitch.getAttribute('aria-checked')) !== 'true') {
       await sharedSwitch.click();

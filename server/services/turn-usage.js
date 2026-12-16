@@ -19,6 +19,8 @@
  * negative.
  */
 
+import { evaluateSpendBudgets } from './spend-budget.js';
+
 /** A turn's token totals, keyed by `usage` table column name. */
 export function emptyTurnUsage() {
   return {
@@ -126,4 +128,113 @@ export function diffModelUsage(prevModels = {}, nextModels = {}) {
   }
 
   return turn;
+}
+
+/** Last alert signature per session, so identical threshold alerts are not repeated. */
+const lastBudgetAlertBySession = new Map();
+
+export function resetBudgetAlertDedupe() {
+  lastBudgetAlertBySession.clear();
+}
+
+function levelRank(level) {
+  if (level === 'exceeded') return 2;
+  if (level === 'warning') return 1;
+  return 0;
+}
+
+function scopeLevel(pct, alertPct) {
+  if (pct >= 100) return 'exceeded';
+  if (pct >= alertPct) return 'warning';
+  return 'ok';
+}
+
+function alertSignature(payload) {
+  const names = (payload.scopes || []).map((scope) => scope.scope).sort();
+  return `${payload.level}:${names.join(',')}`;
+}
+
+/** @returns {boolean} true when this payload should be emitted */
+function claimBudgetAlert(payload) {
+  const sessionId = payload?.session_id;
+  if (sessionId == null) return false;
+  const signature = alertSignature(payload);
+  if (lastBudgetAlertBySession.get(sessionId) === signature) return false;
+  lastBudgetAlertBySession.set(sessionId, signature);
+  return true;
+}
+
+function clearBudgetAlertDedupe(sessionId) {
+  lastBudgetAlertBySession.delete(sessionId);
+}
+
+/**
+ * Scopes whose level rose because this turn's `costUsd` was added
+ * (ok → warning, ok → exceeded, or warning → exceeded).
+ */
+function crossedBudgetScopes(snapshot, costUsd) {
+  const alertPct = snapshot?.budget_alert_pct ?? 80;
+  const cost = Number(costUsd) || 0;
+  const active = [...(snapshot?.exceeded_scopes ?? []), ...(snapshot?.warnings ?? [])];
+  const crossed = [];
+  for (const scope of active) {
+    const beforeSpent = Math.max(0, (Number(scope.spent_usd) || 0) - cost);
+    const limit = Number(scope.limit_usd) || 0;
+    const beforePct = limit > 0 ? (beforeSpent / limit) * 100 : 0;
+    const before = scopeLevel(beforePct, alertPct);
+    const after = scopeLevel(scope.pct, alertPct);
+    if (levelRank(after) > levelRank(before)) crossed.push(scope);
+  }
+  return crossed;
+}
+
+function budgetAlertPayload(snapshot, level) {
+  const scopes =
+    level === 'exceeded'
+      ? [...(snapshot.exceeded_scopes ?? []), ...(snapshot.warnings ?? [])]
+      : [...(snapshot.warnings ?? [])];
+  return {
+    session_id: snapshot.session_id,
+    user_id: snapshot.user_id ?? null,
+    level,
+    scopes,
+    session_spent_usd: snapshot.session_spent_usd ?? 0,
+    session_limit_usd: snapshot.session_limit_usd ?? null,
+    budget_alert_pct: snapshot.budget_alert_pct ?? 80,
+    code: level === 'exceeded' ? 'budget_exceeded' : 'budget_warning',
+  };
+}
+
+export function emitSessionBudgetAlert(app, payload) {
+  if (!claimBudgetAlert(payload)) return false;
+  const sessions = app?.service?.('sessions');
+  if (typeof sessions?.emit === 'function') sessions.emit('budget:alert', payload);
+  return true;
+}
+
+/**
+ * After a usage row is recorded, emit `budget:alert` when this turn's cost
+ * crosses `budget_alert_pct` or 100%. No-cost turns and repeat levels are silent.
+ */
+export async function emitBudgetAlertsAfterUsage(app, { session, costUsd = 0 } = {}) {
+  if (!app || !session?.id) return null;
+  const db = app.get('db');
+  const snapshot = await evaluateSpendBudgets(db, {
+    userId: session.user_id,
+    sessionId: session.id,
+    loopId: session.loop_id ?? null,
+  });
+  snapshot.session_id = session.id;
+  snapshot.user_id = session.user_id ?? null;
+  const crossed = crossedBudgetScopes(snapshot, costUsd);
+  if (crossed.length === 0) {
+    if (!snapshot.exceeded && snapshot.warnings.length === 0) {
+      clearBudgetAlertDedupe(session.id);
+    }
+    return null;
+  }
+  const level = snapshot.exceeded ? 'exceeded' : 'warning';
+  const payload = budgetAlertPayload(snapshot, level);
+  emitSessionBudgetAlert(app, payload);
+  return payload;
 }

@@ -91,6 +91,12 @@ function asInput(value: unknown): Dict {
   return isDict(value) ? value : {};
 }
 
+function firstNestedDict(primary: unknown, fallback: unknown): Dict {
+  if (isDict(primary)) return primary;
+  if (isDict(fallback)) return fallback;
+  return {};
+}
+
 function str(value: unknown, fallback = ''): string {
   if (value == null) return fallback;
   return String(value);
@@ -133,7 +139,7 @@ function unwrapMetaToolInput(canonicalName: string, inp: Dict): Dict {
   if (canonicalName !== 'mcp' && canonicalName !== 'call_mcp_tool') return inp;
   if (!mcpWrappedToolName(canonicalName, inp)) return inp;
   if (canonicalName === 'call_mcp_tool') {
-    const nested = isDict(inp.Arguments) ? inp.Arguments : isDict(inp.args) ? inp.args : {};
+    const nested = firstNestedDict(inp.Arguments, inp.args);
     const {
       ServerName: _sn,
       ToolName: _tn,
@@ -314,7 +320,7 @@ export function mapAcpToolArgs<K extends ToolCallKind>(
       return { plan: str(inp.plan ?? inp.planContent) } as ToolArgsByKind[K];
     case 'mcp': {
       if (canonical === 'mcp' || canonical === 'call_mcp_tool') {
-        const nested = isDict(inp.Arguments) ? inp.Arguments : isDict(inp.args) ? inp.args : {};
+        const nested = firstNestedDict(inp.Arguments, inp.args);
         const {
           toolName: toolNameField,
           ToolName: pascalToolName,

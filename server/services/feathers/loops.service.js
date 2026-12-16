@@ -1,6 +1,6 @@
 import { KnexService } from '@feathersjs/knex';
 import { BadRequest, NotFound } from 'feathers/errors';
-import { requireUser, scopeByUser, only } from './hooks.js';
+import { requireUser, scopeByUser, only, requireOwnRecord } from './hooks.js';
 import {
   attachOwners,
   scopeByOwnerOrShared,
@@ -19,6 +19,7 @@ import { postLastMessageLimitedLoopTurn } from '../loop-last-message-context.js'
 import { getPrimaryBuilderAgent } from '../agents-db.js';
 import { loadOwnedAgentConfig, resolveAgentConfigIdForRepoSdk } from '../agent-config-resolver.js';
 import { isLocalRepo } from '../../../shared/repo-origin.js';
+import { isApprovedUser } from '../../../shared/user-status.js';
 import { resolveSessionPrStatus } from '../session-pr-status.js';
 import { parseMcpServersMap } from '../mcp-server-config.js';
 import { sessionMcpServersColumn } from '../mcp-server-snapshot.js';
@@ -31,6 +32,43 @@ import {
   usageLimitFieldsError,
   applyUserDefaultUsageLimitsOnCreate,
 } from '../../lib/usage-limit.js';
+import {
+  coerceLoopBudgetPeriod,
+  coerceOptionalPositiveUsd,
+  evaluateSpendBudgets,
+  formatBudgetExceededMessage,
+} from '../spend-budget.js';
+
+/** Pause a loop when its own cap or the owner's daily/monthly cap is already spent. */
+async function pauseLoopIfBudgetExceeded(app, loop, params) {
+  const budget = await evaluateSpendBudgets(app.get('db'), {
+    userId: loop.user_id,
+    sessionId: loop.session_id ?? null,
+    loopId: loop.id,
+  });
+  const blocking = budget.exceeded_scopes.filter(
+    (scope) =>
+      scope.scope === 'loop' || scope.scope === 'user_daily' || scope.scope === 'user_monthly'
+  );
+  if (blocking.length === 0) return null;
+  const message = formatBudgetExceededMessage({ ...budget, exceeded_scopes: blocking });
+  await app.service('loops').patch(loop.id, { enabled: false, last_error: message }, params);
+  logger.warn({ loopId: loop.id, userId: loop.user_id }, message);
+  return { loop_id: loop.id, error: message };
+}
+
+function applyLoopBudgetFields(data) {
+  if ('max_budget_usd' in data) {
+    const parsed = coerceOptionalPositiveUsd(data.max_budget_usd, 'max_budget_usd');
+    if (parsed.error) throw new BadRequest(parsed.error);
+    if (!parsed.skip) data.max_budget_usd = parsed.value;
+  }
+  if ('budget_period' in data) {
+    const parsed = coerceLoopBudgetPeriod(data.budget_period);
+    if (parsed.error) throw new BadRequest(parsed.error);
+    if (!parsed.skip) data.budget_period = parsed.value;
+  }
+}
 
 /** Fields a client may set. Everything else (bookkeeping, user_id) is server-owned. */
 const WRITABLE_FIELDS = [
@@ -62,6 +100,8 @@ const WRITABLE_FIELDS = [
   'enabled',
   'session_id',
   'is_shared',
+  'max_budget_usd',
+  'budget_period',
 ];
 
 const SCHEDULE_FIELDS = [
@@ -132,9 +172,17 @@ class LoopsService extends KnexService {
 
     try {
       const user = await this.app.service('users').get(loop.user_id, {});
+      if (!isApprovedUser(user)) {
+        const skipped = 'Loop owner is not approved — skipped this occurrence';
+        logger.warn({ loopId: loop.id, userId: loop.user_id }, skipped);
+        await service.patch(loop.id, { last_error: skipped }, params);
+        return { loop_id: loop.id, skipped };
+      }
+      const budgetBlock = await pauseLoopIfBudgetExceeded(this.app, loop, params);
+      if (budgetBlock) return budgetBlock;
       const outcome = loop.single_session
         ? await this._runInTiedSession(loop, user)
-        : { sessionId: (await this._startSession(loop, user)).id };
+        : { session_id: (await this._startSession(loop, user)).id };
 
       if (outcome.skipped) {
         logger.info({ loopId: loop.id }, `Loop run skipped: ${outcome.skipped}`);
@@ -142,11 +190,11 @@ class LoopsService extends KnexService {
         return { loop_id: loop.id, skipped: outcome.skipped };
       }
 
-      const patch = { last_session_id: outcome.sessionId, last_error: null };
-      if (loop.single_session) patch.session_id = outcome.sessionId;
+      const patch = { last_session_id: outcome.session_id, last_error: null };
+      if (loop.single_session) patch.session_id = outcome.session_id;
       await service.patch(loop.id, patch, params);
-      logger.info({ loopId: loop.id, sessionId: outcome.sessionId }, 'Loop ran');
-      return { loop_id: loop.id, session_id: outcome.sessionId };
+      logger.info({ loopId: loop.id, sessionId: outcome.session_id }, 'Loop ran');
+      return { loop_id: loop.id, session_id: outcome.session_id };
     } catch (err) {
       logger.error({ err, loopId: loop.id }, 'Loop run failed');
       await service.patch(loop.id, { last_error: err.message ?? String(err) }, params);
@@ -172,7 +220,7 @@ class LoopsService extends KnexService {
    * `limit_context_to_last_message` is also set, the previous assistant message is carried
    * into the next turn.
    *
-   * Returns `{ sessionId }`, or `{ skipped }` when the session is mid-turn — piling a new run
+   * Returns `{ session_id }`, or `{ skipped }` when the session is mid-turn — piling a new run
    * onto a turn that has not finished would interleave two conversations.
    */
   async _runInTiedSession(loop, user) {
@@ -183,7 +231,7 @@ class LoopsService extends KnexService {
 
     // First run, or the session was archived/removed since: start one and tie the loop to it.
     if (!tied || tied.archived_at) {
-      return { sessionId: (await this._startSession(loop, user)).id };
+      return { session_id: (await this._startSession(loop, user)).id };
     }
     if (tied.status === 'provisioning' || tied.status === 'archiving') {
       return {
@@ -203,7 +251,7 @@ class LoopsService extends KnexService {
         { loopId: loop.id, sessionId: tied.id, prStatus },
         'Tied session PR is closed or merged — starting a new session'
       );
-      return { sessionId: (await this._startSession(loop, user)).id };
+      return { session_id: (await this._startSession(loop, user)).id };
     }
 
     const userParams = { user: { id: loop.user_id } };
@@ -212,7 +260,7 @@ class LoopsService extends KnexService {
     });
     const turnModel = turnModelCreateFields(loop);
     if (!builder) {
-      return { sessionId: (await this._startSession(loop, user)).id };
+      return { session_id: (await this._startSession(loop, user)).id };
     }
     // A loop whose model was switched to another agent SDK (e.g. its agent_config_id points
     // at a pi config) while tied to a session whose builder runs a different SDK would post
@@ -241,7 +289,7 @@ class LoopsService extends KnexService {
         userId: loop.user_id,
         includeLastMessage: !!loop.limit_context_to_last_message,
       });
-      return { sessionId: tied.id };
+      return { session_id: tied.id };
     }
     await agent.prepareTiedSessionLoopCompaction({
       sessionId: tied.id,
@@ -249,7 +297,7 @@ class LoopsService extends KnexService {
       identity,
       userParams,
     });
-    return { sessionId: tied.id };
+    return { session_id: tied.id };
   }
 }
 
@@ -468,8 +516,10 @@ async function normalizeAgentConfigOnLoopWrite(context) {
     const { ensureTestClaudeConfig, ensureTestPiConfig, insertTestAgentConfig } =
       await import('../../test-utils/agent-configs.js');
     if (sdkHint === 'mock') {
-      const { ensureMockAgentConfig } = await import('../../agent-sdks/mock/mock-agent-config.js');
-      configId = await ensureMockAgentConfig(db, userId);
+      const { registerAllSdkPlugins } = await import('../../agent-sdks/index.js');
+      const { ensureSdkDefaultConfig } = await import('../../agent-sdks/registry.js');
+      registerAllSdkPlugins();
+      configId = await ensureSdkDefaultConfig('mock', db, userId);
     } else if (sdkHint === 'pi') {
       configId = await ensureTestPiConfig(db, userId);
     } else if (sdkHint === 'cursor') {
@@ -515,6 +565,7 @@ function normalizeCreate(context) {
   if (!data.prompt?.trim()) throw new BadRequest('prompt is required');
   data.initial_message = data.initial_message?.trim() ? String(data.initial_message) : null;
   assertUsageLimitFields(data);
+  applyLoopBudgetFields(data);
 
   applySchedule(data, normalizeSchedulePayload(data));
   data.enabled = data.enabled === undefined ? true : !!data.enabled;
@@ -547,23 +598,33 @@ function normalizeCreate(context) {
 }
 
 /**
- * Verify ownership before patching or removing, and drop the SELECT builder `scopeByUser` left
- * on params — `_patch` would consume it for its UPDATE and then find no rows to return.
+ * `runNow(id)` puts the id on `context.data` (a number or string), not `context.id`.
+ * Patch/remove already set `context.id`. Also accept `{ id }` for object payloads.
  */
-async function requireOwnLoop(context) {
-  const userId = context.params.user?.id;
-  let loopId = context.id;
-  if (loopId == null && (typeof context.data === 'number' || typeof context.data === 'string')) {
-    loopId = context.data;
-    context.id = loopId;
+function loopRecordId(context) {
+  if (context.id != null) return context.id;
+  const data = context.data;
+  if (typeof data === 'number' || typeof data === 'string') {
+    context.id = data;
+    return data;
   }
-  if (loopId == null) throw new BadRequest('Loop id is required');
-  const loop = await context.app
-    .get('db')('loops')
-    .where(userId ? { id: loopId, user_id: userId } : { id: loopId })
-    .first();
-  if (!loop) throw new NotFound('Loop not found');
-  context.params.existingLoop = loop;
+  if (data != null && typeof data === 'object' && data.id != null) {
+    context.id = data.id;
+    return data.id;
+  }
+  return null;
+}
+
+const requireOwnedLoopRecord = requireOwnRecord({
+  table: 'loops',
+  notFoundMessage: 'Loop not found',
+  stashParam: 'existingLoop',
+  allowInternal: false,
+  idFrom: loopRecordId,
+});
+
+async function stashLoopSideEffects(context) {
+  const loop = context.params.existingLoop;
   context.params.was_shared = !!loop.is_shared;
   if (loop.repo_id) {
     context.params.loopRepo = await context.app
@@ -571,8 +632,28 @@ async function requireOwnLoop(context) {
       .where({ id: loop.repo_id })
       .first();
   }
-  delete context.params.knex;
   return context;
+}
+
+/**
+ * Verify ownership before patching, removing, or runNow, and drop the SELECT builder
+ * `scopeByUser` left on params — `_patch` would consume it for its UPDATE and then
+ * find no rows to return. Internal calls with no user still load the row by id so
+ * schedule bookkeeping can stash `existingLoop`.
+ */
+async function requireOwnLoop(context) {
+  const loopId = loopRecordId(context);
+  if (loopId == null) throw new BadRequest('Loop id is required');
+  const userId = context.params.user?.id;
+  if (userId == null) {
+    const loop = await context.app.get('db')('loops').where({ id: loopId }).first();
+    if (!loop) throw new NotFound('Loop not found');
+    context.params.existingLoop = loop;
+    delete context.params.knex;
+    return stashLoopSideEffects(context);
+  }
+  await requireOwnedLoopRecord(context);
+  return stashLoopSideEffects(context);
 }
 
 /**
@@ -597,6 +678,7 @@ function normalizePatch(context) {
     data.initial_message = data.initial_message?.trim() ? String(data.initial_message) : null;
   }
   assertUsageLimitFields(data);
+  applyLoopBudgetFields(data);
   for (const field of [
     'enabled',
     'create_new_branch',

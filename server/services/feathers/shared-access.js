@@ -69,37 +69,63 @@ export function scopeByOwnerOrShared(context) {
 }
 
 /**
- * External writes require owning the parent session. Collaborators may still
- * find/get (and create messages) on shared sessions via scopeByAccessibleSession.
- * When a row id is present, session_id always comes from that row so a payload
- * cannot spoof ownership by pointing at a session the caller owns.
+ * Session id for a write when the caller did not pass a custom resolver.
+ * A row id wins over `data.session_id` so a payload cannot point at a session
+ * the caller owns while mutating someone else's row. In-memory services (tasks)
+ * resolve through `service.getTask`.
  */
-export async function requireOwnSessionForWrite(context) {
-  if (!context.params?.provider) return context;
-  const userId = context.params.user?.id;
-  if (!userId) return context;
-
+async function defaultResolveSessionId(context) {
   const db = context.app.get('db');
   let rowId = context.id;
   if (rowId == null && (typeof context.data === 'number' || typeof context.data === 'string')) {
     rowId = context.data;
   }
-  let sessionId;
   if (rowId != null) {
     const table = context.service.options?.name;
     if (table) {
       const row = await db(table).where({ id: rowId }).select('session_id').first();
-      sessionId = row?.session_id;
-    } else if (typeof context.service.getTask === 'function') {
-      sessionId = context.service.getTask(rowId)?.session_id;
+      return row?.session_id;
     }
-  } else {
-    sessionId = context.data?.session_id;
+    if (typeof context.service.getTask === 'function') {
+      return context.service.getTask(rowId)?.session_id;
+    }
+    return undefined;
   }
-  if (sessionId == null) throw new NotFound('Session not found');
-  const session = await db('sessions').where({ id: sessionId, user_id: userId }).first();
-  if (!session) throw new NotFound('Session not found');
-  return context;
+  return context.data?.session_id;
+}
+
+/**
+ * External writes require owning the parent session. Collaborators may still
+ * find/get (and create messages) on shared sessions via scopeByAccessibleSession.
+ * `resolveSessionId` covers custom methods whose session is not `context.id`
+ * or `data.session_id` (agents `setPrimary({ agent_id })`). A null session id
+ * is always `NotFound` — returning early let shared-session collaborators through.
+ *
+ * @param {{ resolveSessionId?: (context: object) => unknown }} [options]
+ */
+export function createRequireOwnSessionForWrite({ resolveSessionId } = {}) {
+  const resolve = resolveSessionId ?? defaultResolveSessionId;
+  return async function requireOwnSessionForWriteHook(context) {
+    if (!context.params?.provider) return context;
+    const userId = context.params.user?.id;
+    if (!userId) return context;
+
+    const sessionId = await resolve(context);
+    if (sessionId == null) throw new NotFound('Session not found');
+    const session = await context.app
+      .get('db')('sessions')
+      .where({ id: sessionId, user_id: userId })
+      .first();
+    if (!session) throw new NotFound('Session not found');
+    return context;
+  };
+}
+
+const requireOwnSessionForWriteDefault = createRequireOwnSessionForWrite();
+
+/** Backwards-compatible hook used by messages, tasks, issues, and the other session children. */
+export async function requireOwnSessionForWrite(context) {
+  return requireOwnSessionForWriteDefault(context);
 }
 
 export async function scopeByAccessibleSession(context) {

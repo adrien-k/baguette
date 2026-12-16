@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import AnchoredMenu from './AnchoredMenu.jsx';
-import { DROPDOWN_PANEL_CLASS } from '../utils/dropdownPanel.js';
+import { DROPDOWN_PANEL_CLASS } from '../utils/ui.js';
 
 /**
  * @typedef {{ label: string, onSelect: () => void, disabled?: boolean, title?: string, danger?: boolean }} UserAccountActionItem

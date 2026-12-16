@@ -697,11 +697,16 @@ describe('SystemStats', () => {
     hostname: 'baguette-host',
     platform: 'linux',
     arch: 'x64',
-    uptimeSeconds: 93_784,
-    cpu: { count: 8, model: 'Test CPU', speedMhz: 3000 },
-    loadAvg: [0.5, 1.25, 2],
-    memory: { totalBytes: 16 * GB, freeBytes: 4 * GB, usedBytes: 12 * GB },
-    disk: { path: '/data', totalBytes: 100 * GB, freeBytes: 40 * GB, availableBytes: 35 * GB },
+    uptime_seconds: 93_784,
+    cpu: { count: 8, model: 'Test CPU', speed_mhz: 3000 },
+    load_avg: [0.5, 1.25, 2],
+    memory: { total_bytes: 16 * GB, free_bytes: 4 * GB, used_bytes: 12 * GB },
+    disk: {
+      path: '/data',
+      total_bytes: 100 * GB,
+      free_bytes: 40 * GB,
+      available_bytes: 35 * GB,
+    },
   };
 
   beforeEach(() => system.getSystemInfo.mockReset().mockReturnValue(info));
@@ -739,8 +744,8 @@ describe('SystemStats', () => {
   it('copes with an empty disk and with zero memory', async () => {
     system.getSystemInfo.mockReturnValue({
       ...info,
-      memory: { totalBytes: 0, freeBytes: 0, usedBytes: 0 },
-      disk: { path: '/', totalBytes: 0, freeBytes: 0, availableBytes: 0 },
+      memory: { total_bytes: 0, free_bytes: 0, used_bytes: 0 },
+      disk: { path: '/', total_bytes: 0, free_bytes: 0, available_bytes: 0 },
     });
     const out = await result(createSystemStatsTool());
     expect(out.memory.used_percent).toBe(0);

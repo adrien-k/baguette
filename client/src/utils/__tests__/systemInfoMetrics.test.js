@@ -13,15 +13,15 @@ describe('systemInfoMetrics', () => {
   });
 
   it('memoryUsedPercent', () => {
-    expect(memoryUsedPercent({ totalBytes: 100, usedBytes: 25 })).toBe(25);
+    expect(memoryUsedPercent({ total_bytes: 100, used_bytes: 25 })).toBe(25);
     expect(memoryUsedPercent(null)).toBe(null);
   });
 
   it('diskUsedPercent', () => {
-    expect(diskUsedPercent({ totalBytes: 200, availableBytes: 50 })).toBe(75);
+    expect(diskUsedPercent({ total_bytes: 200, available_bytes: 50 })).toBe(75);
   });
 
   it('cpuLoadPercent', () => {
-    expect(cpuLoadPercent({ cpu: { count: 4 }, loadAvg: [2, 1, 0.5] })).toBe(50);
+    expect(cpuLoadPercent({ cpu: { count: 4 }, load_avg: [2, 1, 0.5] })).toBe(50);
   });
 });

@@ -1,11 +1,19 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { sessionsService } from '../feathers.js';
 import { isGlobalSession } from '@baguette/shared/session-scope.js';
+import { sessionKeys } from '../queries/keys.js';
 import { useInvalidateOnSessionTurnComplete } from './useInvalidateOnSessionTurnComplete.js';
 import { useMarkSessionDiffStaleOnFileTools } from './useMarkSessionDiffStaleOnFileTools.js';
 import { scopeKeyOf } from '../utils/boundScope.js';
 
 /** @typedef {null | 'viewing' | 'background'} DiffStaleMode */
+
+function diffErrorMessage(error) {
+  if (!error) return null;
+  if (error.message) return error.message;
+  return 'Failed to load diff';
+}
 
 /**
  * Branch or single-commit diff text. Loads when the Diff tab is first opened (or commit
@@ -20,133 +28,140 @@ export function useSessionDiff(
 ) {
   const sessionId = session?.id;
   const skip = !sessionId || isGlobalSession(session ?? {});
-  const isSingleCommit = selectedCommit && selectedCommit !== 'all';
-  const [cache, setCache] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [staleMode, setStaleModeState] = useState(null);
+  const commitKey = selectedCommit || 'all';
+  const fileKey = selectedFile ?? '';
+  const scopeKey = skip ? '' : scopeKeyOf(sessionId, commitKey);
+
+  const [staleMode, setStaleMode] = useState(/** @type {DiffStaleMode} */ (null));
   const [refreshNonce, setRefreshNonce] = useState(0);
-  const enabledRef = useRef(enabled);
-  const staleModeRef = useRef(null);
+  const [heldNonce, setHeldNonce] = useState(0);
+  const [scopeEpoch, setScopeEpoch] = useState(scopeKey);
+  const [fileHints, setFileHints] = useState({
+    scopeKey,
+    fileByFile: false,
+    diffFile: /** @type {string | null} */ (null),
+  });
+  const appliedUpdateRef = useRef(0);
+
+  if (scopeEpoch !== scopeKey) {
+    setScopeEpoch(scopeKey);
+    setStaleMode(null);
+    setRefreshNonce(0);
+    setHeldNonce(0);
+    setFileHints({ scopeKey, fileByFile: false, diffFile: null });
+  }
+
+  const hintsForScope =
+    fileHints.scopeKey === scopeKey ? fileHints : { scopeKey, fileByFile: false, diffFile: null };
 
   const syncStaleMode = useCallback((/** @type {DiffStaleMode} */ mode) => {
-    staleModeRef.current = mode;
-    setStaleModeState(mode);
+    setStaleMode(mode);
   }, []);
 
-  const fetchKey = skip
-    ? null
-    : `${sessionId}:${selectedCommit}:${selectedFile ?? ''}:${refreshNonce}`;
-  const commitScopeKey = skip ? null : scopeKeyOf(sessionId, selectedCommit);
-
-  const liveCache = cache && cache.scopeKey === commitScopeKey ? cache : null;
-  const scopeMismatch = Boolean(sessionId) && !skip && cache != null && liveCache == null;
-  const hasFetched = liveCache !== null;
-  const stale = liveCache !== null && staleMode !== null;
-  const fileByFile = liveCache?.fileByFile ?? false;
-  const diffFile = liveCache?.diffFile ?? null;
-
   const markStale = useCallback(() => {
-    const mode = enabledRef.current ? 'viewing' : 'background';
+    setHeldNonce(refreshNonce);
+    const mode = enabled ? 'viewing' : 'background';
     syncStaleMode(mode);
-  }, [syncStaleMode]);
+  }, [enabled, refreshNonce, syncStaleMode]);
 
   useMarkSessionDiffStaleOnFileTools(sessionId, markStale);
   useInvalidateOnSessionTurnComplete(sessionId, markStale);
 
   useEffect(() => {
-    enabledRef.current = enabled;
-    if (!enabled && staleModeRef.current === 'viewing') {
-      syncStaleMode('background');
-    }
-  }, [enabled, syncStaleMode]);
+    if (!enabled && staleMode === 'viewing') syncStaleMode('background');
+  }, [enabled, staleMode, syncStaleMode]);
 
   useEffect(() => {
-    setCache(null);
-    setError(null);
-    syncStaleMode(null);
-    setRefreshNonce(0);
-    setLoading(false);
-  }, [sessionId, selectedCommit, syncStaleMode]);
+    appliedUpdateRef.current = 0;
+  }, [scopeKey]);
+
+  const holdViewingStale = staleMode === 'viewing' && refreshNonce === heldNonce;
+  const fetchEnabled = !skip && enabled && !holdViewingStale;
+
+  const query = useQuery({
+    queryKey: sessionKeys.diff(sessionId, commitKey, fileKey, refreshNonce),
+    enabled: fetchEnabled,
+    staleTime: Infinity,
+    retry: false,
+    placeholderData: (previousData, previousQuery) => {
+      if (!previousData) return undefined;
+      const previousKey = previousQuery?.queryKey;
+      if (!Array.isArray(previousKey)) return undefined;
+      if (previousKey[2] !== sessionKeys.diff(sessionId)[2]) return undefined;
+      if (previousKey[3] !== commitKey) return undefined;
+      return previousData;
+    },
+    queryFn: async () => {
+      const payload = { id: sessionId };
+      if (commitKey !== 'all') payload.commit = commitKey;
+      const effectiveFile =
+        selectedFile ?? (hintsForScope.fileByFile ? hintsForScope.diffFile : null);
+      if (hintsForScope.fileByFile && effectiveFile) {
+        payload.file_path = effectiveFile;
+        payload.file_by_file = true;
+      }
+      const res = await sessionsService.diff(payload);
+      return {
+        diff: res.diff || '',
+        fileByFile: !!res.file_by_file,
+        diffFile: res.file_path || null,
+      };
+    },
+  });
 
   useEffect(() => {
-    if (skip || !enabled) {
-      setLoading(false);
-      return;
-    }
-    // Stale cache while Diff tab stays open — keep until refresh; still fetch other keys.
-    if (staleModeRef.current === 'viewing' && hasFetched && fetchKey && cache?.key === fetchKey) {
-      setLoading(false);
-      return;
-    }
-    if (fetchKey && cache?.key === fetchKey && staleModeRef.current === null) {
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    const payload = { id: sessionId };
-    if (isSingleCommit) payload.commit = selectedCommit;
-    const knownFileByFile = liveCache?.fileByFile === true;
-    const effectiveFile = selectedFile ?? (knownFileByFile ? diffFile : null);
-    if (knownFileByFile && effectiveFile) {
-      payload.file_path = effectiveFile;
-      payload.file_by_file = true;
-    }
-    sessionsService
-      .diff(payload)
-      .then((res) => {
-        if (cancelled) return;
-        setCache({
-          key: fetchKey,
-          scopeKey: commitScopeKey,
-          diff: res.diff || '',
-          fileByFile: !!res.file_by_file,
-          diffFile: res.file_path || null,
-        });
-        syncStaleMode(null);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err.message || 'Failed to load diff');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
+    if (skip || !enabled || staleMode !== 'background') return;
+    setRefreshNonce((nonce) => (nonce === 0 ? 1 : nonce + 1));
+  }, [skip, enabled, staleMode, scopeKey]);
+
+  useEffect(() => {
+    if (!query.isSuccess || query.isPlaceholderData || !query.data) return;
+    const nextHints = {
+      scopeKey,
+      fileByFile: query.data.fileByFile,
+      diffFile: query.data.diffFile,
     };
+    setFileHints((prev) => {
+      if (
+        prev.scopeKey === nextHints.scopeKey &&
+        prev.fileByFile === nextHints.fileByFile &&
+        prev.diffFile === nextHints.diffFile
+      ) {
+        return prev;
+      }
+      return nextHints;
+    });
+    if (query.dataUpdatedAt === appliedUpdateRef.current) return;
+    appliedUpdateRef.current = query.dataUpdatedAt;
+    if (staleMode) syncStaleMode(null);
   }, [
-    skip,
-    sessionId,
-    enabled,
-    isSingleCommit,
-    selectedCommit,
-    selectedFile,
-    commitScopeKey,
-    fileByFile,
-    diffFile,
-    refreshNonce,
-    fetchKey,
+    query.isSuccess,
+    query.isPlaceholderData,
+    query.data,
+    query.dataUpdatedAt,
+    scopeKey,
     staleMode,
-    hasFetched,
-    cache,
     syncStaleMode,
-    // staleModeRef is synchronous; `staleMode` state retriggers this effect when marking stale.
   ]);
 
   const refresh = useCallback(() => {
-    setRefreshNonce((n) => (n === 0 ? 1 : n + 1));
+    setRefreshNonce((nonce) => (nonce === 0 ? 1 : nonce + 1));
   }, []);
 
+  const payload = query.data;
+  let loading = false;
+  if (!skip && enabled) {
+    loading = query.isFetching || (payload == null && query.isPending);
+  }
+
   return {
-    diff: liveCache?.diff ?? null,
-    fileByFile,
-    diffFile,
-    loading: skip || !enabled ? false : loading || scopeMismatch,
-    error: scopeMismatch ? null : error,
-    stale,
-    hasFetched,
+    diff: payload?.diff ?? null,
+    fileByFile: payload?.fileByFile ?? false,
+    diffFile: payload?.diffFile ?? null,
+    loading,
+    error: diffErrorMessage(query.error),
+    stale: payload != null && staleMode !== null,
+    hasFetched: payload != null,
     refresh,
   };
 }

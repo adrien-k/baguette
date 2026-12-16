@@ -1,5 +1,5 @@
 import ComposerPrimaryMenuAddon from './ComposerPrimaryMenuAddon.jsx';
-import { DROPDOWN_PANEL_CLASS } from '../utils/dropdownPanel.js';
+import { DROPDOWN_PANEL_CLASS } from '../utils/ui.js';
 
 const DELAY_PRESETS = [
   { label: 'Send in 30 minutes', delayMs: 30 * 60_000 },

@@ -1008,12 +1008,12 @@ describe('GitPush', () => {
     expect(mockEmit).toHaveBeenCalledWith(
       'push:request',
       expect.objectContaining({
-        sessionId: 1,
+        session_id: 1,
         request_id: result.request_id,
-        forceMode: null,
+        force_mode: null,
         reason: 'user asked to push now',
-        autoPushOff: true,
-        agentRequest: true,
+        auto_push_off: true,
+        agent_request: true,
       })
     );
     expect(gitPush).not.toHaveBeenCalled();
@@ -1038,12 +1038,12 @@ describe('GitPush', () => {
     expect(mockEmit).toHaveBeenCalledWith(
       'push:request',
       expect.objectContaining({
-        sessionId: 1,
+        session_id: 1,
         branch: 'development',
-        forceMode: null,
+        force_mode: null,
         reason: 'fast-forward development with the finished work',
-        autoPushOff: false,
-        agentRequest: true,
+        auto_push_off: false,
+        agent_request: true,
       })
     );
     expect(gitPush).not.toHaveBeenCalled();
@@ -1067,11 +1067,11 @@ describe('GitPush', () => {
     expect(mockEmit).toHaveBeenCalledWith(
       'push:request',
       expect.objectContaining({
-        sessionId: 1,
-        forceMode,
+        session_id: 1,
+        force_mode: forceMode,
         reason: 'align with the rebased history the user requested',
-        autoPushOff: false,
-        agentRequest: true,
+        auto_push_off: false,
+        agent_request: true,
       })
     );
     expect(gitPush).not.toHaveBeenCalled();
@@ -1171,7 +1171,7 @@ describe('GitPush', () => {
       expect.objectContaining({
         source_branch: 'topic/subagent-work',
         branch: 'feature-branch',
-        agentRequest: true,
+        agent_request: true,
       })
     );
     expect(gitPush).not.toHaveBeenCalled();

@@ -1,4 +1,9 @@
 import { unapprovedAccountError } from '../lib/unapproved-account.js';
+import {
+  clearSessionCookie,
+  readSessionCookieValue,
+  verifySessionCookie,
+} from '../lib/session-cookie.js';
 
 /**
  * Express middleware for API routes that must never be reachable by a pending account.
@@ -14,8 +19,8 @@ export function createRequireAuth() {
       return res.status(403).json({ error: unapprovedAccountError(req.pendingUser) });
     }
     if (req.user) return next();
-    const userId = req.signedCookies?.userId;
-    if (!userId) {
+    const session = verifySessionCookie(readSessionCookieValue(req.cookies));
+    if (!session) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
     if (req.identityLookupError) {
@@ -25,7 +30,7 @@ export function createRequireAuth() {
     }
     // The cookie points at a user that no longer exists — clear it so the next
     // sign-in starts fresh.
-    res.clearCookie('userId');
+    clearSessionCookie(res);
     return res.status(401).json({ error: 'User not found' });
   };
 }

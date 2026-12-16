@@ -21,12 +21,11 @@ vi.mock('../../../../config.js', async (importOriginal) => {
     DATA_DIR: filesDirCfg.dataDir,
     SESSION_FILES_DIR: filesDirCfg.filesDir,
     REPOS_DIR: filesDirCfg.reposDir,
-    resolveDataDirRelativePath: (p) =>
-      p == null || p === ''
-        ? p
-        : path.isAbsolute(p)
-          ? path.resolve(p)
-          : path.join(filesDirCfg.dataDir, p),
+    resolveDataDirRelativePath: (p) => {
+      if (p == null || p === '') return p;
+      if (path.isAbsolute(p)) return path.resolve(p);
+      return path.join(filesDirCfg.dataDir, p);
+    },
   };
 });
 

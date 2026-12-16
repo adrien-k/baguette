@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Spinner } from '../../components/Spinner.jsx';
 import { ChevronDown, ChevronRight, RefreshCw, X } from 'lucide-react';
 import { splitRepoPath, diffFileDisplayPath } from '../../utils/paths.js';
 import { buildFilesPanelList, countFilesMatchingFilters } from '../../utils/fileFilters.js';
@@ -76,7 +77,7 @@ function FilesList({ waitingForFiles, files, selectedFilePath, onSelectFile }) {
   if (waitingForFiles) {
     return (
       <div className="flex flex-1 items-center justify-center px-3 py-8">
-        <div className="w-5 h-5 border-2 border-strong border-t-secondary rounded-full animate-spin" />
+        <Spinner label="Loading files" />
       </div>
     );
   }

@@ -2,6 +2,9 @@ import { useState } from 'react';
 import {
   useFloating,
   useHover,
+  useFocus,
+  useDismiss,
+  useRole,
   useInteractions,
   FloatingPortal,
   offset,
@@ -44,7 +47,10 @@ export default function Tooltip({
     context,
     interactive ? { move: false, handleClose: safePolygon({ buffer: 4 }) } : undefined
   );
-  const { getReferenceProps, getFloatingProps } = useInteractions([hover]);
+  const focus = useFocus(context);
+  const dismiss = useDismiss(context);
+  const role = useRole(context, { role: 'tooltip' });
+  const { getReferenceProps, getFloatingProps } = useInteractions([hover, focus, dismiss, role]);
   const referenceProps = getReferenceProps(
     onReferenceClick ? { onClick: onReferenceClick } : undefined
   );
@@ -61,18 +67,20 @@ export default function Tooltip({
       <span ref={setReference} {...referenceProps} className={className}>
         {children}
       </span>
-      <FloatingPortal>
-        <div
-          ref={setFloating}
-          style={{ ...floatingStyles, display: open ? undefined : 'none' }}
-          {...getFloatingProps()}
-          className={`z-[9999] rounded border border-line bg-control-hover text-heading text-xs shadow-md ${panelSizeClass} ${
-            interactive ? 'pointer-events-auto' : 'pointer-events-none'
-          }`}
-        >
-          {content}
-        </div>
-      </FloatingPortal>
+      {open ? (
+        <FloatingPortal>
+          <div
+            ref={setFloating}
+            style={floatingStyles}
+            {...getFloatingProps()}
+            className={`z-[9999] rounded border border-line bg-control-hover text-heading text-xs shadow-md ${panelSizeClass} ${
+              interactive ? 'pointer-events-auto' : 'pointer-events-none'
+            }`}
+          >
+            {content}
+          </div>
+        </FloatingPortal>
+      ) : null}
     </>
   );
 }

@@ -1,10 +1,10 @@
 import http from 'http';
 import { parseCookie } from 'cookie';
-import { unsign } from 'cookie-signature';
 import logger from '../logger.js';
-import { verifyProxyToken } from './preview.js';
-import { ENCRYPTION_KEY, PUBLIC_HOST } from '../config.js';
+import { signProxyCookie, verifyProxyCookie, verifyProxyToken } from './preview.js';
+import { PUBLIC_HOST } from '../config.js';
 import { getClientIp } from '../lib/client-ip.js';
+import { SESSION_COOKIE_NAME, verifySessionCookie } from '../lib/session-cookie.js';
 import { SseManager } from '../lib/sse-manager.js';
 import { toSafePath } from '../lib/safe-path.js';
 import { unapprovedPreviewDenial } from '../lib/unapproved-account.js';
@@ -13,6 +13,55 @@ import { getLoopbackHost } from './port-utils.js';
 import { HEARTBEAT_INTERVAL_MS } from './task.js';
 
 const PROXY_COOKIE = 'baguette_proxy';
+
+/** True when `value` is a session cookie minted by this Baguette instance. */
+function isHostSessionCookieValue(value) {
+  if (!value) return false;
+  if (verifySessionCookie(value)) return true;
+  try {
+    const decoded = decodeURIComponent(value);
+    return decoded !== value && Boolean(verifySessionCookie(decoded));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Drop host proxy credentials before they reach an untrusted preview.
+ * `baguette_proxy` is always set on the preview hostname by this proxy.
+ * Host session cookies (`baguette_session` / legacy `userId`) are host-only
+ * on the main origin; still strip values this instance signed. Nested
+ * Baguette previews use their own `baguette_session` (different HMAC key).
+ */
+function stripProxyCookiesFromHeader(cookieHeader) {
+  if (!cookieHeader) return undefined;
+  const kept = String(cookieHeader)
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => {
+      if (!part) return false;
+      const eqIdx = part.indexOf('=');
+      const name = (eqIdx >= 0 ? part.slice(0, eqIdx) : part).trim();
+      const value = eqIdx >= 0 ? part.slice(eqIdx + 1).trim() : '';
+      if (name === PROXY_COOKIE) return false;
+      if ((name === SESSION_COOKIE_NAME || name === 'userId') && isHostSessionCookieValue(value)) {
+        return false;
+      }
+      return true;
+    });
+  return kept.length > 0 ? kept.join('; ') : undefined;
+}
+
+function buildUpstreamHeaders(headers) {
+  const next = { ...headers };
+  const stripped = stripProxyCookiesFromHeader(next.cookie);
+  if (stripped === undefined) {
+    delete next.cookie;
+  } else {
+    next.cookie = stripped;
+  }
+  return next;
+}
 const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
   'connection',
   'keep-alive',
@@ -58,10 +107,10 @@ export class DevProxy {
       const { sign } = req.query;
       if (sign) {
         try {
-          const userId = verifyProxyToken(sign);
+          const userId = verifyProxyToken(sign, handler.host);
           const user = await this._getUser(userId);
           if (isApprovedUser(user)) {
-            this._setProxyCookie(res, String(userId));
+            this._setProxyCookie(res, String(userId), handler.host);
             const dest = toSafePath(req.query.redirectTo) ?? '/';
             return res.redirect(dest);
           }
@@ -77,11 +126,8 @@ export class DevProxy {
     }
 
     const clientIp = getClientIp(req);
-    const access = await this._resolveProxyAccess(
-      handler,
-      req.signedCookies?.[PROXY_COOKIE],
-      clientIp
-    );
+    const cookieUserId = verifyProxyCookie(this._getMiddlewareProxyCookie(req), handler.host);
+    const access = await this._resolveProxyAccess(handler, cookieUserId, clientIp);
     if (access.needsAuth) {
       if (req.method !== 'GET') {
         return res.status(401).json({
@@ -97,7 +143,7 @@ export class DevProxy {
 
     if (!(await this._authorizeHandler(handler, access, res))) return;
 
-    if (access.userId) this._setProxyCookie(res, access.userId); // renew TTL
+    if (access.userId) this._setProxyCookie(res, access.userId, handler.host); // renew TTL
 
     if (await handler.render(res)) return;
 
@@ -116,7 +162,11 @@ export class DevProxy {
     }
 
     const clientIp = getClientIp(req);
-    const access = await this._resolveProxyAccess(handler, this._getWsCookieUserId(req), clientIp);
+    const access = await this._resolveProxyAccess(
+      handler,
+      this._getWsCookieUserId(req, handler.host),
+      clientIp
+    );
     if (access.needsAuth) {
       socket.destroy();
       return;
@@ -407,19 +457,28 @@ export class DevProxy {
     this.sse.subscribe(req, res, key);
   }
 
-  _setProxyCookie(res, userId) {
-    res.cookie(PROXY_COOKIE, userId, {
-      signed: true,
+  _setProxyCookie(res, userId, targetHost) {
+    res.cookie(PROXY_COOKIE, signProxyCookie(userId, targetHost, PROXY_COOKIE_TTL), {
+      signed: false,
       httpOnly: true,
       sameSite: 'lax',
+      secure: PUBLIC_HOST.startsWith('https://'),
       maxAge: PROXY_COOKIE_TTL,
     });
   }
 
-  _getWsCookieUserId(req) {
-    const cookies = parseCookie(req.headers.cookie || '');
-    const signed = cookies[PROXY_COOKIE] || '';
-    return signed.startsWith('s:') ? unsign(signed.slice(2), ENCRYPTION_KEY) : false;
+  _getMiddlewareProxyCookie(req) {
+    if (req.cookies?.[PROXY_COOKIE]) return req.cookies[PROXY_COOKIE];
+    const raw = req.headers?.cookie;
+    if (!raw) return null;
+    return parseCookie(raw)[PROXY_COOKIE] || null;
+  }
+
+  _getWsCookieUserId(req, expectedHost) {
+    const cookies = parseCookie(req.headers?.cookie || '');
+    const raw = cookies[PROXY_COOKIE];
+    if (!raw) return null;
+    return verifyProxyCookie(raw, expectedHost);
   }
 
   _isEventStreamContentType(contentType) {
@@ -490,7 +549,13 @@ export class DevProxy {
     this._disableProxySocketTimeouts(req, res);
     const stopKeepAlive = this._startProxyTaskKeepAlive(state);
     const proxyReq = http.request(
-      { hostname, port, path: req.url, method: req.method, headers: req.headers },
+      {
+        hostname,
+        port,
+        path: req.url,
+        method: req.method,
+        headers: buildUpstreamHeaders(req.headers),
+      },
       (proxyRes) => this._forwardProxyResponse(proxyRes, res, req, stopKeepAlive)
     );
     proxyReq.on('error', (err) => {
@@ -510,7 +575,7 @@ export class DevProxy {
         port,
         path: req.url,
         method: req.method,
-        headers: req.headers,
+        headers: buildUpstreamHeaders(req.headers),
       },
       (proxyRes) => {
         if (proxyRes.statusCode !== 101) socket.destroy();

@@ -21,6 +21,7 @@ export const antigravityAgentSdkPlugin = {
   servicePath: ANTIGRAVITY_AGENT_SERVICE_PATH,
 
   supportsModelParams: true,
+  supportsUnboundModelListing: true,
   requiresModelParamsOnTurn: false,
   usesAgentPricingTable: true,
   storedSessionIdColumn: 'antigravity_session_id',

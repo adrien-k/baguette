@@ -1,7 +1,9 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId, useRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Eye, RefreshCw } from 'lucide-react';
 import { toastError } from '../../utils/toastError.jsx';
+import { repoKeys } from '../../queries/keys.js';
 import {
   secretsService,
   usersService,
@@ -13,6 +15,8 @@ import {
 import MaskedSecretInput from '../../components/MaskedSecretInput.jsx';
 import { SettingsSection, SettingsTabHeader } from '../../components/SettingsSection.jsx';
 import Field from '../../components/Field.jsx';
+import Alert from '../../components/Alert.jsx';
+import { LoadingState } from '../../components/Spinner.jsx';
 import TextInput from '../../components/TextInput.jsx';
 import Modal, { ModalActions, ModalHeader } from '../../components/Modal.jsx';
 import {
@@ -29,11 +33,12 @@ import {
   TestConnectionButton,
 } from '../../components/ConfigActionButtons.jsx';
 import {
-  DANGER_BUTTON_CLASS,
   DANGER_GHOST_BUTTON_CLASS,
   GHOST_BUTTON_CLASS,
+  NEUTRAL_BUTTON_CLASS,
   PRIMARY_BUTTON_SIZED,
 } from '../../utils/buttonStyles.js';
+import ConfirmModal from '../../components/ConfirmModal.jsx';
 import { BANNER_WARN, INPUT_CLASS, TEXT_MUTED, TEXT_PRIMARY } from '../../utils/ui.js';
 import UserAvatar from '../../components/UserAvatar.jsx';
 import { formatRelativeTime } from '../../utils/dates.js';
@@ -203,26 +208,20 @@ export function SecretsTab({ scope = 'personal' }) {
 }
 
 export function AllRepositoriesSection() {
-  const [repos, setRepos] = useState([]);
   const [deletingId, setDeletingId] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
 
-  const load = useCallback(() => {
-    reposService
-      .findAll({})
-      .then(setRepos)
-      .catch((err) => toastError('Failed to load repositories', err));
-  }, []);
+  const reposQuery = useQuery({
+    queryKey: repoKeys.allRegistered(),
+    queryFn: () => reposService.findAll({}),
+  });
+  const repos = Array.isArray(reposQuery.data) ? reposQuery.data : [];
+  const load = reposQuery.refetch;
 
   useEffect(() => {
-    load();
-    reposService.on('created', load);
-    reposService.on('removed', load);
-    return () => {
-      reposService.off('created', load);
-      reposService.off('removed', load);
-    };
-  }, [load]);
+    if (!reposQuery.error) return;
+    toastError('Failed to load repositories', reposQuery.error);
+  }, [reposQuery.error]);
 
   const handleDeleteConfirm = async () => {
     if (!confirmDelete) return;
@@ -297,8 +296,14 @@ export function AllRepositoriesSection() {
         />
 
         {confirmDelete && (
-          <Modal maxWidth="max-w-md" padding="p-5">
-            <ModalHeader title="Delete repository?" onClose={() => setConfirmDelete(null)} />
+          <ConfirmModal
+            title="Delete repository?"
+            confirmLabel={deletingId !== null ? 'Deleting…' : 'Delete repository'}
+            variant="danger"
+            loading={deletingId !== null}
+            onConfirm={handleDeleteConfirm}
+            onCancel={() => setConfirmDelete(null)}
+          >
             <p className={`${TEXT_MUTED} text-sm mb-4`}>
               <strong className={TEXT_PRIMARY}>{confirmDelete.full_name}</strong> and all its data
               will be permanently removed for all users.
@@ -307,26 +312,90 @@ export function AllRepositoriesSection() {
               This will delete all sessions linked to this repo, their worktrees, and the main
               clone. This cannot be undone.
             </div>
-            <ModalActions className="flex justify-end gap-2 mt-4">
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(null)}
-                className={GHOST_BUTTON_CLASS}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteConfirm}
-                disabled={deletingId !== null}
-                className={DANGER_BUTTON_CLASS}
-              >
-                {deletingId !== null ? 'Deleting…' : 'Delete repository'}
-              </button>
-            </ModalActions>
-          </Modal>
+          </ConfirmModal>
         )}
       </SettingsSection>
+    </div>
+  );
+}
+
+function UserSpendBudgetFields({ user, onSaved }) {
+  const [daily, setDaily] = useState(user.daily_budget_usd ?? '');
+  const [monthly, setMonthly] = useState(user.monthly_budget_usd ?? '');
+  const [alertPct, setAlertPct] = useState(user.budget_alert_pct ?? 80);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setDaily(user.daily_budget_usd ?? '');
+    setMonthly(user.monthly_budget_usd ?? '');
+    setAlertPct(user.budget_alert_pct ?? 80);
+  }, [user.id, user.daily_budget_usd, user.monthly_budget_usd, user.budget_alert_pct]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await usersService.patch(user.id, {
+        daily_budget_usd: daily === '' ? null : Number(daily),
+        monthly_budget_usd: monthly === '' ? null : Number(monthly),
+        budget_alert_pct: Number(alertPct),
+      });
+      onSaved();
+    } catch (err) {
+      toastError('Failed to update spend budget', err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <label className="flex flex-col gap-1 text-xs text-faint">
+        Daily USD
+        <TextInput
+          aria-label={`Daily budget for ${user.username}`}
+          type="number"
+          min="0.01"
+          step="0.01"
+          value={daily}
+          onChange={(event) => setDaily(event.target.value)}
+          placeholder="No cap"
+          className="w-28"
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-faint">
+        Monthly USD
+        <TextInput
+          aria-label={`Monthly budget for ${user.username}`}
+          type="number"
+          min="0.01"
+          step="0.01"
+          value={monthly}
+          onChange={(event) => setMonthly(event.target.value)}
+          placeholder="No cap"
+          className="w-28"
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-faint">
+        Alert %
+        <TextInput
+          aria-label={`Budget alert percent for ${user.username}`}
+          type="number"
+          min="1"
+          max="100"
+          step="1"
+          value={alertPct}
+          onChange={(event) => setAlertPct(event.target.value)}
+          className="w-20"
+        />
+      </label>
+      <button
+        type="button"
+        disabled={saving}
+        onClick={() => void save()}
+        className={PRIMARY_BUTTON_SIZED}
+      >
+        {saving ? 'Saving…' : 'Save budget'}
+      </button>
     </div>
   );
 }
@@ -514,6 +583,7 @@ export function UsersTab() {
                   <ConfigListItem
                     key={u.id}
                     leading={<UserAvatar user={u} size="lg" />}
+                    footer={<UserSpendBudgetFields user={u} onSaved={load} />}
                     actions={
                       <>
                         {accountStatus === 'pending' ? (
@@ -566,11 +636,13 @@ export function UsersTab() {
       </div>
 
       {confirmTransferOwner && (
-        <Modal maxWidth="max-w-md" padding="p-5">
-          <ModalHeader
-            title="Transfer ownership?"
-            onClose={() => !transferBusy && setConfirmTransferOwner(null)}
-          />
+        <ConfirmModal
+          title="Transfer ownership?"
+          confirmLabel={transferBusy ? 'Transferring…' : 'Transfer ownership'}
+          loading={transferBusy}
+          onConfirm={handleTransferOwnerConfirm}
+          onCancel={() => setConfirmTransferOwner(null)}
+        >
           <p className={`${TEXT_MUTED} text-sm mb-4`}>
             Transfer instance ownership to{' '}
             <strong className={TEXT_PRIMARY}>{confirmTransferOwner.username}</strong>? You will
@@ -578,25 +650,7 @@ export function UsersTab() {
             <strong className={TEXT_PRIMARY}>{confirmTransferOwner.username}</strong> will become
             the sole owner (and admin) with access to default system authentication.
           </p>
-          <ModalActions className="flex justify-end gap-2 mt-4">
-            <button
-              type="button"
-              onClick={() => setConfirmTransferOwner(null)}
-              disabled={transferBusy}
-              className={GHOST_BUTTON_CLASS}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleTransferOwnerConfirm}
-              disabled={transferBusy}
-              className={PRIMARY_BUTTON_SIZED}
-            >
-              {transferBusy ? 'Transferring…' : 'Transfer ownership'}
-            </button>
-          </ModalActions>
-        </Modal>
+        </ConfirmModal>
       )}
     </div>
   );
@@ -631,6 +685,9 @@ function SkillDefaultRow({ skill, preloadByDefault, disabled, onDefaultChange, a
 }
 
 function SkillFormModal({ skill, onClose, onSaved }) {
+  const labelId = useId();
+  const descriptionId = useId();
+  const contentId = useId();
   const isEdit = Boolean(skill?.id);
   const [label, setLabel] = useState(skill?.label ?? '');
   const [description, setDescription] = useState(skill?.description ?? '');
@@ -677,27 +734,28 @@ function SkillFormModal({ skill, onClose, onSaved }) {
         disabled={saving}
       />
       <form onSubmit={handleSubmit} className="space-y-3">
-        <Field label="Label" className="mb-0">
-          <input
+        <Field label="Label" htmlFor={labelId} className="mb-0">
+          <TextInput
+            id={labelId}
             type="text"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="Review checklist"
-            className={INPUT_CLASS}
             autoFocus
           />
         </Field>
-        <Field label="Description" className="mb-0">
-          <input
+        <Field label="Description" htmlFor={descriptionId} className="mb-0">
+          <TextInput
+            id={descriptionId}
             type="text"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="When to use this skill"
-            className={INPUT_CLASS}
           />
         </Field>
-        <Field label="Content" className="mb-0">
+        <Field label="Content" htmlFor={contentId} className="mb-0">
           <textarea
+            id={contentId}
             value={content}
             onChange={(e) => setContent(e.target.value)}
             placeholder="Instructions the agent should follow after it loads this skill."
@@ -894,35 +952,19 @@ export function SkillsTab() {
       ) : null}
 
       {confirmRemove ? (
-        <Modal maxWidth="max-w-md" padding="p-5">
-          <ModalHeader
-            title="Remove skill?"
-            onClose={() => !removingId && setConfirmRemove(null)}
-            disabled={removingId !== null}
-          />
+        <ConfirmModal
+          title="Remove skill?"
+          confirmLabel={removingId !== null ? 'Removing…' : 'Remove'}
+          variant="danger"
+          loading={removingId !== null}
+          onConfirm={() => void handleRemoveConfirm()}
+          onCancel={() => setConfirmRemove(null)}
+        >
           <p className={`${TEXT_MUTED} text-sm mb-4`}>
             Remove <strong className={TEXT_PRIMARY}>{confirmRemove.label}</strong>? Agents will no
             longer be able to load this skill.
           </p>
-          <ModalActions className="flex justify-end gap-2 mt-4">
-            <button
-              type="button"
-              onClick={() => setConfirmRemove(null)}
-              disabled={removingId !== null}
-              className={GHOST_BUTTON_CLASS}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleRemoveConfirm()}
-              disabled={removingId !== null}
-              className={DANGER_BUTTON_CLASS}
-            >
-              {removingId !== null ? 'Removing…' : 'Remove'}
-            </button>
-          </ModalActions>
-        </Modal>
+        </ConfirmModal>
       ) : null}
 
       {viewingBuiltin ? (
@@ -1038,12 +1080,12 @@ export function PluginsTab() {
           }
         >
           <form onSubmit={handleInstall} className="flex gap-2">
-            <input
+            <TextInput
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="https://github.com/owner/repo/tree/main"
-              className={`${INPUT_CLASS} flex-1 font-mono min-w-0`}
+              className="flex-1 font-mono min-w-0"
             />
             <ConfigAddButton type="submit" size="md" disabled={installing || !input.trim()}>
               {installing ? 'Installing…' : 'Install'}
@@ -1151,6 +1193,9 @@ function SlackTestResultBanner({ identity }) {
 }
 
 function SlackAppModal({ app, onClose, onSaved }) {
+  const nameId = useId();
+  const appTokenId = useId();
+  const botTokenId = useId();
   const isEdit = Boolean(app?.id);
   const [name, setName] = useState(app?.name ?? DEFAULT_SLACK_APP_NAME);
   const [newToken, setNewToken] = useState('');
@@ -1281,63 +1326,74 @@ function SlackAppModal({ app, onClose, onSaved }) {
           </div>
         ) : null}
 
-        <Field label="Name" hint="How agents refer to this app in SlackPostMessage.">
-          <input
+        <Field
+          label="Name"
+          htmlFor={nameId}
+          hint="How agents refer to this app in SlackPostMessage."
+        >
+          <TextInput
+            id={nameId}
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="baguette"
-            className={INPUT_CLASS}
             autoFocus
           />
         </Field>
 
         <Field
           label="App-level token (Socket Mode)"
+          htmlFor={appTokenId}
           hint="Starts with xapp-. With it, Baguette connects to Slack itself: no public URL, Request URL or Signing secret needed."
         >
           {isEdit ? (
             <MaskedSecretInput
+              id={appTokenId}
               maskedValue={app.has_app_token ? SECRET_PLACEHOLDER : ''}
               placeholder="xapp-…"
               onChange={(value, dirtyToken) => setAppTokenPatch(dirtyToken ? value : undefined)}
             />
           ) : (
-            <input
+            <TextInput
+              id={appTokenId}
               type="password"
               value={newAppToken}
               onChange={(e) => setNewAppToken(e.target.value)}
               placeholder="xapp-…"
               autoComplete="off"
-              className={`${INPUT_CLASS} font-mono`}
+              className="font-mono"
             />
           )}
         </Field>
 
         <Field
           label="Bot user OAuth token"
+          htmlFor={botTokenId}
           hint="Slack app → OAuth & Permissions → Bot User OAuth Token (starts with xoxb-)."
         >
           {isEdit ? (
             <MaskedSecretInput
+              id={botTokenId}
               maskedValue={app.has_bot_token ? SECRET_PLACEHOLDER : ''}
               placeholder="xoxb-…"
               onChange={(value, dirtyToken) => setTokenPatch(dirtyToken ? value : undefined)}
             />
           ) : (
-            <input
+            <TextInput
+              id={botTokenId}
               type="password"
               value={newToken}
               onChange={(e) => setNewToken(e.target.value)}
               placeholder="xoxb-…"
               autoComplete="off"
-              className={`${INPUT_CLASS} font-mono`}
+              className="font-mono"
             />
           )}
         </Field>
 
         {isEdit ? (
           <Field
+            asFieldset
             label="Repositories"
             hint="The repositories this app's Slack global sessions may start sessions in. Leave all unchecked to allow every repository."
           >
@@ -1389,18 +1445,37 @@ function SlackAppModal({ app, onClose, onSaved }) {
 
 export function SlackTab() {
   const [apps, setApps] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingApp, setEditingApp] = useState(null);
   const [confirmRemove, setConfirmRemove] = useState(null);
   const [removingId, setRemovingId] = useState(null);
   const [testingId, setTestingId] = useState(null);
   const [identityById, setIdentityById] = useState({});
+  const requestId = useRef(0);
 
   const load = useCallback(() => {
+    const id = requestId.current + 1;
+    requestId.current = id;
+    setLoading(true);
+    setLoadError(null);
     slackService
       .find()
-      .then((d) => setApps(Array.isArray(d) ? d : d.data))
-      .catch((err) => toastError('Failed to load Slack apps', err));
+      .then((d) => {
+        if (requestId.current !== id) return;
+        setApps(Array.isArray(d) ? d : d.data);
+        setLoadError(null);
+      })
+      .catch((err) => {
+        if (requestId.current !== id) return;
+        setLoadError(err);
+        toastError('Failed to load Slack apps', err);
+      })
+      .finally(() => {
+        if (requestId.current !== id) return;
+        setLoading(false);
+      });
   }, []);
 
   useEffect(load, [load]);
@@ -1438,7 +1513,20 @@ export function SlackTab() {
     }
   };
 
-  if (!apps) return <p className="text-faint text-sm text-center py-8">Loading…</p>;
+  if (apps == null && loadError && !loading) {
+    return (
+      <Alert variant="danger" className="text-center">
+        <p>Failed to load Slack apps.</p>
+        <button type="button" onClick={load} className={`${NEUTRAL_BUTTON_CLASS} mt-3`}>
+          Retry
+        </button>
+      </Alert>
+    );
+  }
+
+  if (apps == null) {
+    return <LoadingState />;
+  }
 
   return (
     <div>
@@ -1522,35 +1610,19 @@ export function SlackTab() {
       ) : null}
 
       {confirmRemove ? (
-        <Modal maxWidth="max-w-md" padding="p-5">
-          <ModalHeader
-            title="Remove Slack app?"
-            onClose={() => !removingId && setConfirmRemove(null)}
-            disabled={removingId !== null}
-          />
+        <ConfirmModal
+          title="Remove Slack app?"
+          confirmLabel={removingId !== null ? 'Removing…' : 'Remove'}
+          variant="danger"
+          loading={removingId !== null}
+          onConfirm={() => void handleRemoveConfirm()}
+          onCancel={() => setConfirmRemove(null)}
+        >
           <p className={`${TEXT_MUTED} text-sm mb-4`}>
             Remove <strong className={TEXT_PRIMARY}>{confirmRemove.name}</strong>? Agents will no
             longer be able to post messages using this Slack app.
           </p>
-          <ModalActions className="flex justify-end gap-2 mt-4">
-            <button
-              type="button"
-              onClick={() => setConfirmRemove(null)}
-              disabled={removingId !== null}
-              className={GHOST_BUTTON_CLASS}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleRemoveConfirm()}
-              disabled={removingId !== null}
-              className={DANGER_BUTTON_CLASS}
-            >
-              {removingId !== null ? 'Removing…' : 'Remove'}
-            </button>
-          </ModalActions>
-        </Modal>
+        </ConfirmModal>
       ) : null}
     </div>
   );

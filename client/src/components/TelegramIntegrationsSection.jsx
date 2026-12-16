@@ -146,6 +146,46 @@ function TelegramBotCard({ bot, userSetting, repos, settingsLoading }) {
   );
 }
 
+function telegramBotsBody({
+  botsLoading,
+  telegramBots,
+  user,
+  settingsByIntegrationId,
+  repos,
+  perAppLoading,
+}) {
+  if (botsLoading && telegramBots.length === 0) {
+    return <p className="text-sm text-faint">Loading Telegram bots…</p>;
+  }
+  if (telegramBots.length === 0) {
+    return (
+      <div className={`${CARD_MUTED_CLASS} p-4 text-xs text-faint`}>
+        No Telegram bot is configured on this instance yet.{' '}
+        {user?.admin ? (
+          <>
+            Add a bot in{' '}
+            <Link to="/admin?tab=telegram" className="text-accent hover:underline">
+              Admin → Telegram
+            </Link>
+            .
+          </>
+        ) : (
+          'Ask an administrator to configure a Telegram bot in Admin → Telegram.'
+        )}
+      </div>
+    );
+  }
+  return telegramBots.map((bot) => (
+    <TelegramBotCard
+      key={bot.id}
+      bot={bot}
+      userSetting={settingsByIntegrationId.get(String(bot.id)) ?? null}
+      repos={repos}
+      settingsLoading={perAppLoading}
+    />
+  ));
+}
+
 export default function TelegramIntegrationsSection() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -256,34 +296,14 @@ export default function TelegramIntegrationsSection() {
         </SettingsSection>
 
         {/* Per-bot cards */}
-        {botsLoading && telegramBots.length === 0 ? (
-          <p className="text-sm text-faint">Loading Telegram bots…</p>
-        ) : telegramBots.length === 0 ? (
-          <div className={`${CARD_MUTED_CLASS} p-4 text-xs text-faint`}>
-            No Telegram bot is configured on this instance yet.{' '}
-            {user?.admin ? (
-              <>
-                Add a bot in{' '}
-                <Link to="/admin?tab=telegram" className="text-accent hover:underline">
-                  Admin → Telegram
-                </Link>
-                .
-              </>
-            ) : (
-              'Ask an administrator to configure a Telegram bot in Admin → Telegram.'
-            )}
-          </div>
-        ) : (
-          telegramBots.map((bot) => (
-            <TelegramBotCard
-              key={bot.id}
-              bot={bot}
-              userSetting={settingsByIntegrationId.get(String(bot.id)) ?? null}
-              repos={repos}
-              settingsLoading={perAppLoading}
-            />
-          ))
-        )}
+        {telegramBotsBody({
+          botsLoading,
+          telegramBots,
+          user,
+          settingsByIntegrationId,
+          repos,
+          perAppLoading,
+        })}
       </div>
     </div>
   );

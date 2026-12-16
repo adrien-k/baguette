@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { Spinner } from '../../components/Spinner.jsx';
 import {
   ChevronRight,
   ChevronDown,
@@ -42,16 +43,26 @@ function AgentScopeBadge({ agentId, agentLabelById }) {
   );
 }
 
+function statusPillTone(status) {
+  if (status === 'running') return 'bg-brand/15 text-accent border-brand/30';
+  if (status === 'error') return 'bg-danger/15 text-danger border-danger/35';
+  if (status === 'completed' || status === 'ok') {
+    return 'bg-success/15 text-success border-success/35';
+  }
+  return 'bg-control/80 text-fg-muted border-strong/60';
+}
+
+function toolResultText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map((c) => (c.type === 'text' ? c.text : JSON.stringify(c))).join('\n');
+  }
+  return JSON.stringify(content);
+}
+
 function StatusPill({ status }) {
   if (!status) return null;
-  const tone =
-    status === 'running'
-      ? 'bg-brand/15 text-accent border-brand/30'
-      : status === 'error'
-        ? 'bg-danger/15 text-danger border-danger/35'
-        : status === 'completed' || status === 'ok'
-          ? 'bg-success/15 text-success border-success/35'
-          : 'bg-control/80 text-fg-muted border-strong/60';
+  const tone = statusPillTone(status);
   return (
     <span className={`text-[10px] px-1.5 py-0.5 rounded border font-medium shrink-0 ${tone}`}>
       {status}
@@ -376,14 +387,7 @@ function MessageDetail({ msg }) {
       <div className="space-y-1.5">
         {message.content.map((block, i) => {
           if (block.type === 'tool_result') {
-            const resultText =
-              typeof block.content === 'string'
-                ? block.content
-                : Array.isArray(block.content)
-                  ? block.content
-                      .map((c) => (c.type === 'text' ? c.text : JSON.stringify(c)))
-                      .join('\n')
-                  : JSON.stringify(block.content);
+            const resultText = toolResultText(block.content);
             return (
               <div key={i} className="bg-control/60 rounded-md p-2 border border-strong/50">
                 <div className="text-faint text-[10px] mb-1 font-mono">
@@ -559,7 +563,7 @@ export default function LogsView({
           <div ref={topSentinelRef} className="h-px shrink-0 order-first" />
           {loadingMore && (
             <div className="flex justify-center py-2 shrink-0">
-              <div className="w-4 h-4 border-2 border-strong border-t-transparent rounded-full animate-spin" />
+              <Spinner size="sm" label="Loading earlier logs" />
             </div>
           )}
           {rawMessages.length === 0 && (

@@ -15,7 +15,12 @@ import { loadConfiguredSlackApps } from '../services/mcp/lib/slack.js';
 import { loadConfiguredTelegramIntegrations } from '../services/mcp/lib/telegram.js';
 import { loadEnabledMcpServersForSession } from '../services/user-mcp-runtime.js';
 import { buildSystemPromptAppend } from '../services/session-prompt.js';
-import { emptyTurnUsage } from '../services/turn-usage.js';
+import { emptyTurnUsage, emitSessionBudgetAlert } from '../services/turn-usage.js';
+import {
+  budgetExceededPayload,
+  evaluateSpendBudgets,
+  formatBudgetExceededMessage,
+} from '../services/spend-budget.js';
 import {
   extractUserTextFromUserPayload,
   injectHiddenHintIntoUserTurn,
@@ -321,6 +326,29 @@ export class GenericAgentService {
         const sessionId = session.id;
         const userId = session.user_id;
         const db = this.app.get('db') as DbLike;
+
+        const budget = await evaluateSpendBudgets(db as never, { userId, sessionId });
+        if (budget.exceeded) {
+          const message = formatBudgetExceededMessage(budget);
+          await this._recordTurnError(writer, message);
+          const payload = budgetExceededPayload(budget);
+          emitSessionBudgetAlert(this.app, {
+            session_id: sessionId,
+            user_id: userId,
+            level: 'exceeded',
+            scopes: payload.exceeded_scopes,
+            session_spent_usd: payload.session_spent_usd,
+            session_limit_usd: payload.session_limit_usd,
+            budget_alert_pct: payload.budget_alert_pct,
+            code: 'budget_exceeded',
+          });
+          return {
+            outcome: 'failed',
+            turnUsage: emptyDriverUsage(),
+            error_message: message,
+          };
+        }
+
         const config =
           turnAgentConfigId != null
             ? ((await loadOwnedAgentConfigDecrypted(

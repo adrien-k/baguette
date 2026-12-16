@@ -1,12 +1,13 @@
 import type { FileReferenceBlock as FileReferenceBlockType } from '@baguette/shared/message-types.ts';
 
+function fileChangeClass(change: string | undefined) {
+  if (change === 'added') return 'text-success border-success/30 bg-success/10';
+  if (change === 'removed') return 'text-danger border-danger/30 bg-danger/10';
+  return 'text-warning/90 border-brand/30 bg-brand/10';
+}
+
 export default function FileReferenceBlock({ block }: { block: FileReferenceBlockType }) {
-  const changeClass =
-    block.change === 'added'
-      ? 'text-success border-success/30 bg-success/10'
-      : block.change === 'removed'
-        ? 'text-danger border-danger/30 bg-danger/10'
-        : 'text-warning/90 border-brand/30 bg-brand/10';
+  const changeClass = fileChangeClass(block.change);
 
   return (
     <div

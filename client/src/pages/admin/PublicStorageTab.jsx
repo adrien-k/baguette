@@ -1,22 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { toastError } from '../../utils/toastError.jsx';
 import { publicStorageService } from '../../feathers.js';
 import { SettingsSection, SettingsTabHeader } from '../../components/SettingsSection.jsx';
 import TextInput from '../../components/TextInput.jsx';
+import { LoadingState } from '../../components/Spinner.jsx';
 import MaskedSecretInput from '../../components/MaskedSecretInput.jsx';
-import Modal, { ModalActions, ModalHeader } from '../../components/Modal.jsx';
+import ConfirmModal from '../../components/ConfirmModal.jsx';
 import {
   ConfigActionButton,
   ConfigRemoveButton,
   TestConnectionButton,
 } from '../../components/ConfigActionButtons.jsx';
-import {
-  DANGER_BUTTON_CLASS,
-  GHOST_BUTTON_CLASS,
-  PRIMARY_BUTTON_SIZED,
-} from '../../utils/buttonStyles.js';
-import { TEXT_MUTED } from '../../utils/ui.js';
+import { NEUTRAL_BUTTON_CLASS, PRIMARY_BUTTON_SIZED } from '../../utils/buttonStyles.js';
+import { BANNER_DANGER, TEXT_MUTED } from '../../utils/ui.js';
 import {
   buildPublicStorageTestPayload,
   canTestPublicStorageConnection,
@@ -50,6 +47,8 @@ function StatusValue({ configured, canTest }) {
 
 export default function PublicStorageTab() {
   const [loaded, setLoaded] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [secretAccessKey, setSecretAccessKey] = useState('');
   const [secretDirty, setSecretDirty] = useState(false);
@@ -58,15 +57,22 @@ export default function PublicStorageTab() {
   const [grooming, setGrooming] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const requestId = useRef(0);
 
   const secretConfigured = Boolean(loaded?.secret_configured);
   const configured = Boolean(loaded?.configured);
 
   const load = useCallback(() => {
+    const id = requestId.current + 1;
+    requestId.current = id;
+    setLoading(true);
+    setLoadError(null);
     publicStorageService
       .get(1)
       .then((row) => {
+        if (requestId.current !== id) return;
         setLoaded(row);
+        setLoadError(null);
         setForm({
           endpoint_url: row.endpoint_url ?? '',
           bucket: row.bucket ?? '',
@@ -77,7 +83,15 @@ export default function PublicStorageTab() {
         setSecretAccessKey('');
         setSecretDirty(false);
       })
-      .catch((err) => toastError('Failed to load public storage', err));
+      .catch((err) => {
+        if (requestId.current !== id) return;
+        setLoadError(err);
+        toastError('Failed to load public storage', err);
+      })
+      .finally(() => {
+        if (requestId.current !== id) return;
+        setLoading(false);
+      });
   }, []);
 
   useEffect(() => {
@@ -160,7 +174,18 @@ export default function PublicStorageTab() {
     }
   };
 
-  if (!loaded) return <p className="text-faint">Loading…</p>;
+  if (loadError && !loaded && !loading) {
+    return (
+      <div role="alert" className={`rounded-lg px-3 py-3 text-sm ${BANNER_DANGER}`}>
+        <p>Failed to load public storage.</p>
+        <button type="button" onClick={load} className={`${NEUTRAL_BUTTON_CLASS} mt-3`}>
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  if (!loaded) return <LoadingState size="sm" className="py-2" />;
 
   const secretMasked = secretConfigured ? 'saved' : null;
 
@@ -293,34 +318,18 @@ export default function PublicStorageTab() {
       </div>
 
       {confirmClear ? (
-        <Modal maxWidth="max-w-md" padding="p-5">
-          <ModalHeader
-            title="Clear public storage?"
-            onClose={() => !clearing && setConfirmClear(false)}
-            disabled={clearing}
-          />
+        <ConfirmModal
+          title="Clear public storage?"
+          confirmLabel={clearing ? 'Clearing…' : 'Clear configuration'}
+          variant="danger"
+          loading={clearing}
+          onConfirm={() => void handleClearConfirm()}
+          onCancel={() => setConfirmClear(false)}
+        >
           <p className={`${TEXT_MUTED} text-sm mb-4`}>
             Clear public storage configuration? Images will stop uploading to the bucket.
           </p>
-          <ModalActions className="flex justify-end gap-2 mt-4">
-            <button
-              type="button"
-              onClick={() => setConfirmClear(false)}
-              disabled={clearing}
-              className={GHOST_BUTTON_CLASS}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleClearConfirm()}
-              disabled={clearing}
-              className={DANGER_BUTTON_CLASS}
-            >
-              {clearing ? 'Clearing…' : 'Clear configuration'}
-            </button>
-          </ModalActions>
-        </Modal>
+        </ConfirmModal>
       ) : null}
     </div>
   );

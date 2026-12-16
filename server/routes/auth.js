@@ -44,10 +44,22 @@ import {
 } from '../../shared/user-status.js';
 import { createIpRateLimiter } from '../lib/ip-rate-limit.js';
 import { hashInviteToken, isInviteExpired } from '../lib/user-invite.js';
+import {
+  createUserSession,
+  isSecureCookieHost,
+  readSessionCookieValue,
+  setSessionCookie,
+  clearSessionCookie,
+  revokeUserSession,
+  verifySessionCookie,
+} from '../lib/session-cookie.js';
 
 const GITHUB_AUTH_URL = 'https://github.com/login/oauth/authorize';
 const GITHUB_TOKEN_URL = 'https://github.com/login/oauth/access_token';
 const GITHUB_USER_URL = 'https://api.github.com/user';
+
+const GITHUB_OAUTH_STATE_COOKIE = 'github_oauth_state';
+const GITHUB_OAUTH_STATE_MAX_AGE_MS = 10 * 60 * 1000;
 
 const BOOTSTRAP_COOKIE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const BOOTSTRAP_RATE_WINDOW_MS = 15 * 60 * 1000;
@@ -62,6 +74,30 @@ const passkeyLimiter = createIpRateLimiter({
   windowMs: PASSKEY_RATE_WINDOW_MS,
   maxAttempts: PASSKEY_RATE_MAX_ATTEMPTS,
 });
+
+function verifyGithubOAuthState(expectedState, providedState) {
+  if (typeof expectedState !== 'string' || typeof providedState !== 'string') {
+    return false;
+  }
+  if (!expectedState || !providedState) return false;
+  const expectedBuf = Buffer.from(expectedState, 'utf8');
+  const providedBuf = Buffer.from(providedState, 'utf8');
+  if (expectedBuf.length !== providedBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, providedBuf);
+}
+
+function isSingleOwnerConstraintError(err) {
+  const code = String(err?.code ?? '');
+  const msg = String(err?.message ?? '');
+  if (!code.startsWith('SQLITE_CONSTRAINT') && !msg.includes('UNIQUE constraint failed')) {
+    return false;
+  }
+  return (
+    msg.includes('users_single_owner_idx') ||
+    msg.includes('users_single_owner_unique') ||
+    msg.includes('users.owner')
+  );
+}
 
 function isBootstrapPasswordGateEnabled() {
   const configured = process.env.BOOTSTRAP_PASSWORD;
@@ -120,13 +156,11 @@ function inviteBlocked(req, res) {
   return false;
 }
 
-function setBootstrapUserCookie(res, userId) {
-  res.cookie('userId', String(userId), {
-    signed: true,
-    httpOnly: true,
-    sameSite: 'lax',
-    maxAge: BOOTSTRAP_COOKIE_MAX_AGE_MS,
+async function setBootstrapUserCookie(res, userId) {
+  const { cookieValue } = await createUserSession(db, userId, {
+    maxAgeMs: BOOTSTRAP_COOKIE_MAX_AGE_MS,
   });
+  setSessionCookie(res, cookieValue, { maxAge: BOOTSTRAP_COOKIE_MAX_AGE_MS });
 }
 
 async function bootstrapAvailability() {
@@ -180,13 +214,13 @@ export function createAuthRoutes(app) {
         if (!user) {
           const hint =
             identity.username === 'dev'
-              ? 'Run baguette init, or `pnpm run migrate && pnpm run seed:dev` (local dev) / `pnpm run seed:e2e` (Playwright), or reset with `pnpm run dev-data:reset`.'
+              ? 'Run baguette init, or `npm run migrate && npm run seed:dev` (local dev) / `npm run seed:e2e` (Playwright), or reset with `npm run dev-data:reset`.'
               : `No user "${identity.username}" in the database. Seed it first (e2e ships \`dev\` and \`e2e-other\`; full dev seed adds more).`;
           res.status(503).type('text').send(`Dev user is not seeded. ${hint}`);
           return;
         }
 
-        setBootstrapUserCookie(res, user.id);
+        await setBootstrapUserCookie(res, user.id);
         await touchUserLastIp(db, user.id, getClientIp(req), req, { force: true });
 
         res.redirect(toSafePath(req.query.redirectTo) ?? '/');
@@ -204,6 +238,7 @@ export function createAuthRoutes(app) {
       res.cookie('auth_redirect', dest, {
         httpOnly: true,
         sameSite: 'lax',
+        secure: isSecureCookieHost(),
         maxAge: 10 * 60 * 1000,
       });
     }
@@ -215,11 +250,21 @@ export function createAuthRoutes(app) {
 
     setRedirectCookie(req, res);
 
+    const state = crypto.randomBytes(16).toString('hex');
+    res.cookie(GITHUB_OAUTH_STATE_COOKIE, state, {
+      signed: true,
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: isSecureCookieHost(),
+      maxAge: GITHUB_OAUTH_STATE_MAX_AGE_MS,
+    });
+
     // No `scope` — GitHub Apps ignore it. Access comes from the App's registered permissions
     // and from the repos the user picked when installing it.
     const params = new URLSearchParams({
       client_id: github.client_id,
       redirect_uri: new URL('/auth/github/callback', PUBLIC_HOST).toString(),
+      state,
     });
     res.redirect(`${GITHUB_AUTH_URL}?${params}`);
   });
@@ -259,7 +304,8 @@ export function createAuthRoutes(app) {
     // back, this time with a code. auth_redirect is left intact so they still land where they
     // started.
     if (!code && (setupAction || installationId)) {
-      const userId = req.signedCookies?.userId;
+      const userId =
+        req.user?.id ?? verifySessionCookie(readSessionCookieValue(req.cookies))?.userId;
       if (userId) {
         await invalidateRepoCaches(userId);
         return res.redirect('/auth/github');
@@ -267,6 +313,12 @@ export function createAuthRoutes(app) {
       return finishRedirect(req, res);
     }
     if (!code) return res.status(400).send('Missing code');
+
+    const expectedState = req.signedCookies?.[GITHUB_OAUTH_STATE_COOKIE];
+    res.clearCookie(GITHUB_OAUTH_STATE_COOKIE);
+    if (!verifyGithubOAuthState(expectedState, req.query.state)) {
+      return res.status(403).send('Invalid or missing OAuth state');
+    }
 
     try {
       const tokenRes = await fetch(GITHUB_TOKEN_URL, {
@@ -293,12 +345,7 @@ export function createAuthRoutes(app) {
       });
       const ghUser = await userRes.json();
 
-      const cookiedUserId = req.signedCookies?.userId;
-      const currentUser = cookiedUserId
-        ? await db('users')
-            .where({ id: Number(cookiedUserId) })
-            .first()
-        : null;
+      const currentUser = req.user ?? null;
 
       const existingByGithub = await db('users').where({ github_id: ghUser.id }).first();
       let userId;
@@ -336,26 +383,38 @@ export function createAuthRoutes(app) {
         );
         userId = existingByGithub.id;
       } else {
-        const userCount = await db('users').count('* as count').first();
-        const isFirstUser = userCount.count === 0;
+        const buildNewUserPayload = (isFirstUser) => ({
+          github_id: ghUser.id,
+          username: ghUser.login,
+          avatar_url: ghUser.avatar_url,
+          email: ghUser.email || null,
+          access_token: accessToken,
+          status: isFirstUser ? USER_STATUS_APPROVED : USER_STATUS_PENDING,
+          admin: isFirstUser,
+          owner: isFirstUser,
+        });
 
-        const created = await app.service('users').create(
-          {
-            github_id: ghUser.id,
-            username: ghUser.login,
-            avatar_url: ghUser.avatar_url,
-            email: ghUser.email || null,
-            access_token: accessToken,
-            status: isFirstUser ? USER_STATUS_APPROVED : USER_STATUS_PENDING,
-            admin: isFirstUser,
-            owner: isFirstUser,
-          },
-          {}
-        );
+        let created;
+        try {
+          created = await db.transaction(async (trx) => {
+            const userCount = await trx('users').count('* as count').first();
+            const isFirstUser = Number(userCount?.count ?? 0) === 0;
+            return app.service('users').create(buildNewUserPayload(isFirstUser), {
+              transaction: { trx },
+            });
+          });
+        } catch (err) {
+          if (!isSingleOwnerConstraintError(err)) throw err;
+          created = await db.transaction(async (trx) =>
+            app.service('users').create(buildNewUserPayload(false), {
+              transaction: { trx },
+            })
+          );
+        }
         userId = created.id;
       }
 
-      setBootstrapUserCookie(res, userId);
+      await setBootstrapUserCookie(res, userId);
       await touchUserLastIp(db, userId, getClientIp(req), req, { force: true });
 
       // Authorizing as part of an App install: the repo list just changed.
@@ -409,7 +468,7 @@ export function createAuthRoutes(app) {
         throw err;
       }
 
-      setBootstrapUserCookie(res, created.id);
+      await setBootstrapUserCookie(res, created.id);
       await touchUserLastIp(db, created.id, clientIp, req, { force: true });
       res.json({
         user: {
@@ -493,11 +552,17 @@ export function createAuthRoutes(app) {
 
   router.post('/auth/passkey/verify', async (req, res, next) => {
     try {
+      const clientIp = getClientIp(req);
+      if (checkPasskeyRateLimit(clientIp)) {
+        return res.status(429).json({ error: 'Too many passkey attempts' });
+      }
+      recordPasskeyAttempt(clientIp);
+
       const cookieHeader = req.headers.cookie || '';
       const user = await verifyPasskeyAuthentication(db, req.body, cookieHeader);
-      setBootstrapUserCookie(res, user.id);
+      await setBootstrapUserCookie(res, user.id);
       res.append('Set-Cookie', buildPasskeyChallengeClearCookie());
-      await touchUserLastIp(db, user.id, getClientIp(req), req, { force: true });
+      await touchUserLastIp(db, user.id, clientIp, req, { force: true });
       res.json({
         user: {
           id: user.id,
@@ -573,6 +638,12 @@ export function createAuthRoutes(app) {
   router.get('/auth/invite/:token', async (req, res, next) => {
     try {
       if (inviteBlocked(req, res)) return;
+      const clientIp = getClientIp(req);
+      if (checkPasskeyRateLimit(clientIp)) {
+        return res.status(429).json({ error: 'Too many passkey attempts' });
+      }
+      recordPasskeyAttempt(clientIp);
+
       const loaded = await loadInviteUser(req.params.token);
       if (loaded.error === 'expired') {
         return res
@@ -633,6 +704,11 @@ export function createAuthRoutes(app) {
   router.post('/auth/invite/:token/verify', async (req, res, next) => {
     try {
       if (inviteBlocked(req, res)) return;
+      const clientIp = getClientIp(req);
+      if (checkPasskeyRateLimit(clientIp)) {
+        return res.status(429).json({ error: 'Too many passkey attempts' });
+      }
+      recordPasskeyAttempt(clientIp);
 
       const token = req.params.token;
       const loaded = await loadInviteUser(token);
@@ -669,9 +745,9 @@ export function createAuthRoutes(app) {
         });
       });
 
-      setBootstrapUserCookie(res, loaded.user.id);
+      await setBootstrapUserCookie(res, loaded.user.id);
       res.append('Set-Cookie', buildPasskeyChallengeClearCookie());
-      await touchUserLastIp(db, loaded.user.id, getClientIp(req), req, { force: true });
+      await touchUserLastIp(db, loaded.user.id, clientIp, req, { force: true });
       res.json({
         user: {
           id: loaded.user.id,
@@ -704,9 +780,14 @@ export function createAuthRoutes(app) {
     return res.redirect(loginUrl.toString());
   };
 
+  const PROXY_SERVICE_PATTERN = /^(code|session-[a-z0-9]{4,}(-[a-z0-9][a-z0-9-]*)?)$/;
+
   router.get('/auth/proxy', async (req, res, _next) => {
     const service = req.query.service;
     if (!service) return res.status(400).json({ error: 'Missing service parameter' });
+    if (typeof service !== 'string' || !PROXY_SERVICE_PATTERN.test(service)) {
+      return res.status(400).json({ error: 'Invalid service parameter' });
+    }
 
     const safeRedirectTo = toSafePath(req.query.redirectTo);
 
@@ -720,13 +801,13 @@ export function createAuthRoutes(app) {
       });
     }
     if (!req.user) {
-      if (req.signedCookies?.userId) res.clearCookie('userId');
+      if (readSessionCookieValue(req.cookies)) clearSessionCookie(res);
       return redirectToProxyLogin(res, service, safeRedirectTo);
     }
 
-    const token = signProxyToken(req.user.id);
     const authTarget = new URL(resolveSessionSubdomainPublicUrl());
     authTarget.hostname = buildSessionHostname(authTarget.hostname, service);
+    const token = signProxyToken(req.user.id, authTarget.hostname);
     authTarget.pathname = '/_baguette/auth';
     authTarget.search = '';
     authTarget.searchParams.set('sign', token);
@@ -734,9 +815,15 @@ export function createAuthRoutes(app) {
     return res.redirect(authTarget.toString());
   });
 
-  router.post('/auth/logout', (req, res) => {
-    res.clearCookie('userId');
-    res.json({ ok: true });
+  router.post('/auth/logout', async (req, res, next) => {
+    try {
+      await revokeUserSession(db, readSessionCookieValue(req.cookies));
+      clearSessionCookie(res);
+      res.json({ ok: true });
+    } catch (err) {
+      logger.error(err, 'Logout error');
+      next(err);
+    }
   });
 
   const requireSignedInAdmin = (req, res) => {
@@ -751,6 +838,7 @@ export function createAuthRoutes(app) {
       res.cookie(MANIFEST_RETURN_COOKIE, dest, {
         httpOnly: true,
         sameSite: 'lax',
+        secure: isSecureCookieHost(),
         maxAge: MANIFEST_RETURN_COOKIE_MAX_AGE_MS,
       });
     }
@@ -770,6 +858,7 @@ export function createAuthRoutes(app) {
     res.cookie(MANIFEST_STATE_COOKIE, state, {
       httpOnly: true,
       sameSite: 'lax',
+      secure: isSecureCookieHost(),
       maxAge: MANIFEST_STATE_COOKIE_MAX_AGE_MS,
     });
     setManifestReturnCookie(req, res);

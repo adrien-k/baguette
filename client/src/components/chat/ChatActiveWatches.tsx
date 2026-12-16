@@ -8,10 +8,9 @@ import { agentsService } from '../../feathers.js';
 import { useActiveWatchedAgents } from '../../hooks/useActiveWatchedAgents.js';
 import { useFilterRoutes } from '../../hooks/useFilterRoutes.js';
 import { agentWatchKeys } from '../../queries/keys.js';
-import { GHOST_BUTTON_CLASS, PRIMARY_BUTTON_SIZED } from '../../utils/buttonStyles.js';
 import { toastError } from '../../utils/toastError.jsx';
 import { TEXT_SECONDARY } from '../../utils/ui.js';
-import Modal, { ModalActions, ModalHeader } from '../Modal.jsx';
+import ConfirmModal from '../ConfirmModal.jsx';
 
 type ActiveWatch = {
   agent_id: number;
@@ -168,12 +167,13 @@ export default function ChatActiveWatches({
         );
       })}
       {confirmTarget ? (
-        <Modal maxWidth="max-w-md">
-          <ModalHeader
-            title="Stop watching agent?"
-            onClose={() => setConfirmTarget(null)}
-            disabled={unwatching}
-          />
+        <ConfirmModal
+          title="Stop watching agent?"
+          confirmLabel={unwatching ? 'Unwatching…' : 'Unwatch'}
+          loading={unwatching}
+          onConfirm={handleConfirmUnwatch}
+          onCancel={() => setConfirmTarget(null)}
+        >
           <p className={`text-sm ${TEXT_SECONDARY} mb-4`}>
             Stop receiving turn-end notifications for{' '}
             <span className="font-medium text-fg">
@@ -181,25 +181,7 @@ export default function ChatActiveWatches({
             </span>
             ?
           </p>
-          <ModalActions>
-            <button
-              type="button"
-              onClick={() => setConfirmTarget(null)}
-              disabled={unwatching}
-              className={GHOST_BUTTON_CLASS}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleConfirmUnwatch}
-              disabled={unwatching}
-              className={PRIMARY_BUTTON_SIZED}
-            >
-              {unwatching ? 'Unwatching…' : 'Unwatch'}
-            </button>
-          </ModalActions>
-        </Modal>
+        </ConfirmModal>
       ) : null}
     </div>
   );

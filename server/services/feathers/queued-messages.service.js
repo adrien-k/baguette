@@ -1,6 +1,6 @@
 import { KnexService } from '@feathersjs/knex';
-import { BadRequest, NotFound } from 'feathers/errors';
-import { requireUser, scopeByUser, only, disableExternal } from './hooks.js';
+import { BadRequest } from 'feathers/errors';
+import { requireUser, scopeByUser, only, disableExternal, requireOwnRecord } from './hooks.js';
 import { scopeByAccessibleSession } from './shared-access.js';
 import { DEFAULT_PAGINATE } from '../../config.js';
 import logger from '../../logger.js';
@@ -154,18 +154,18 @@ async function validateSessionOwnership(context) {
  * scopeByUser sets params.knex; @feathersjs/knex _patch re-fetches with id $in but _find
  * ignores params.query when params.knex is set, so the post-patch find returns every row
  * for the user and throws NotFound when there is more than one queued message.
+ * Internal patches with no user stay unchecked.
  */
-async function requireOwnQueuedMessage(context) {
+const requireOwnedQueuedMessage = requireOwnRecord({
+  table: 'queued_messages',
+  notFoundMessage: 'Queued message not found',
+  allowInternal: false,
+});
+
+function requireOwnQueuedMessage(context) {
   if (context.method !== 'patch' || context.id == null) return context;
-  const userId = context.params.user?.id;
-  if (!userId) return context;
-  const row = await context.app
-    .get('db')('queued_messages')
-    .where({ id: context.id, user_id: userId })
-    .first();
-  if (!row) throw new NotFound('Queued message not found');
-  delete context.params.knex;
-  return context;
+  if (!context.params.user?.id) return context;
+  return requireOwnedQueuedMessage(context);
 }
 
 async function normalizeInternalCreate(context) {

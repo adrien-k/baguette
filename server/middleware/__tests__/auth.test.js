@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { createRequireAuth } from '../auth.js';
+import { signSessionCookie } from '../../lib/session-cookie.js';
+
+const validCookie = (userId = 42) =>
+  signSessionCookie({ userId, sessionId: `sess-${userId}`, maxAgeMs: 60_000 });
 
 /**
  * requireAuth guards API routes that must never be reachable by a pending account:
@@ -36,14 +40,14 @@ describe('requireAuth', () => {
   }
 
   it('lets an approved req.user through', () => {
-    const { nexted, res } = run({ user: { id: 1, status: 'approved' }, signedCookies: {} });
+    const { nexted, res } = run({ user: { id: 1, status: 'approved' }, cookies: {} });
 
     expect(nexted).toBe(true);
     expect(res.statusCode).toBeNull();
   });
 
   it('rejects a pending user with 403 and never calls next', () => {
-    const { nexted, res } = run({ pendingUser: { id: 2, status: 'pending' }, signedCookies: {} });
+    const { nexted, res } = run({ pendingUser: { id: 2, status: 'pending' }, cookies: {} });
 
     expect(nexted).toBe(false);
     expect(res.statusCode).toBe(403);
@@ -53,7 +57,7 @@ describe('requireAuth', () => {
   it('rejects a revoked user with 403 and a revoked error', () => {
     const { nexted, res } = run({
       pendingUser: { id: 3, status: 'revoked' },
-      signedCookies: {},
+      cookies: {},
     });
 
     expect(nexted).toBe(false);
@@ -62,7 +66,7 @@ describe('requireAuth', () => {
   });
 
   it('rejects anonymous requests with 401', () => {
-    const { nexted, res } = run({ signedCookies: {} });
+    const { nexted, res } = run({ cookies: {} });
 
     expect(nexted).toBe(false);
     expect(res.statusCode).toBe(401);
@@ -71,7 +75,7 @@ describe('requireAuth', () => {
   });
 
   it('clears a stale cookie (identity unresolved) and answers 401 user not found', () => {
-    const { nexted, res } = run({ signedCookies: { userId: '42' } });
+    const { nexted, res } = run({ cookies: { baguette_session: validCookie(42) } });
 
     expect(nexted).toBe(false);
     expect(res.clearedCookie).toBe(true);
@@ -83,7 +87,7 @@ describe('requireAuth', () => {
     const boom = new Error('db is down');
     const { nexted, nextError, res } = run({
       identityLookupError: boom,
-      signedCookies: { userId: '42' },
+      cookies: { baguette_session: validCookie(42) },
     });
 
     expect(nexted).toBe(true);

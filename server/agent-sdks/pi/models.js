@@ -7,6 +7,7 @@ import {
   piProviderIdForEnvVar,
 } from '../../../shared/pi-api-key-env-vars.js';
 import { attachPiModelVariants } from '../../../shared/pi-model-variants.js';
+import { piCatalogProviderId } from '../../lib/pi-provider-model-probe.js';
 import { piThinkingLevelFromModelParams } from './thinking-params.js';
 
 const PI_MODELS_CACHE_TTL = 60 * 60;
@@ -132,10 +133,19 @@ export async function resolvePiSessionModel(
 }
 
 function mapPiCatalogRow(m) {
-  const id = m.id ?? m.modelId ?? `${m.providerId}/${m.name}`;
-  const display = m.displayName ?? m.name ?? m.id ?? (typeof id === 'string' ? id : String(id));
+  const provider = piCatalogProviderId(m);
+  const bare = m.id ?? m.modelId ?? m.name;
+  let id;
+  if (bare == null) {
+    id = provider ?? '';
+  } else if (typeof bare === 'string' && provider && !bare.includes('/')) {
+    id = `${provider}/${bare}`;
+  } else {
+    id = typeof bare === 'string' ? bare : String(bare);
+  }
+  const display = m.displayName ?? m.name ?? m.id ?? id;
   return attachPiModelVariants({
-    id: typeof id === 'string' ? id : String(id),
+    id,
     display_name: typeof display === 'string' ? display : String(display),
     description: null,
     thinkingLevelMap: m.thinkingLevelMap,
@@ -155,10 +165,15 @@ export async function listPiModels(apiKey, envVar, { refresh = false, config = n
       const rows = await listLunarouteGatewayModels(apiKey, { config });
       return rows.map((m) => attachPiModelVariants(m));
     }
+    const providerId = piProviderIdForEnvVar(envVar);
     const runtime = await createPiModelRuntime(apiKey, envVar);
     // getAvailable() only checks auth on the already-loaded catalog. Remote
     // providers need refresh() so a cache miss actually hits the network.
-    await runtime.refresh({ allowNetwork: true });
-    return runtime.getAvailableSnapshot().map(mapPiCatalogRow);
+    await runtime.refresh({ allowNetwork: true, providers: [providerId] });
+    let rows = runtime.getAvailableSnapshot().filter((m) => piCatalogProviderId(m) === providerId);
+    if (!rows.length && typeof runtime.getModels === 'function') {
+      rows = runtime.getModels(providerId) ?? [];
+    }
+    return rows.map(mapPiCatalogRow);
   });
 }

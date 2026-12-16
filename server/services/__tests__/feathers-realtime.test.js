@@ -418,4 +418,72 @@ describe('AbortableSseService over HTTP', () => {
 
     expect(text).toContain(': heartbeat');
   }, 10000);
+
+  it('caches session visibility across high-frequency events and updates on share/unshare/remove', async () => {
+    app = makeRealtimeApp();
+    await db('users').insert({ github_id: 9001, username: 'owner', status: 'approved' });
+    const owner = await db('users').where({ username: 'owner' }).first();
+    const ownerConn = joinUserOnConnect(app, owner.id);
+    const otherConn = joinUserOnConnect(app, owner.id + 1);
+
+    const sessId = await insertTestSession(db, {
+      user_id: owner.id,
+      repo_full_name: 'test/repo',
+      base_branch: 'main',
+      initial_prompt: 'test prompt',
+      is_shared: 0,
+      short_id: 'rtcache1',
+    });
+
+    let selectCount = 0;
+    const prevDb = dbMock.current;
+    dbMock.current = (table) => {
+      if (table === 'sessions') selectCount += 1;
+      return prevDb(table);
+    };
+    try {
+      // First tasks.log queries SQLite and caches private session (owner only).
+      let pub = waitForPublish(app);
+      app.service('tasks').emit('log', { session_id: sessId, line: 'chunk 1' });
+      let res = await pub;
+      expect(selectCount).toBe(1);
+      expect(res.channel.connections).toContain(ownerConn);
+      expect(res.channel.connections).not.toContain(otherConn);
+
+      // Second tasks.log hits cache — zero additional SQLite queries.
+      pub = waitForPublish(app);
+      app.service('tasks').emit('log', { session_id: sessId, line: 'chunk 2' });
+      await pub;
+      expect(selectCount).toBe(1);
+
+      // Share session via sessions.patch -> cache updates immediately, no DB query on next log.
+      await app.service('sessions').patch(sessId, { user_id: owner.id, is_shared: 1 });
+      pub = waitForPublish(app);
+      app.service('tasks').emit('log', { session_id: sessId, line: 'chunk 3' });
+      res = await pub;
+      expect(selectCount).toBe(1);
+      expect(res.channel.connections).toContain(ownerConn);
+      expect(res.channel.connections).toContain(otherConn);
+
+      // Unshare session -> cache updates immediately to private.
+      await app
+        .service('sessions')
+        .patch(sessId, { user_id: owner.id, is_shared: 0, _was_shared: true });
+      pub = waitForPublish(app);
+      app.service('tasks').emit('log', { session_id: sessId, line: 'chunk 4' });
+      res = await pub;
+      expect(selectCount).toBe(1);
+      expect(res.channel.connections).toContain(ownerConn);
+      expect(res.channel.connections).not.toContain(otherConn);
+
+      // Remove session -> evicts cache, so subsequent lookup hits DB again.
+      await app.service('sessions').remove(sessId);
+      pub = waitForPublish(app);
+      app.service('tasks').emit('log', { session_id: sessId, line: 'chunk 5' });
+      await pub;
+      expect(selectCount).toBe(2);
+    } finally {
+      dbMock.current = prevDb;
+    }
+  });
 });

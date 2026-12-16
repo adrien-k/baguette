@@ -300,7 +300,7 @@ describe('Repos service - findRemote', () => {
     expect(listInstallationRepos).toHaveBeenCalledWith('gh_token_user', scope(), 42);
     expect(result).toEqual({
       repos: [{ full_name: 'myorg/only-this-one', private: true }],
-      hasMore: false,
+      has_more: false,
     });
   });
 
@@ -310,7 +310,7 @@ describe('Repos service - findRemote', () => {
     const result = await app.service('repos').findRemote({ org: 'other' }, params(regularUser));
 
     expect(listInstallationRepos).not.toHaveBeenCalled();
-    expect(result).toEqual({ repos: [], hasMore: false });
+    expect(result).toEqual({ repos: [], has_more: false });
   });
 
   it('filters by query', async () => {
@@ -353,7 +353,7 @@ describe('Repos service - findRemote', () => {
     expect(listUserInstallations).not.toHaveBeenCalled();
     expect(result).toEqual({
       repos: [{ full_name: 'pat-org/alpha', private: false }],
-      hasMore: false,
+      has_more: false,
     });
   });
 });
@@ -372,7 +372,7 @@ describe('Repos service - findPublicRemote', () => {
     });
     expect(result).toEqual({
       repos: [{ full_name: 'torvalds/linux', private: false }],
-      hasMore: false,
+      has_more: false,
     });
   });
 
@@ -438,7 +438,7 @@ describe('Repos service - create', () => {
   it('admin creates a repo via ensureMainClone and returns the result', async () => {
     ensureMainClone.mockReturnValue('/repos/alice-new/main');
 
-    const result = await app.service('repos').create({ fullName: 'alice/new' }, params(adminUser));
+    const result = await app.service('repos').create({ full_name: 'alice/new' }, params(adminUser));
 
     expect(ensureMainClone).toHaveBeenCalledWith(
       expect.objectContaining({ full_name: 'alice/new', stripped_name: 'alice-new' }),
@@ -461,7 +461,7 @@ describe('Repos service - create', () => {
 
     ensureMainClone.mockReturnValue('/repos/alice-myrepo/main');
 
-    await app.service('repos').create({ fullName: 'alice/myrepo' }, params(adminUser));
+    await app.service('repos').create({ full_name: 'alice/myrepo' }, params(adminUser));
 
     const repo = await db('repos').where({ id: repoId }).first();
     expect(repo.deleted_at).toBeNull();
@@ -471,7 +471,7 @@ describe('Repos service - create', () => {
     ensureMainClone.mockReturnValue('/repos/alice-new/main');
     const result = await app
       .service('repos')
-      .create({ fullName: 'alice/new' }, params(regularUser));
+      .create({ full_name: 'alice/new' }, params(regularUser));
     expect(ensureMainClone).toHaveBeenCalledWith(
       expect.objectContaining({ full_name: 'alice/new' }),
       'gh_token_user'
@@ -481,7 +481,7 @@ describe('Repos service - create', () => {
 
   it('unauthenticated create is rejected', async () => {
     await expect(
-      app.service('repos').create({ fullName: 'alice/new' }, unauthParams)
+      app.service('repos').create({ full_name: 'alice/new' }, unauthParams)
     ).rejects.toThrow('Not authenticated');
     expect(ensureMainClone).not.toHaveBeenCalled();
   });
@@ -644,7 +644,7 @@ describe('Repos service - soft-delete lifecycle', () => {
 
     // Revive by recreating with same full_name
     ensureMainClone.mockReturnValue('/repos/alice-revival/main');
-    await app.service('repos').create({ fullName: 'alice/revival' }, params(adminUser));
+    await app.service('repos').create({ full_name: 'alice/revival' }, params(adminUser));
 
     // Repo is revived, removeByRepoId not called again
     const repo = await db('repos').where({ id: repoId }).first();

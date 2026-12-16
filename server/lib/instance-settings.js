@@ -17,12 +17,16 @@ async function loadGithubAppConfig(db) {
       slug: null,
       app_id: null,
       install_url: null,
+      webhook_secret: null,
     };
   }
 
   const client_id = row.github_app_client_id || null;
   const client_secret = row.github_app_client_secret_encrypted
     ? decrypt(row.github_app_client_secret_encrypted)
+    : null;
+  const webhook_secret = row.github_app_webhook_secret_encrypted
+    ? decrypt(row.github_app_webhook_secret_encrypted)
     : null;
   const slug = row.github_app_slug || null;
   const configured = !!(client_id && client_secret && slug);
@@ -35,6 +39,7 @@ async function loadGithubAppConfig(db) {
     slug,
     app_id: row.github_app_id ?? null,
     install_url,
+    webhook_secret,
   };
 }
 

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Spinner } from '../Spinner.jsx';
 import { Server } from 'lucide-react';
 import { sessionsService } from '../../feathers.js';
 import { parseMcpJsonResult } from '../../utils/parseMcpJsonResult.ts';
@@ -134,9 +135,7 @@ export default function RequestMcpServerToolBlock({
             approval requested
           </span>
         )}
-        {(running || statusLabel === 'attaching') && (
-          <div className="w-3.5 h-3.5 border border-strong border-t-zinc-400 rounded-full animate-spin shrink-0" />
-        )}
+        {(running || statusLabel === 'attaching') && <Spinner size="sm" />}
       </div>
       <div className="px-3 sm:px-4 py-3 border-t border-line text-xs space-y-1.5">
         <DetailRow label="Server" value={name} />

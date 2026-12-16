@@ -114,8 +114,20 @@ async function withTokenFallback(token, run) {
  * Throws if .claude-plugin/plugin.json is missing.
  */
 export async function downloadPlugin(owner, repo, branch, pluginPath, token) {
+  const pluginsRoot = path.resolve(DATA_DIR, 'plugins');
+  const localRelPath = path.join('plugins', owner, repo, pluginPath);
+  const localAbsPath = path.resolve(DATA_DIR, localRelPath);
+  if (!localAbsPath.startsWith(pluginsRoot + path.sep)) {
+    throw new Error(`Invalid plugin path: "${localRelPath}" escapes plugins directory`);
+  }
+
   const tmpId = crypto.randomBytes(8).toString('hex');
   const tmpDir = path.join(os.tmpdir(), `baguette-plugin-${tmpId}`);
+  const resolvedTmpDir = path.resolve(tmpDir);
+  const pluginDir = path.resolve(tmpDir, pluginPath);
+  if (pluginDir !== resolvedTmpDir && !pluginDir.startsWith(resolvedTmpDir + path.sep)) {
+    throw new Error(`Invalid plugin path: "${pluginPath}" escapes clone directory`);
+  }
 
   try {
     // Sparse clone — only metadata, no blobs yet. Each attempt starts from a clean temp dir so a
@@ -151,8 +163,6 @@ export async function downloadPlugin(owner, repo, branch, pluginPath, token) {
       });
     }
 
-    const pluginDir = path.join(tmpDir, pluginPath);
-
     // Validate .claude-plugin/plugin.json
     const pluginJsonPath = path.join(pluginDir, '.claude-plugin', 'plugin.json');
     let pluginJson;
@@ -172,12 +182,10 @@ export async function downloadPlugin(owner, repo, branch, pluginPath, token) {
     const sha = shaOut.trim();
 
     // Move plugin directory to its final location in DATA_DIR
-    const localRelPath = path.join('plugins', owner, repo, pluginPath);
-    const localAbsPath = path.join(DATA_DIR, localRelPath);
     await fs.mkdir(path.dirname(localAbsPath), { recursive: true });
     // Remove existing destination if present, then copy
     await fs.rm(localAbsPath, { recursive: true, force: true });
-    await copyDir(pluginDir, localAbsPath);
+    await copyDir(pluginDir, localAbsPath, pluginsRoot);
 
     return { localPath: localRelPath, sha, pluginJson };
   } finally {
@@ -190,16 +198,34 @@ export async function downloadPlugin(owner, repo, branch, pluginPath, token) {
   }
 }
 
-async function copyDir(src, dest) {
-  await fs.mkdir(dest, { recursive: true });
+export async function copyDir(src, dest, allowedRoot = path.resolve(dest)) {
+  const resolvedDest = path.resolve(dest);
+  const resolvedRoot = path.resolve(allowedRoot);
+  if (resolvedDest !== resolvedRoot && !resolvedDest.startsWith(resolvedRoot + path.sep)) {
+    throw new Error(`Invalid plugin destination path: "${resolvedDest}" escapes "${resolvedRoot}"`);
+  }
+
+  const srcStat = await fs.lstat(src);
+  if (srcStat.isSymbolicLink()) {
+    throw new Error(`Plugin contains unsupported symbolic link: ${src}`);
+  }
+
+  await fs.mkdir(resolvedDest, { recursive: true });
   const entries = await fs.readdir(src, { withFileTypes: true });
-  await Promise.all(
-    entries.map((entry) => {
-      const srcPath = path.join(src, entry.name);
-      const destPath = path.join(dest, entry.name);
-      return entry.isDirectory() ? copyDir(srcPath, destPath) : fs.copyFile(srcPath, destPath);
-    })
-  );
+  for (const entry of entries) {
+    const srcPath = path.join(src, entry.name);
+    const destPath = path.join(resolvedDest, entry.name);
+    if (entry.isSymbolicLink()) {
+      throw new Error(`Plugin contains unsupported symbolic link: ${srcPath}`);
+    }
+    if (entry.isDirectory()) {
+      await copyDir(srcPath, destPath, resolvedRoot);
+    } else if (entry.isFile()) {
+      await fs.copyFile(srcPath, destPath);
+    } else {
+      throw new Error(`Plugin contains unsupported file type: ${srcPath}`);
+    }
+  }
 }
 
 /**

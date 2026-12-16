@@ -17,6 +17,8 @@ import {
   integrationsService,
   userIntegrationSettingsService,
   userTelegramSettingsService,
+  agentConfigsService,
+  queuedMessagesService,
 } from '../feathers.js';
 import {
   sessionKeys,
@@ -36,6 +38,10 @@ import {
   integrationKeys,
   userIntegrationSettingsKeys,
   userTelegramSettingsKeys,
+  agentKeys,
+  agentConfigKeys,
+  queuedMessageKeys,
+  usageKeys,
 } from './keys.js';
 import { runAfterReconnectResync } from './reconnectResync.js';
 import { getRealtimeScope } from './realtimeScope.js';
@@ -54,7 +60,8 @@ import {
   messageEventMatchesKey,
 } from './messageCacheUpdaters.js';
 import { applyTaskEventToFilteredRows } from './taskCacheUpdaters.js';
-import { applyIssueEventToRows } from './issueCacheUpdaters.js';
+import { applyClosedIssueEvent, applyIssueEventToRows } from './issueCacheUpdaters.js';
+import { mergeAgentServicePatch } from '../utils/sessionAgents.js';
 
 /**
  * Central SSE → QueryClient cache bridge.
@@ -113,13 +120,48 @@ function invalidateActiveWatches(queryClient) {
   });
 }
 
-function applyAgentPatchEvent(queryClient, agent) {
+/**
+ * Keep `agentKeys.list` aligned with agents-service events.
+ * Patches merge in place; a patch for an unknown id and every create refetch
+ * the list (the previous hook reloaded in those cases). Removals drop the row.
+ */
+function applyAgentListEvent(queryClient, agent, event) {
+  if (!agent?.id || agent.session_id == null) return;
+  const key = agentKeys.list(agent.session_id);
+  const rows = queryClient.getQueryData(key);
+  if (!Array.isArray(rows)) {
+    void queryClient.invalidateQueries({ queryKey: key, refetchType: 'active' });
+    return;
+  }
+  if (event === 'removed') {
+    const next = rows.filter((row) => row.id !== agent.id);
+    if (next.length !== rows.length) queryClient.setQueryData(key, next);
+    return;
+  }
+  if (event === 'created') {
+    void queryClient.invalidateQueries({ queryKey: key, refetchType: 'active' });
+    return;
+  }
+  const index = rows.findIndex((row) => row.id === agent.id);
+  if (index < 0) {
+    void queryClient.invalidateQueries({ queryKey: key, refetchType: 'active' });
+    return;
+  }
+  const merged = mergeAgentServicePatch(rows[index], agent);
+  if (merged === rows[index]) return;
+  const next = rows.slice();
+  next[index] = merged;
+  queryClient.setQueryData(key, next);
+}
+
+function applyAgentPatchEvent(queryClient, agent, event = 'patched') {
   if (!agent?.session_id) return;
   updateSessionListEntries(queryClient, (data) => applyAgentEventToInfiniteList(data, agent));
   updateMatchingEntries(queryClient, ['sessions', 'detail'], (prev) =>
     applyAgentEventToDetail(prev, agent)
   );
   if (agent.status != null) invalidateActiveWatches(queryClient);
+  applyAgentListEvent(queryClient, agent, event);
 }
 
 // Agent creation arrives as the full row — the patch merge appends it to the
@@ -131,6 +173,7 @@ function applyAgentRemoveEvent(queryClient, agent) {
     applyAgentRemoveToDetail(prev, agent)
   );
   invalidateActiveWatches(queryClient);
+  applyAgentListEvent(queryClient, agent, 'removed');
 }
 
 function upsertMessageEvent(queryClient, message) {
@@ -172,11 +215,49 @@ function applyUserPatchEvent(queryClient, user) {
 function issueEvent(queryClient, issue, event) {
   if (!issue?.id) return;
   updateMatchingEntries(queryClient, sessionIssueKeys.all, (rows, queryKey) => {
-    const [, keySessionId] = queryKey;
+    const [, keySessionId, kind] = queryKey;
     if (keySessionId == null || !sameSessionId(keySessionId, issue.session_id)) return rows;
+    if (kind === 'closed-count') return rows;
+    if (kind === 'closed') return applyClosedIssueEvent(rows, issue, event);
     return applyIssueEventToRows(rows, issue, event);
   });
   invalidateSessionCounts(queryClient, issue);
+  if (issue.session_id != null) {
+    void queryClient.invalidateQueries({
+      queryKey: sessionIssueKeys.closedCount(issue.session_id),
+      refetchType: 'active',
+    });
+  }
+}
+
+function invalidateAgentConfigs(queryClient) {
+  void queryClient.invalidateQueries({
+    queryKey: agentConfigKeys.all,
+    refetchType: 'active',
+  });
+}
+
+/** Append, replace, or drop a queued composer message inside cached session lists. */
+function queuedMessageEvent(queryClient, item, event) {
+  if (!item?.id) return;
+  updateMatchingEntries(queryClient, queuedMessageKeys.all, (rows, queryKey) => {
+    if (!Array.isArray(rows)) return rows;
+    const keySessionId = queryKey[1];
+    if (item.session_id != null && !sameSessionId(keySessionId, item.session_id)) return rows;
+    if (event === 'removed') {
+      const next = rows.filter((row) => row.id !== item.id);
+      return next.length === rows.length ? rows : next;
+    }
+    const index = rows.findIndex((row) => row.id === item.id);
+    if (event === 'created') {
+      if (index !== -1) return rows;
+      return [...rows, item];
+    }
+    if (index === -1) return [...rows, item];
+    const next = rows.slice();
+    next[index] = item;
+    return next;
+  });
 }
 
 /** Row-scoped services the hooks treat as “refetch on any change” (invalidate). */
@@ -247,7 +328,9 @@ export function startSseCacheBridge(queryClient) {
 
   const onSessionUpsert = live((session) => upsertSessionEvent(queryClient, session));
   const onSessionRemove = live((session) => removeSessionEvent(queryClient, session));
-  const onAgentPatch = live((agent) => applyAgentPatchEvent(queryClient, agent));
+  const onAgentCreated = live((agent) => applyAgentPatchEvent(queryClient, agent, 'created'));
+  const onAgentPatch = live((agent) => applyAgentPatchEvent(queryClient, agent, 'patched'));
+  const onAgentUpdated = live((agent) => applyAgentPatchEvent(queryClient, agent, 'updated'));
   const onAgentRemove = live((agent) => applyAgentRemoveEvent(queryClient, agent));
   const onWatchChange = live(() => invalidateActiveWatches(queryClient));
   const onMessageUpsert = live((message) => upsertMessageEvent(queryClient, message));
@@ -292,13 +375,22 @@ export function startSseCacheBridge(queryClient) {
       refetchType: 'active',
     });
   });
+  const onAgentConfigChange = live(() => invalidateAgentConfigs(queryClient));
+  const onQueuedMessageCreated = live((item) => queuedMessageEvent(queryClient, item, 'created'));
+  const onQueuedMessagePatched = live((item) => queuedMessageEvent(queryClient, item, 'patched'));
+  const onQueuedMessageRemoved = live((item) => queuedMessageEvent(queryClient, item, 'removed'));
+  const onBudgetAlert = live(() => {
+    void queryClient.invalidateQueries({ queryKey: usageKeys.all, refetchType: 'active' });
+  });
 
+  sessionsService.on('budget:alert', onBudgetAlert);
   sessionsService.on('created', onSessionUpsert);
   sessionsService.on('updated', onSessionUpsert);
   sessionsService.on('patched', onSessionUpsert);
   sessionsService.on('removed', onSessionRemove);
-  agentsService.on('created', onAgentPatch);
+  agentsService.on('created', onAgentCreated);
   agentsService.on('patched', onAgentPatch);
+  agentsService.on('updated', onAgentUpdated);
   agentsService.on('removed', onAgentRemove);
   agentObserversService.on('created', onWatchChange);
   agentObserversService.on('removed', onWatchChange);
@@ -341,14 +433,24 @@ export function startSseCacheBridge(queryClient) {
   userTelegramSettingsService.on('patched', onUserTelegramSettingsChange);
   userIntegrationSettingsService.on('created', onUserIntegrationSettingsChange);
   userIntegrationSettingsService.on('patched', onUserIntegrationSettingsChange);
+  agentConfigsService.on('created', onAgentConfigChange);
+  agentConfigsService.on('patched', onAgentConfigChange);
+  agentConfigsService.on('updated', onAgentConfigChange);
+  agentConfigsService.on('removed', onAgentConfigChange);
+  queuedMessagesService.on('created', onQueuedMessageCreated);
+  queuedMessagesService.on('patched', onQueuedMessagePatched);
+  queuedMessagesService.on('updated', onQueuedMessagePatched);
+  queuedMessagesService.on('removed', onQueuedMessageRemoved);
 
   return () => {
+    sessionsService.off('budget:alert', onBudgetAlert);
     sessionsService.off('created', onSessionUpsert);
     sessionsService.off('updated', onSessionUpsert);
     sessionsService.off('patched', onSessionUpsert);
     sessionsService.off('removed', onSessionRemove);
-    agentsService.off('created', onAgentPatch);
+    agentsService.off('created', onAgentCreated);
     agentsService.off('patched', onAgentPatch);
+    agentsService.off('updated', onAgentUpdated);
     agentsService.off('removed', onAgentRemove);
     agentObserversService.off('created', onWatchChange);
     agentObserversService.off('removed', onWatchChange);
@@ -389,5 +491,13 @@ export function startSseCacheBridge(queryClient) {
     userTelegramSettingsService.off('patched', onUserTelegramSettingsChange);
     userIntegrationSettingsService.off('created', onUserIntegrationSettingsChange);
     userIntegrationSettingsService.off('patched', onUserIntegrationSettingsChange);
+    agentConfigsService.off('created', onAgentConfigChange);
+    agentConfigsService.off('patched', onAgentConfigChange);
+    agentConfigsService.off('updated', onAgentConfigChange);
+    agentConfigsService.off('removed', onAgentConfigChange);
+    queuedMessagesService.off('created', onQueuedMessageCreated);
+    queuedMessagesService.off('patched', onQueuedMessagePatched);
+    queuedMessagesService.off('updated', onQueuedMessagePatched);
+    queuedMessagesService.off('removed', onQueuedMessageRemoved);
   };
 }

@@ -28,6 +28,7 @@ export default function TiedLoopMessages({ loops, editHref, onDelete }) {
               <Link
                 to={editHref(loop)}
                 title="Edit"
+                aria-label="Edit"
                 className="p-1.5 text-faint hover:text-secondary rounded transition-colors"
               >
                 <Pencil className="w-3.5 h-3.5" />
@@ -36,6 +37,7 @@ export default function TiedLoopMessages({ loops, editHref, onDelete }) {
                 type="button"
                 onClick={() => onDelete(loop)}
                 title="Delete"
+                aria-label="Delete"
                 className="p-1.5 text-faint hover:text-danger rounded transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />

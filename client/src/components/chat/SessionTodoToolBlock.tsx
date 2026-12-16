@@ -1,4 +1,5 @@
 import { Link, useParams } from 'react-router-dom';
+import { Spinner } from '../Spinner.jsx';
 import { SessionTodoMarkdown, SessionTodoStatusBadge } from './SessionTodoList.tsx';
 import { useFilterRoutes } from '../../hooks/useFilterRoutes.js';
 import {
@@ -9,6 +10,13 @@ import {
   type McpTodoPayload,
 } from '../../utils/sessionTodoMcpDisplay.ts';
 import { sessionTodoTitle } from '../../utils/sessionTodoDisplay.ts';
+
+function sessionTodoBody(todo: { content?: string | null } | null | undefined, isRunning: boolean) {
+  const content = todo?.content?.trim();
+  if (content) return <SessionTodoMarkdown content={content} />;
+  if (isRunning) return <p className="text-sm text-faint italic">Waiting for tool result…</p>;
+  return <p className="text-sm text-faint italic">No todo content.</p>;
+}
 
 const TOOL_HEADING: Record<string, string> = {
   CreateTodo: 'Todo created',
@@ -56,9 +64,7 @@ function SessionTodoStatusLine({
         </span>
       ))}
       {showError && <span className="text-danger">[error]</span>}
-      {isRunning && !showError && (
-        <div className="w-2.5 h-2.5 border border-strong border-t-faint rounded-full animate-spin shrink-0" />
-      )}
+      {isRunning && !showError && <Spinner size="xs" />}
       {planTo && (
         <Link to={planTo} className="text-accent hover:underline shrink-0 normal-case">
           Todos
@@ -128,20 +134,10 @@ export default function SessionTodoToolBlock({
         )}
         <SessionTodoStatusBadge status={displayStatus} />
         {todo?.ref != null && <span className="text-[11px] font-mono text-faint">#{todo.ref}</span>}
-        {isRunning && !showError && (
-          <div className="w-3 h-3 border border-strong border-t-zinc-400 rounded-full animate-spin shrink-0 ml-auto" />
-        )}
+        {isRunning && !showError && <Spinner size="xs" className="ml-auto" />}
         {showError && <span className="text-danger text-xs font-medium ml-auto">error</span>}
       </div>
-      <div className="px-3 sm:px-4 py-3">
-        {todo?.content?.trim() ? (
-          <SessionTodoMarkdown content={todo.content.trim()} />
-        ) : isRunning ? (
-          <p className="text-sm text-faint italic">Waiting for tool result…</p>
-        ) : (
-          <p className="text-sm text-faint italic">No todo content.</p>
-        )}
-      </div>
+      <div className="px-3 sm:px-4 py-3">{sessionTodoBody(todo, isRunning)}</div>
     </div>
   );
 }

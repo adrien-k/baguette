@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { LoadingState } from '../../components/Spinner.jsx';
 import { ExternalLink, Globe, ScrollText, Wifi, Loader2, Square, Users } from 'lucide-react';
 import QRCode from 'react-qr-code';
 import { toastError } from '../../utils/toastError.jsx';
@@ -122,6 +123,38 @@ function PreviewSettingsToggles({ session, compact = false, readonly = false }) 
       </div>
     </div>
   );
+}
+
+function previewServiceList({
+  loading,
+  services,
+  controlsReadonly,
+  session,
+  handleStart,
+  handleStop,
+  onViewLogs,
+  startingService,
+  stoppingTaskId,
+  compact,
+}) {
+  if (loading && services.length === 0) return <LoadingState size="sm" className="py-2" />;
+  if (services.length === 0) {
+    return <p className="text-sm text-faint">No preview services configured.</p>;
+  }
+  return services.map((svc) => (
+    <ServiceRow
+      key={svc.name}
+      svc={svc}
+      readonly={controlsReadonly}
+      ipPublicEnabled={!!session?.is_preview_ip_public}
+      onStart={handleStart}
+      onStop={handleStop}
+      onViewLogs={onViewLogs}
+      starting={startingService === svc.name}
+      stopping={svc.task_id != null && stoppingTaskId === svc.task_id}
+      compact={compact}
+    />
+  ));
 }
 
 function ServiceRow({
@@ -305,26 +338,18 @@ export default function PreviewView({ session, readonly, onViewLogs, compact = f
           {!compact && (
             <h2 className="text-xs font-medium uppercase tracking-wide text-faint">Services</h2>
           )}
-          {loading && services.length === 0 ? (
-            <p className="text-sm text-faint">Loading…</p>
-          ) : services.length === 0 ? (
-            <p className="text-sm text-faint">No preview services configured.</p>
-          ) : (
-            services.map((svc) => (
-              <ServiceRow
-                key={svc.name}
-                svc={svc}
-                readonly={controlsReadonly}
-                ipPublicEnabled={!!session?.is_preview_ip_public}
-                onStart={handleStart}
-                onStop={handleStop}
-                onViewLogs={onViewLogs}
-                starting={startingService === svc.name}
-                stopping={svc.task_id != null && stoppingTaskId === svc.task_id}
-                compact={compact}
-              />
-            ))
-          )}
+          {previewServiceList({
+            loading,
+            services,
+            controlsReadonly,
+            session,
+            handleStart,
+            handleStop,
+            onViewLogs,
+            startingService,
+            stoppingTaskId,
+            compact,
+          })}
         </div>
       </div>
     </div>

@@ -63,25 +63,25 @@ export default function SessionWorkspaceModals({
       )}
       {showPushModal && (
         <PushConfirmModal
-          key={pushRequest?.requestId ?? 'manual-push'}
+          key={pushRequest?.request_id ?? 'manual-push'}
           sessionId={session?.id}
           repo={repos.find((r) => r.full_name === session?.repo_full_name) ?? null}
           commitsToPush={commitsToPush}
           initialBranch={pushRequest?.branch || session?.remote_branch || session?.local_branch}
-          initialSourceBranch={pushRequest?.sourceBranch || ''}
-          initialForceMode={pushRequest?.forceMode || null}
+          initialSourceBranch={pushRequest?.source_branch || ''}
+          initialForceMode={pushRequest?.force_mode || null}
           localBranch={session?.remote_branch || session?.local_branch || ''}
           sessionRemoteBranch={session?.remote_branch || ''}
           sessionLocalBranch={session?.local_branch || ''}
           reason={pushRequest?.reason || null}
-          autoPushOff={pushRequest?.autoPushOff === true}
-          agentRequest={pushRequest?.agentRequest === true}
+          autoPushOff={pushRequest?.auto_push_off === true}
+          agentRequest={pushRequest?.agent_request === true}
           autoPush={sessionAutoPushOn}
           autoPushDisabled={sessionIsLocalRepo}
           onAutoPushChange={onAutoPushChange}
           hasExistingPr={!!session?.pr_number}
           prStatus={session?.pr_status ?? null}
-          initialCreateNewPullRequest={pushRequest?.createNewPullRequest === true}
+          initialCreateNewPullRequest={pushRequest?.create_new_pull_request === true}
           onConfirm={onPushConfirmed}
           onCancel={onPushCancel}
         />

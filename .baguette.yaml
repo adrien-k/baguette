@@ -10,6 +10,7 @@ config:
     MOCK_AGENT_STEP_DELAY_MS: '2000'
     PUBLIC_HOST: '${{ baguette.services.app.public_uri }}'
     SOCKET_PATH: '/_baguette/ws/${{ baguette.session.short_id }}'
+  # pnpm here is for Baguette session disk cache only; committed lockfile is package-lock.json (npm).
   init: |
     mkdir -p .data
     pnpm install

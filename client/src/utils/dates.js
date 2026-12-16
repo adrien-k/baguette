@@ -14,11 +14,9 @@ export function getTaskRunDurationMs(task, now = Date.now()) {
   if (Number.isNaN(start)) return null;
 
   const exitedAt = task?.exited_at ?? task?.exitedAt;
-  const end = isTaskRunTimerActive(task?.status)
-    ? now
-    : exitedAt
-      ? new Date(exitedAt).getTime()
-      : null;
+  let end = null;
+  if (isTaskRunTimerActive(task?.status)) end = now;
+  else if (exitedAt) end = new Date(exitedAt).getTime();
   if (end == null || Number.isNaN(end)) return null;
   return Math.max(0, end - start);
 }

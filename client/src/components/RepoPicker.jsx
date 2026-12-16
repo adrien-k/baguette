@@ -39,6 +39,7 @@ export default function RepoPicker({
   triggerClassName = '',
   value,
   onChange,
+  id,
 }) {
   const { repos, selectedRepo, setSelectedRepo, uniqueLabel } = useRepoContext();
   const { integrations, getIntegrationById } = useIntegrationsContext();
@@ -160,6 +161,7 @@ export default function RepoPicker({
 
   return (
     <RepoDropdown
+      id={id}
       value={current}
       onChange={handleChange}
       sections={sections}

@@ -140,6 +140,49 @@ function SlackAppCard({ app, userSetting, slackLink, repos, settingsLoading }) {
   );
 }
 
+function slackAppsBody({
+  appsLoading,
+  slackApps,
+  user,
+  settingsByIntegrationId,
+  linkByIntegrationId,
+  repos,
+  settingsLoading,
+  linksLoading,
+}) {
+  if (appsLoading && slackApps.length === 0) {
+    return <p className="text-sm text-faint">Loading Slack apps…</p>;
+  }
+  if (slackApps.length === 0) {
+    return (
+      <div className={`${CARD_MUTED_CLASS} p-4 text-xs text-faint`}>
+        No Slack app is configured on this instance yet.{' '}
+        {user?.admin ? (
+          <>
+            Add an app in{' '}
+            <Link to="/admin?tab=slack" className="text-accent hover:underline">
+              Admin → Slack
+            </Link>
+            .
+          </>
+        ) : (
+          'Ask an administrator to configure a Slack app in Admin → Slack.'
+        )}
+      </div>
+    );
+  }
+  return slackApps.map((app) => (
+    <SlackAppCard
+      key={app.id}
+      app={app}
+      userSetting={settingsByIntegrationId.get(String(app.id)) ?? null}
+      slackLink={linkByIntegrationId.get(String(app.id)) ?? null}
+      repos={repos}
+      settingsLoading={settingsLoading || linksLoading}
+    />
+  ));
+}
+
 export default function SlackIntegrationsSection() {
   const { user } = useAuth();
   const { integrations, loading: appsLoading } = useIntegrationsContext();
@@ -171,35 +214,16 @@ export default function SlackIntegrationsSection() {
       </SettingsTabHeader>
 
       <div className="space-y-6">
-        {appsLoading && slackApps.length === 0 ? (
-          <p className="text-sm text-faint">Loading Slack apps…</p>
-        ) : slackApps.length === 0 ? (
-          <div className={`${CARD_MUTED_CLASS} p-4 text-xs text-faint`}>
-            No Slack app is configured on this instance yet.{' '}
-            {user?.admin ? (
-              <>
-                Add an app in{' '}
-                <Link to="/admin?tab=slack" className="text-accent hover:underline">
-                  Admin → Slack
-                </Link>
-                .
-              </>
-            ) : (
-              'Ask an administrator to configure a Slack app in Admin → Slack.'
-            )}
-          </div>
-        ) : (
-          slackApps.map((app) => (
-            <SlackAppCard
-              key={app.id}
-              app={app}
-              userSetting={settingsByIntegrationId.get(String(app.id)) ?? null}
-              slackLink={linkByIntegrationId.get(String(app.id)) ?? null}
-              repos={repos}
-              settingsLoading={settingsLoading || linksLoading}
-            />
-          ))
-        )}
+        {slackAppsBody({
+          appsLoading,
+          slackApps,
+          user,
+          settingsByIntegrationId,
+          linkByIntegrationId,
+          repos,
+          settingsLoading,
+          linksLoading,
+        })}
       </div>
     </div>
   );

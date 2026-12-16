@@ -21,6 +21,7 @@ export const cursorAgentSdkPlugin = {
   servicePath: CURSOR_AGENT_SERVICE_PATH,
 
   supportsModelParams: true,
+  supportsUnboundModelListing: true,
   requiresModelParamsOnTurn: true,
   usesAgentPricingTable: true,
   appliesUserModelPrefs: true,

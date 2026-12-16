@@ -1,8 +1,8 @@
 import { listAnthropicApiModels, probeAnthropicMessages } from '../../lib/anthropic-api/models.js';
+import { opencodeInferenceProbeHeaders } from '../../lib/opencode-probe-headers.js';
 import { claudeGatewayFields } from '../../../shared/agent-config-api-key-env.js';
 import { normalizeAnthropicBaseUrl } from './env.js';
 import { gatewayDiscoveryActive } from './gateway-models.js';
-import { randomUUID } from 'node:crypto';
 
 const CLAUDE_TEST_TIMEOUT_MS = 20_000;
 const CLAUDE_MESSAGES_PROBE_MODEL = 'claude-sonnet-4-5';
@@ -12,19 +12,28 @@ function timeoutCheck(timeoutMs) {
   return `Timed out after ${Math.round(timeoutMs / 1000)}s`;
 }
 
+function claudeModelsCheckOk(unsupported, modelsOk, modelIds) {
+  if (unsupported) return null;
+  if (modelsOk && modelIds.length > 0) return true;
+  if (modelsOk) return false;
+  return null;
+}
+
+function claudeModelsCheckDetail(modelsOk, modelsRes, modelIds) {
+  if (!modelsOk) return `${modelsRes.status} ${modelsRes.statusText}`.trim();
+  if (modelIds.length === 0) {
+    return 'Gateway returned no models — model discovery may not be supported.';
+  }
+  const plural = modelIds.length === 1 ? '' : 's';
+  return `${modelIds.length} model${plural} listed`;
+}
+
 /** 2xx proves auth; 404 on /v1/messages usually means model/path, not bad credentials. */
 function anthropicMessagesProbeAuthOk(response) {
   if (!response) return false;
   if (response.ok) return true;
   if (response.status === 404) return true;
   return false;
-}
-
-/** OpenCode Go Anthropic gateway requires a session id on direct HTTP probes. */
-function opencodeGoInferenceProbeHeaders(baseUrl) {
-  const normalized = normalizeAnthropicBaseUrl(baseUrl);
-  if (!normalized || !normalized.includes('opencode.ai/inference/go')) return undefined;
-  return { 'x-opencode-session': `baguette-probe-${randomUUID()}` };
 }
 
 /**
@@ -50,6 +59,7 @@ export async function runClaudeConnectivityTest(config) {
     modelsList = await listAnthropicApiModels(apiConfig, {
       limit: 100,
       signal: AbortSignal.timeout(CLAUDE_TEST_TIMEOUT_MS),
+      extraHeaders: opencodeInferenceProbeHeaders(base),
     });
     modelsRes = { ok: true, status: 200, statusText: 'OK' };
     modelsParsed = { data: modelsList.map((m) => ({ id: m.id, display_name: m.display_name })) };
@@ -99,7 +109,7 @@ export async function runClaudeConnectivityTest(config) {
       const probe = await probeAnthropicMessages(apiConfig, {
         model: probeModel,
         signal: AbortSignal.timeout(CLAUDE_TEST_TIMEOUT_MS),
-        extraHeaders: opencodeGoInferenceProbeHeaders(base),
+        extraHeaders: opencodeInferenceProbeHeaders(base),
       });
       messagesRes = probe.response;
       messagesParsed = probe.data ?? probe.error;
@@ -154,12 +164,8 @@ export async function runClaudeConnectivityTest(config) {
       id: 'models',
       label: 'Models endpoint',
       // Informational only — never gates the overall result (auth/connectivity already do).
-      ok: unsupported ? null : modelsOk && modelIds.length > 0 ? true : modelsOk ? false : null,
-      detail: !modelsOk
-        ? `${modelsRes.status} ${modelsRes.statusText}`.trim()
-        : modelIds.length === 0
-          ? 'Gateway returned no models — model discovery may not be supported.'
-          : `${modelIds.length} model${modelIds.length === 1 ? '' : 's'} listed`,
+      ok: claudeModelsCheckOk(unsupported, modelsOk, modelIds),
+      detail: claudeModelsCheckDetail(modelsOk, modelsRes, modelIds),
     });
   } else {
     checks.push({

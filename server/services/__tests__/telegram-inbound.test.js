@@ -1730,4 +1730,88 @@ describe('Telegram turn-end fallback (setAgentTurnTerminal / handleTelegramTurnT
       })
     );
   });
+
+  it('rejects revoked and pending users for both messages and callback queries', async () => {
+    for (const status of ['revoked', 'pending']) {
+      await db('users').where({ id: owner.id }).update({ status });
+
+      const msgRes = await handleTelegramUpdate(
+        app,
+        integration,
+        makeUpdate({ updateId: 9201, text: '/status' })
+      );
+      expect(msgRes).toMatchObject({ action: 'ignored', reason: 'unauthorized_user' });
+      expect(sendMessageMock).not.toHaveBeenCalled();
+
+      const cbRes = await handleTelegramUpdate(app, integration, {
+        update_id: 9202,
+        callback_query: {
+          id: `cb-${status}`,
+          from: { id: 555, username: 'alice_tg', is_bot: false },
+          data: 'ask:1:0:a',
+          message: { message_id: 10, chat: { id: 10001 } },
+        },
+      });
+      expect(cbRes).toMatchObject({ action: 'ignored', reason: 'unauthorized_user' });
+      expect(answerCallbackQueryMock).toHaveBeenCalledWith(
+        '123456:BOT_TOKEN',
+        expect.objectContaining({
+          callbackQueryId: `cb-${status}`,
+          showAlert: true,
+        })
+      );
+
+      // Must not pin telegram_user_id for unapproved users
+      const settings = await app.service('user-telegram-settings').getForUser(owner.id);
+      expect(settings.telegram_user_id).toBeNull();
+    }
+  });
+
+  it('pins telegram_user_id on first authorized message, rejects spoofed from.id, and resets on handle change', async () => {
+    // First authorized message from id=555 pins telegram_user_id='555'
+    const firstRes = await handleTelegramUpdate(
+      app,
+      integration,
+      makeUpdate({
+        updateId: 9301,
+        text: '/start',
+        from: { id: 555, username: 'alice_tg', is_bot: false },
+      })
+    );
+    expect(firstRes).toMatchObject({ action: 'command', command: 'start' });
+    const afterFirst = await app.service('user-telegram-settings').getForUser(owner.id);
+    expect(afterFirst.telegram_user_id).toBe('555');
+
+    // Attacker with different from.id=999 but same @username is rejected
+    const spoofRes = await handleTelegramUpdate(
+      app,
+      integration,
+      makeUpdate({
+        updateId: 9302,
+        text: 'Run rm -rf',
+        from: { id: 999, username: 'alice_tg', is_bot: false },
+      })
+    );
+    expect(spoofRes).toMatchObject({ action: 'ignored', reason: 'unauthorized_user' });
+
+    // Changing telegram_username resets telegram_user_id so the new handle can pin its new from.id
+    await app
+      .service('user-telegram-settings')
+      .patch('me', { telegram_username: 'alice_tg_v2' }, { user: owner, provider: 'rest' });
+    const afterChange = await app.service('user-telegram-settings').getForUser(owner.id);
+    expect(afterChange.telegram_user_id).toBeNull();
+
+    const newHandleRes = await handleTelegramUpdate(
+      app,
+      integration,
+      makeUpdate({
+        updateId: 9303,
+        text: '/start',
+        from: { id: 777, username: 'alice_tg_v2', is_bot: false },
+      })
+    );
+    expect(newHandleRes).toMatchObject({ action: 'command', command: 'start' });
+    const afterRepin = await app.service('user-telegram-settings').getForUser(owner.id);
+    expect(afterRepin.telegram_user_id).toBe('777');
+  });
 });

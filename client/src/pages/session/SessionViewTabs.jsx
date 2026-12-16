@@ -33,22 +33,30 @@ export default function SessionViewTabs({
         onClick={onToggleSidebar}
         className="hidden md:flex items-center justify-center mr-1 shrink-0 text-faint hover:text-secondary transition-colors"
         title={isSidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+        aria-label={isSidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
       >
         <PanelLeft className="w-4 h-4" />
       </button>
       {isLoopsView ? (
         <div className="relative min-w-0 flex-1">
-          <div className="flex overflow-x-auto gap-1 scrollbar-none pr-4">
+          <div
+            className="flex overflow-x-auto gap-1 scrollbar-none pr-4"
+            role="tablist"
+            aria-label="Loop"
+          >
             {LOOP_VIEWS.map(({ id, label, Icon }) => {
               const tabDisabled = isNewLoopRoute && id === 'overview';
+              const selected = loopTabActive === id;
               return (
                 <button
                   key={id}
                   type="button"
+                  role="tab"
+                  aria-selected={Boolean(selected)}
                   disabled={tabDisabled}
                   onClick={() => onLoopTabChange(id)}
                   className={`flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors -mb-px disabled:cursor-not-allowed disabled:opacity-40 ${
-                    loopTabActive === id
+                    selected
                       ? 'border-brand text-accent'
                       : 'border-transparent text-faint hover:text-heading disabled:hover:text-faint'
                   }`}
@@ -67,19 +75,27 @@ export default function SessionViewTabs({
       ) : (
         <>
           <div className="relative min-w-0 flex-1">
-            <div ref={viewTabsScrollRef} className="flex overflow-x-auto gap-1 scrollbar-none pr-4">
+            <div
+              ref={viewTabsScrollRef}
+              className="flex overflow-x-auto gap-1 scrollbar-none pr-4"
+              role="tablist"
+              aria-label="Session"
+            >
               {SESSION_VIEWS.map(({ id, label, Icon }) => {
                 const tabDisabledForGlobal =
                   globalSessionViewDisabled && isGlobalSessionDisabledView(id);
                 const tabDisabled = isNewSessionRoute || tabDisabledForGlobal;
+                const selected = activeView === id && !isNewSessionRoute;
                 const tabButton = (
                   <button
-                    ref={activeView === id && !isNewSessionRoute ? activeViewTabRef : null}
+                    ref={selected ? activeViewTabRef : null}
                     type="button"
+                    role="tab"
+                    aria-selected={Boolean(selected)}
                     disabled={tabDisabled}
                     onClick={() => onViewTabClick(id)}
                     className={`flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors -mb-px disabled:cursor-not-allowed disabled:opacity-40 ${
-                      activeView === id && !isNewSessionRoute
+                      selected
                         ? 'border-brand text-accent'
                         : 'border-transparent text-faint hover:text-heading disabled:hover:text-faint'
                     }`}
@@ -126,6 +142,7 @@ export default function SessionViewTabs({
                 : 'text-faint hover:text-heading'
             }`}
             title={showTasks ? 'Hide side panel' : 'Show side panel'}
+            aria-label={showTasks ? 'Hide side panel' : 'Show side panel'}
           >
             <PanelRight className="w-4 h-4" />
           </button>

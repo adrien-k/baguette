@@ -176,4 +176,47 @@ describe('user-telegram-settings Feathers service', () => {
     await service().setDefaultChatIdIfEmpty(alice.id, '9002');
     expect((await service().getForUser(alice.id)).default_chat_id).toBe('9001');
   });
+
+  it('pins telegram_user_id once, blocks external spoofing, and resets when telegram_username changes', async () => {
+    // External create/patch cannot spoof telegram_user_id
+    const created = await service().create(
+      { telegram_username: 'alice_tg', telegram_user_id: '999999' },
+      { user: alice, provider: 'rest' }
+    );
+    expect(created.telegram_user_id).toBeNull();
+
+    // Internal pin succeeds when unset
+    const pinned = await service().pinTelegramUserId(alice.id, 555);
+    expect(pinned?.telegram_user_id).toBe('555');
+
+    // Subsequent pin cannot overwrite an already-pinned ID
+    const secondPin = await service().pinTelegramUserId(alice.id, 666);
+    expect(secondPin).toBeNull();
+    expect((await service().getForUser(alice.id)).telegram_user_id).toBe('555');
+
+    // Saving the same username (even with different casing/@) preserves telegram_user_id
+    const sameHandle = await service().patch(
+      'me',
+      { telegram_username: '@ALICE_TG', default_chat_id: '42' },
+      { user: alice, provider: 'rest' }
+    );
+    expect(sameHandle.telegram_user_id).toBe('555');
+
+    // External patch cannot overwrite telegram_user_id
+    const spoofAttempt = await service().patch(
+      'me',
+      { telegram_user_id: '777', default_chat_id: '43' },
+      { user: alice, provider: 'rest' }
+    );
+    expect(spoofAttempt.telegram_user_id).toBe('555');
+
+    // Changing telegram_username resets telegram_user_id to null
+    const changed = await service().patch(
+      'me',
+      { telegram_username: 'alice_new_tg' },
+      { user: alice, provider: 'rest' }
+    );
+    expect(changed.telegram_username).toBe('alice_new_tg');
+    expect(changed.telegram_user_id).toBeNull();
+  });
 });

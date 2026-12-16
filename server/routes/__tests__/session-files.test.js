@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import { sign } from 'cookie-signature';
 import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import path from 'path';
 import { createTestDb, insertTestSession } from '../../test-utils/db.js';
+import { createUserSession } from '../../lib/session-cookie.js';
 import { createFeathersApp, cookieAuthMiddleware } from '../../feathers.js';
 import { registerSessionFilesService } from '../../services/feathers/session-files.service.js';
 import { registerSessionsService } from '../../services/feathers/sessions.service.js';
@@ -48,9 +48,9 @@ describe('session-files routes', () => {
   let sessionId;
   let sharedSessionId;
 
-  function signedCookie(userId) {
-    const signed = sign(String(userId), COOKIE_SECRET);
-    return `userId=${encodeURIComponent(`s:${signed}`)}`;
+  async function signedCookie(userId) {
+    const { cookieValue } = await createUserSession(db, userId);
+    return `baguette_session=${encodeURIComponent(cookieValue)}`;
   }
 
   beforeAll(async () => {
@@ -117,7 +117,7 @@ describe('session-files routes', () => {
       {
         method: 'POST',
         headers: {
-          Cookie: signedCookie(ownerId),
+          Cookie: await signedCookie(ownerId),
           'Content-Type': 'application/octet-stream',
           'X-Mime-Type': 'text/csv',
         },
@@ -134,7 +134,7 @@ describe('session-files routes', () => {
     expect(created.download_url).toBe(`/api/session-files/${created.id}/download`);
 
     const dlRes = await fetch(`${baseUrl}${created.download_url}`, {
-      headers: { Cookie: signedCookie(ownerId) },
+      headers: { Cookie: await signedCookie(ownerId) },
     });
     expect(dlRes.status).toBe(200);
     expect(dlRes.headers.get('content-disposition')).toContain('filename="report.csv"');
@@ -153,7 +153,7 @@ describe('session-files routes', () => {
       `${baseUrl}/api/sessions/${sharedSessionId}/files?filename=a.txt`,
       {
         method: 'POST',
-        headers: { Cookie: signedCookie(otherId) },
+        headers: { Cookie: await signedCookie(otherId) },
         body: 'hi',
       }
     );
@@ -163,7 +163,7 @@ describe('session-files routes', () => {
       `${baseUrl}/api/sessions/${sharedSessionId}/files?filename=shared.txt`,
       {
         method: 'POST',
-        headers: { Cookie: signedCookie(ownerId) },
+        headers: { Cookie: await signedCookie(ownerId) },
         body: 'shared-content',
       }
     );
@@ -171,7 +171,7 @@ describe('session-files routes', () => {
     const created = await ownerUpload.json();
 
     const sharedDownload = await fetch(`${baseUrl}${created.download_url}`, {
-      headers: { Cookie: signedCookie(otherId) },
+      headers: { Cookie: await signedCookie(otherId) },
     });
     expect(sharedDownload.status).toBe(200);
     expect(await sharedDownload.text()).toBe('shared-content');
@@ -179,17 +179,18 @@ describe('session-files routes', () => {
     // Private session file is not readable by otherId
     const privUpload = await fetch(`${baseUrl}/api/sessions/${sessionId}/files?filename=priv.txt`, {
       method: 'POST',
-      headers: { Cookie: signedCookie(ownerId) },
+      headers: { Cookie: await signedCookie(ownerId) },
       body: 'secret',
     });
     const privCreated = await privUpload.json();
     const denied = await fetch(`${baseUrl}${privCreated.download_url}`, {
-      headers: { Cookie: signedCookie(otherId) },
+      headers: { Cookie: await signedCookie(otherId) },
     });
     expect(denied.status).toBe(404);
   });
 
   it('rejects oversized uploads based on content-length', async () => {
+    const ownerCookie = await signedCookie(ownerId);
     const status = await new Promise((resolve, reject) => {
       const url = new URL(`${baseUrl}/api/sessions/${sessionId}/files?filename=huge.bin`);
       const req = http.request(
@@ -199,7 +200,7 @@ describe('session-files routes', () => {
           path: url.pathname + url.search,
           method: 'POST',
           headers: {
-            Cookie: signedCookie(ownerId),
+            Cookie: ownerCookie,
             'Content-Length': String(60 * 1024 * 1024),
           },
         },
@@ -219,7 +220,7 @@ describe('session-files routes', () => {
       `${baseUrl}/api/sessions/${sessionId}/files?filename=${encodeURIComponent('файл.txt')}`,
       {
         method: 'POST',
-        headers: { Cookie: signedCookie(ownerId) },
+        headers: { Cookie: await signedCookie(ownerId) },
         body: 'utf8-content',
       }
     );
@@ -228,7 +229,7 @@ describe('session-files routes', () => {
     expect(created.filename).toBe('файл.txt');
 
     const dlRes = await fetch(`${baseUrl}${created.download_url}`, {
-      headers: { Cookie: signedCookie(ownerId) },
+      headers: { Cookie: await signedCookie(ownerId) },
     });
     expect(dlRes.status).toBe(200);
     const cd = dlRes.headers.get('content-disposition');

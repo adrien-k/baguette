@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import AnchoredMenu from '../AnchoredMenu.jsx';
 import { useSearchableSelectAsync } from './useSearchableSelectAsync.js';
-import { DROPDOWN_PANEL_CLASS } from '../../utils/dropdownPanel.js';
+import { DROPDOWN_PANEL_CLASS } from '../../utils/ui.js';
 
 const COLOR_CLASSES = {
   amber: { ring: 'focus:ring-brand/50' },
@@ -50,7 +50,7 @@ export default function SearchableSelect({
   disabled = false,
   color = 'amber',
   placeholder = 'Search...',
-  loadingText = 'Loading...',
+  loadingText = 'Loading…',
   emptyText = 'No options',
   disabledText,
   getOptionValue = (o) => o,
@@ -58,6 +58,7 @@ export default function SearchableSelect({
   renderOption,
   renderSelected,
   isOptionDisabled,
+  id,
 }) {
   const [search, setSearch] = useState(null); // null means search is closed
   const inputRef = useRef(null);
@@ -103,15 +104,11 @@ export default function SearchableSelect({
   const showEmptyAsPlaceholder =
     listSource.length === 0 && search !== null && !showLoadingPlaceholder;
 
-  const inputPlaceholder = showClosedSelected
-    ? ''
-    : disabled && disabledText
-      ? disabledText
-      : showLoadingPlaceholder
-        ? loadingText
-        : showEmptyAsPlaceholder
-          ? emptyText
-          : placeholder;
+  let inputPlaceholder = placeholder;
+  if (showClosedSelected) inputPlaceholder = '';
+  else if (disabled && disabledText) inputPlaceholder = disabledText;
+  else if (showLoadingPlaceholder) inputPlaceholder = loadingText;
+  else if (showEmptyAsPlaceholder) inputPlaceholder = emptyText;
 
   const renderSelectedContent = () => {
     if (selectedItem) {
@@ -119,6 +116,11 @@ export default function SearchableSelect({
     }
     return String(value);
   };
+
+  const inputId = showClosedSelected ? undefined : id;
+  const closedControlId = showClosedSelected ? id : undefined;
+  let closedButtonLabel;
+  if (!id) closedButtonLabel = 'Change selection';
 
   const openSearchAndFocus = () => {
     setSearch('');
@@ -149,6 +151,7 @@ export default function SearchableSelect({
         <div ref={ref} {...referenceProps} className="relative">
           <input
             ref={inputRef}
+            id={inputId}
             type="text"
             value={search ?? ''}
             onChange={(e) => handleInputChange(e.target.value)}
@@ -175,18 +178,22 @@ export default function SearchableSelect({
           />
           {showClosedSelected &&
             (disabled ? (
-              <div
+              <button
+                type="button"
+                id={closedControlId}
+                disabled
                 title={disabledText ?? undefined}
-                className={`${CLOSED_CONTROL_CLASS} cursor-not-allowed`}
+                className={`${CLOSED_CONTROL_CLASS} cursor-not-allowed text-left`}
               >
                 {renderSelectedContent()}
-              </div>
+              </button>
             ) : (
               <button
                 type="button"
+                id={closedControlId}
                 onClick={openSearchAndFocus}
                 className={`${CLOSED_CONTROL_CLASS} text-left cursor-pointer focus:outline-none focus:ring-2 ${ring}`}
-                aria-label="Change selection"
+                aria-label={closedButtonLabel}
               >
                 {renderSelectedContent()}
               </button>

@@ -12,6 +12,12 @@ import UserMessageContent from './chat/UserMessageContent.tsx';
 import ComposerTextarea from './ComposerTextarea.jsx';
 import { formatDateTimeWithZone } from '../utils/dates.js';
 
+function queuedItemStatusLabel(isScheduled, sendAtLabel) {
+  if (!isScheduled) return 'Queued';
+  if (sendAtLabel) return `Sends ${sendAtLabel}`;
+  return 'Scheduled';
+}
+
 function QueuedItem({ item, session, onDelete, onSendNow, onEdit }) {
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState('');
@@ -45,7 +51,7 @@ function QueuedItem({ item, session, onDelete, onSendNow, onEdit }) {
       <div className="flex items-center gap-1.5 text-xs text-accent/80 font-medium min-w-0">
         <Clock className="w-3 h-3 shrink-0" />
         <span className="truncate">
-          {isScheduled ? (sendAtLabel ? `Sends ${sendAtLabel}` : 'Scheduled') : 'Queued'}
+          {queuedItemStatusLabel(isScheduled, sendAtLabel)}
           {hasFiles && <span className="text-faint"> · with attachment</span>}
         </span>
         <MessageTurnModelBadge
@@ -108,6 +114,7 @@ function QueuedItem({ item, session, onDelete, onSendNow, onEdit }) {
               type="button"
               onClick={startEdit}
               title="Edit"
+              aria-label="Edit"
               className="p-1.5 text-faint hover:text-secondary rounded transition-colors"
             >
               <Pencil className="w-3.5 h-3.5" />
@@ -116,6 +123,7 @@ function QueuedItem({ item, session, onDelete, onSendNow, onEdit }) {
               type="button"
               onClick={() => onDelete(item.id)}
               title="Delete"
+              aria-label="Delete"
               className="p-1.5 text-faint hover:text-danger rounded transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -124,6 +132,7 @@ function QueuedItem({ item, session, onDelete, onSendNow, onEdit }) {
               type="button"
               onClick={() => onSendNow(item)}
               title="Send now"
+              aria-label="Send now"
               className="p-1.5 text-faint hover:text-accent rounded transition-colors"
             >
               <Send className="w-3.5 h-3.5" />

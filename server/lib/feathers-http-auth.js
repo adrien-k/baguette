@@ -1,15 +1,8 @@
 import { parseCookie } from 'cookie';
-import { unsign } from 'cookie-signature';
-import { ENCRYPTION_KEY } from '../config.js';
+import defaultDb from '../db.js';
 import { clientIpFrom } from './client-ip.js';
 import { isApprovedUser } from '../../shared/user-status.js';
-
-function readSignedUserId(cookies, secret) {
-  const value = cookies.userId;
-  if (!value || !value.startsWith('s:')) return null;
-  const unsigned = unsign(value.slice(2), secret);
-  return unsigned === false ? null : unsigned;
-}
+import { readSessionCookieValue, verifyActiveUserSession } from './session-cookie.js';
 
 /** Client IP from a Web Fetch API Headers object (Feathers HTTP handler). */
 export function getClientIpFromHeaders(headers) {
@@ -42,13 +35,19 @@ export function createFeathersCookieAuth(feathersApp) {
 
     const cookieHeader = context.request.headers.get('cookie') || '';
     const cookies = parseCookie(cookieHeader);
-    const userId = readSignedUserId(cookies, ENCRYPTION_KEY);
-    if (!userId) {
+    const rawCookie = readSessionCookieValue(cookies);
+    if (!rawCookie) {
       return next();
     }
 
     try {
-      const user = await feathersApp.service('users').get(userId, {});
+      const db = feathersApp.get?.('db') ?? defaultDb;
+      const session = await verifyActiveUserSession(db, rawCookie);
+      if (!session) {
+        return next();
+      }
+      context.params.sessionId = session.sessionId;
+      const user = await feathersApp.service('users').get(session.userId, {});
       if (isApprovedUser(user)) {
         context.params.user = user;
       } else if (user) {

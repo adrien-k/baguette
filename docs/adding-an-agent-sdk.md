@@ -138,8 +138,8 @@ Tests live next to the code they cover (`server/agent-sdks/<sdk>/__tests__/`), s
 can be developed and checked in isolation:
 
 ```bash
-pnpm vitest run server/agent-sdks/<sdk>   # this SDK only
-pnpm test                                 # full suite
+npx vitest run server/agent-sdks/<sdk>   # this SDK only
+npm test                                 # full suite
 ```
 
 ### Live LLM integration tests
@@ -158,12 +158,12 @@ unless the matching env vars are set (see `.env.example`):
 | mock        | `SDK_TESTS_MOCK=1` (no LLM; optional)                                                                                |
 
 ```bash
-SDK_TESTS_CLAUDE_API_KEY=sk-ant-… SDK_TESTS_CLAUDE_MODEL=haiku pnpm vitest run server/agent-sdks/claude/__tests__/claude.live.test.js
+SDK_TESTS_CLAUDE_API_KEY=sk-ant-… SDK_TESTS_CLAUDE_MODEL=haiku npx vitest run server/agent-sdks/claude/__tests__/claude.live.test.js
 ```
 
 The `agents-integration-test` task in `.baguette.yaml` runs the Pi, Claude, and Cursor live
 files against cheap OpenCode Go / Cursor models (secrets `OPEN_CODE_GO_API_KEY` and
-`CURSOR_API_KEY`). `pnpm test` / `run-tests` stay skip-gated.
+`CURSOR_API_KEY`). `npm test` / `run-tests` stay skip-gated.
 
 Recommended models (one harness turn each, measured 2026-10-31):
 

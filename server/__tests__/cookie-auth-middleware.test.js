@@ -4,6 +4,12 @@ vi.mock('../logger.js', () => ({
   default: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
+const activeSessionRow = {
+  id: 'sess-test',
+  user_id: 7,
+  revoked_at: null,
+  expires_at: new Date(Date.now() + 60_000).toISOString(),
+};
 const touchChain = {
   where: vi.fn(function () {
     return touchChain;
@@ -11,12 +17,21 @@ const touchChain = {
   select: vi.fn(function () {
     return touchChain;
   }),
-  first: vi.fn(async () => null),
+  first: vi.fn(async () => ({ ...activeSessionRow })),
   update: vi.fn(async () => 1),
 };
 vi.mock('../db.js', () => ({
   default: Object.assign(
-    vi.fn(() => touchChain),
+    vi.fn((table) => {
+      if (table === 'user_sessions') {
+        return {
+          where: vi.fn(({ id }) => ({
+            first: vi.fn(async () => (id === 'sess-test' ? { ...activeSessionRow } : null)),
+          })),
+        };
+      }
+      return touchChain;
+    }),
     {
       fn: { now: vi.fn(() => new Date().toISOString()) },
     }
@@ -25,6 +40,7 @@ vi.mock('../db.js', () => ({
 
 import { cookieAuthMiddleware } from '../feathers.js';
 import logger from '../logger.js';
+import { signSessionCookie } from '../lib/session-cookie.js';
 
 /**
  * The shared cookie middleware classifies a signed session cookie into exactly one of
@@ -49,8 +65,18 @@ describe('cookieAuthMiddleware', () => {
   }
 
   function run(app, userId) {
+    if (userId != null) activeSessionRow.user_id = Number(userId);
     const req = {
-      signedCookies: userId != null ? { userId: String(userId) } : {},
+      cookies:
+        userId != null
+          ? {
+              baguette_session: signSessionCookie({
+                userId,
+                sessionId: 'sess-test',
+                maxAgeMs: 60_000,
+              }),
+            }
+          : {},
       headers: {},
       socket: { remoteAddress: '127.0.0.1' },
     };
@@ -87,7 +113,10 @@ describe('cookieAuthMiddleware', () => {
     expect(req.pendingUser).toBeUndefined();
     expect(req.feathers.user).toBeUndefined();
     expect(req.identityLookupError).toBeUndefined();
-    expect(res.clearCookie).toHaveBeenCalledWith('userId');
+    expect(res.clearCookie).toHaveBeenCalledWith(
+      'baguette_session',
+      expect.objectContaining({ httpOnly: true, sameSite: 'lax', path: '/' })
+    );
     expect(logger.warn).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledTimes(1);
   });

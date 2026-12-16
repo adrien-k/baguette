@@ -7,7 +7,7 @@ export function ParamRowLabel({ label, valueLabel, onValueClick }) {
     <span className="flex min-w-0 flex-1 items-center">
       <span className="shrink-0 text-faint">{label}:</span>
       <span
-        className={`text-heading truncate pl-1 ${onValueClick ? 'cursor-pointer hover:text-white' : ''}`}
+        className={`text-heading truncate pl-1 ${onValueClick ? 'cursor-pointer hover:text-fg' : ''}`}
         onClick={onValueClick}
         onKeyDown={
           onValueClick

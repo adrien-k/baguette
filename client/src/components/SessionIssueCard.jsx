@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { ChevronDown, ChevronRight, Pencil, Trash2 } from 'lucide-react';
 import { ISSUE_SEVERITIES } from '@baguette/shared/session-issues.js';
 import { NEUTRAL_BUTTON_CLASS, SECONDARY_BUTTON_CLASS } from '../utils/buttonStyles.js';
@@ -127,6 +127,7 @@ export default function SessionIssueCard({
   const [draftTitle, setDraftTitle] = useState(issue.title);
   const [draftSeverity, setDraftSeverity] = useState(issue.severity);
   const [draftDescription, setDraftDescription] = useState(issue.description ?? '');
+  const descriptionId = useId();
 
   useEffect(() => {
     setDescOpen(descriptionStartsOpen(issue.status));
@@ -203,9 +204,10 @@ export default function SessionIssueCard({
               ))}
             </select>
           </label>
-          <label className="block">
+          <label htmlFor={descriptionId} className="block">
             <span className="text-[11px] text-faint mb-1 block">Description</span>
             <ComposerTextarea
+              id={descriptionId}
               value={draftDescription}
               onChange={(e) => setDraftDescription(e.target.value)}
               onSubmit={() => {
@@ -256,6 +258,7 @@ export default function SessionIssueCard({
                     type="button"
                     onClick={startEdit}
                     title="Edit issue"
+                    aria-label="Edit issue"
                     className="p-1.5 rounded-md text-faint hover:text-accent hover:bg-brand/10 transition-colors"
                   >
                     <Pencil className="w-4 h-4" />
@@ -266,6 +269,7 @@ export default function SessionIssueCard({
                     type="button"
                     onClick={() => onDelete(issue)}
                     title="Delete issue"
+                    aria-label="Delete issue"
                     className="p-1.5 rounded-md text-faint hover:text-danger hover:bg-red-500/10 transition-colors"
                   >
                     <Trash2 className="w-4 h-4" />

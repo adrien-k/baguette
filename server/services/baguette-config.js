@@ -60,20 +60,56 @@ export class BaguetteConfigError extends Error {
   }
 }
 
+const MAX_CONFIG_CACHE = 500;
+/** @type {Map<string, { mtimeMs: number | null, size: number | null, exists: boolean, config: object | null }>} */
+const baguetteConfigCache = new Map();
+
+function setBaguetteConfigCache(key, entry) {
+  if (baguetteConfigCache.has(key)) {
+    baguetteConfigCache.delete(key);
+  } else if (baguetteConfigCache.size >= MAX_CONFIG_CACHE) {
+    const oldestKey = baguetteConfigCache.keys().next().value;
+    baguetteConfigCache.delete(oldestKey);
+  }
+  baguetteConfigCache.set(key, entry);
+}
+
+export function clearBaguetteConfigCache() {
+  baguetteConfigCache.clear();
+}
+
 /**
  * @param {string|null|undefined} sessionPath - Absolute path, or path relative to DATA_DIR (as stored on sessions).
  */
 export async function loadBaguetteConfig(sessionPath) {
   const absoluteSessionPath = resolveDataDirRelativePath(sessionPath);
   if (!absoluteSessionPath) return null;
-  const configPath = path.join(absoluteSessionPath, CONFIG_FILENAME);
+  const configPath = path.resolve(absoluteSessionPath, CONFIG_FILENAME);
   try {
+    const stat = await fs.promises.stat(configPath);
+    const cached = baguetteConfigCache.get(configPath);
+    if (cached && cached.exists && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      return cached.config;
+    }
     const raw = await fs.promises.readFile(configPath, 'utf8');
     const config = parseBaguetteConfigYaml(raw, CONFIG_FILENAME);
-    if (config?.error) return config;
+    setBaguetteConfigCache(configPath, {
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      exists: true,
+      config,
+    });
     return config;
   } catch (err) {
-    if (err.code === 'ENOENT') return null;
+    if (err.code === 'ENOENT') {
+      setBaguetteConfigCache(configPath, {
+        mtimeMs: null,
+        size: null,
+        exists: false,
+        config: null,
+      });
+      return null;
+    }
     logger.error(err, 'Failed to load %s', CONFIG_FILENAME);
     return { error: `Failed to load ${CONFIG_FILENAME}: ${err.message}` };
   }
@@ -171,12 +207,10 @@ export function assertNoTaskPlaceholders(value, contextLabel) {
 export function assertTaskEnvReferencesValid(taskEnv, configTaskKeys, dependsOnKeys = null) {
   if (!taskEnv || typeof taskEnv !== 'object') return;
   const keys = configTaskKeys instanceof Set ? configTaskKeys : new Set(configTaskKeys);
-  const deps =
-    dependsOnKeys == null
-      ? null
-      : dependsOnKeys instanceof Set
-        ? dependsOnKeys
-        : new Set(dependsOnKeys);
+  let deps = null;
+  if (dependsOnKeys != null) {
+    deps = dependsOnKeys instanceof Set ? dependsOnKeys : new Set(dependsOnKeys);
+  }
   for (const { taskKey, attr } of collectTaskPlaceholderRefs(taskEnv)) {
     if (!keys.has(taskKey)) {
       throw new TaskEnvInterpolationError(

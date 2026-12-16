@@ -36,9 +36,12 @@ async function createSession(userId, repo, { agent_config_id = null, agent_sdk =
 async function insertUsage(rows) {
   for (const r of rows) {
     const userId = r.user_id ?? USER;
-    const agentConfigId =
-      r.agent_config_id ??
-      (r.sdk === 'cursor' ? cursorConfigId : r.sdk === 'pi' ? null : claudeConfigId);
+    let agentConfigId = r.agent_config_id;
+    if (agentConfigId == null) {
+      if (r.sdk === 'cursor') agentConfigId = cursorConfigId;
+      else if (r.sdk === 'pi') agentConfigId = null;
+      else agentConfigId = claudeConfigId;
+    }
     await db('usage').insert({
       session_id: await createSession(userId, r.repo, { agent_config_id: agentConfigId }),
       user_id: userId,
@@ -53,8 +56,7 @@ async function insertUsage(rows) {
       cache_read_tokens: r.cacheRead ?? 0,
       cache_write_tokens: r.cacheWrite ?? 0,
       model: r.model ?? null,
-      agent_type:
-        r.agent_type ?? (r.kind === 'review' ? 'reviewer' : r.kind ? 'builder' : 'builder'),
+      agent_type: r.agent_type ?? (r.kind === 'review' ? 'reviewer' : 'builder'),
     });
   }
 }
@@ -468,5 +470,100 @@ describe('usage.activeAgents', () => {
       status: 'completed',
     });
     expect(await svc.activeAgents({}, params(USER))).toEqual([]);
+  });
+});
+
+describe('usage spend drilldowns', () => {
+  it('topSessions, byLoop, and budgetStatus sum cost_usd in snake_case', async () => {
+    const now = new Date().toISOString();
+    const sessionA = await createSession(USER, 'acme/alpha');
+    const sessionB = await createSession(USER, 'acme/beta');
+    const [loopId] = await db('loops').insert({
+      user_id: USER,
+      repo_full_name: 'acme/alpha',
+      name: 'Nightly',
+      base_branch: 'main',
+      prompt: 'check',
+      schedule_type: 'interval',
+      interval_minutes: 60,
+      max_budget_usd: 20,
+      budget_period: 'monthly',
+    });
+    await db('sessions').where({ id: sessionA }).update({ loop_id: loopId, max_budget_usd: 3 });
+    await db('users').where({ id: USER }).update({
+      daily_budget_usd: 10,
+      monthly_budget_usd: 100,
+      budget_alert_pct: 40,
+    });
+    await db('usage').insert([
+      {
+        session_id: sessionA,
+        user_id: USER,
+        repo_full_name: 'acme/alpha',
+        cost_usd: 1.5,
+        agent_sdk: 'claude',
+        created_at: now,
+      },
+      {
+        session_id: sessionA,
+        user_id: USER,
+        repo_full_name: 'acme/alpha',
+        cost_usd: 2.5,
+        agent_sdk: 'claude',
+        created_at: now,
+      },
+      {
+        session_id: sessionB,
+        user_id: USER,
+        repo_full_name: 'acme/beta',
+        cost_usd: 1,
+        agent_sdk: 'claude',
+        created_at: now,
+      },
+    ]);
+
+    const top = await svc.topSessions({ days: '30' }, params(USER));
+    expect(top[0]).toEqual(
+      expect.objectContaining({
+        session_id: sessionA,
+        cost_usd: 4,
+        repo_full_name: 'acme/alpha',
+        loop_id: loopId,
+        username: 'alice',
+      })
+    );
+    expect(top[1].session_id).toBe(sessionB);
+    expect(top[1].cost_usd).toBe(1);
+    expect(top[0].total_cost_usd).toBeUndefined();
+
+    const loops = await svc.byLoop({ days: '30' }, params(USER));
+    expect(loops).toEqual([
+      expect.objectContaining({
+        loop_id: loopId,
+        name: 'Nightly',
+        cost_usd: 4,
+        max_budget_usd: 20,
+        budget_period: 'monthly',
+        user_id: USER,
+      }),
+    ]);
+
+    const status = await svc.budgetStatus({ session_id: sessionA }, params(USER));
+    expect(status.session_spent_usd).toBeCloseTo(4);
+    expect(status.session_limit_usd).toBe(3);
+    expect(status.loop_spent_usd).toBeCloseTo(4);
+    expect(status.loop_limit_usd).toBe(20);
+    expect(status.user_daily_spent_usd).toBeCloseTo(5);
+    expect(status.user_daily_limit_usd).toBe(10);
+    expect(status.user_monthly_spent_usd).toBeCloseTo(5);
+    expect(status.user_monthly_limit_usd).toBe(100);
+    expect(status.budget_alert_pct).toBe(40);
+    expect(status.exceeded).toBe(true);
+    expect(status.exceeded_scopes.map((scope) => scope.scope)).toEqual(['session']);
+    expect(status.warnings.map((scope) => scope.scope)).toEqual(['user_daily']);
+
+    await expect(svc.budgetStatus({ session_id: sessionA }, params(OTHER_USER))).rejects.toThrow(
+      'Not allowed'
+    );
   });
 });

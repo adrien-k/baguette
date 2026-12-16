@@ -1,7 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { sessionsService } from '../feathers.js';
 import { isGlobalSession } from '@baguette/shared/session-scope.js';
+import { sessionKeys } from '../queries/keys.js';
 import { useInvalidateOnSessionTurnComplete } from './useInvalidateOnSessionTurnComplete.js';
+
+const EMPTY_RECIPES = [];
 
 function shouldSkipRecipes(session) {
   if (!session?.id) return true;
@@ -12,35 +16,34 @@ function shouldSkipRecipes(session) {
 
 /** Composer recipes dropdown (built-in + `.baguette.yaml` custom). */
 export function useSessionChatRecipes(session, activeAgent) {
+  const queryClient = useQueryClient();
   const sessionId = session?.id;
   const agentType = activeAgent?.agent_type ?? 'builder';
   const skip = shouldSkipRecipes(session);
-  const [recipes, setRecipes] = useState([]);
-  const [refreshNonce, setRefreshNonce] = useState(0);
 
   const invalidate = useCallback(() => {
-    setRefreshNonce((n) => n + 1);
-  }, []);
+    if (sessionId == null) return;
+    void queryClient.invalidateQueries({
+      queryKey: sessionKeys.chatRecipes(sessionId, agentType),
+    });
+  }, [agentType, queryClient, sessionId]);
   useInvalidateOnSessionTurnComplete(sessionId, invalidate);
 
-  useEffect(() => {
-    if (skip) {
-      setRecipes([]);
-      return;
-    }
-    let cancelled = false;
-    sessionsService
-      .recipes({ id: sessionId, agent_type: agentType })
-      .then((d) => {
-        if (!cancelled) setRecipes(d.recipes || []);
-      })
-      .catch(() => {
-        if (!cancelled) setRecipes([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [skip, sessionId, agentType, refreshNonce]);
+  const query = useQuery({
+    queryKey: sessionKeys.chatRecipes(sessionId, agentType),
+    enabled: !skip,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      try {
+        const data = await sessionsService.recipes({ id: sessionId, agent_type: agentType });
+        return data.recipes || EMPTY_RECIPES;
+      } catch {
+        return EMPTY_RECIPES;
+      }
+    },
+  });
 
-  return recipes;
+  if (skip) return EMPTY_RECIPES;
+  return query.data ?? EMPTY_RECIPES;
 }

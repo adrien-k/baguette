@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import AnchoredMenu from './AnchoredMenu.jsx';
 import Tooltip from './Tooltip.jsx';
-import { DROPDOWN_PANEL_CLASS } from '../utils/dropdownPanel.js';
+import { DROPDOWN_PANEL_CLASS } from '../utils/ui.js';
 
 /** Chip button styles shared with session model / variant pickers. */
 export function chipOptionClassName(selected) {
@@ -25,6 +25,39 @@ const lightListPanelClassName = `min-w-[14rem] max-w-[min(100vw-2rem,18rem)] max
 
 /** List panel without min/max width — pair with `matchTriggerWidth` on the dropdown. */
 const lightListPanelMatchTriggerClassName = `max-h-[min(24rem,70vh)] overflow-y-auto ${DROPDOWN_PANEL_CLASS} py-1`;
+
+function defaultPanelClassName(layout, header, matchTriggerWidth) {
+  if (layout !== 'list') return lightChipPanelClassName;
+  if (header) {
+    return `min-w-[14rem] max-w-[min(100vw-2rem,18rem)] ${DROPDOWN_PANEL_CLASS} py-1 overflow-visible`;
+  }
+  if (matchTriggerWidth) return lightListPanelMatchTriggerClassName;
+  return lightListPanelClassName;
+}
+
+function triggerShellClass(fullWidth, shrinkableTrigger) {
+  if (fullWidth) return 'w-full min-w-0 max-w-full';
+  if (shrinkableTrigger) return 'min-w-0 max-w-full w-fit';
+  return '';
+}
+
+function triggerWidthClass(fullWidth, shrinkableTrigger) {
+  if (fullWidth) return 'w-full min-w-0 max-w-full justify-between';
+  if (shrinkableTrigger) return 'min-w-0 max-w-full w-fit';
+  return 'max-w-full sm:max-w-md';
+}
+
+function renderSectionHeading(section, index) {
+  if (section.heading) {
+    return (
+      <div className="px-3 pt-1.5 pb-0.5 text-[10px] font-medium uppercase tracking-wide text-faint">
+        {section.heading}
+      </div>
+    );
+  }
+  if (index > 0) return <div className="border-t border-strong my-1" />;
+  return null;
+}
 
 /**
  * @typedef {{ value: string, label: string, icon?: import('react').ReactNode, disabled?: boolean, title?: string, selected?: boolean, detail?: string, description?: string, subtitle?: string }} LightDropdownOption
@@ -79,14 +112,7 @@ export default function LightChipDropdown({
   const triggerIcon = selectedDisplay?.icon ?? selected?.icon;
 
   const resolvedPanelClassName =
-    panelClassName ??
-    (layout === 'list'
-      ? header
-        ? `min-w-[14rem] max-w-[min(100vw-2rem,18rem)] ${DROPDOWN_PANEL_CLASS} py-1 overflow-visible`
-        : matchTriggerWidth
-          ? lightListPanelMatchTriggerClassName
-          : lightListPanelClassName
-      : lightChipPanelClassName);
+    panelClassName ?? defaultPanelClassName(layout, header, matchTriggerWidth);
 
   const pick = (next) => {
     onChange(next);
@@ -159,15 +185,7 @@ export default function LightChipDropdown({
       : 'text-xs text-faint hover:text-secondary transition-colors flex items-center gap-1 disabled:opacity-50 disabled:pointer-events-none';
 
   return (
-    <div
-      className={
-        fullWidth
-          ? 'w-full min-w-0 max-w-full'
-          : shrinkableTrigger
-            ? 'min-w-0 max-w-full w-fit'
-            : ''
-      }
-    >
+    <div className={triggerShellClass(fullWidth, shrinkableTrigger)}>
       {label ? (
         <span
           id={id ? `${id}-label` : undefined}
@@ -198,13 +216,7 @@ export default function LightChipDropdown({
             aria-label={triggerAriaLabel}
             aria-labelledby={label && id ? `${id}-label` : undefined}
             title={triggerTitle ?? (triggerContent ? undefined : triggerLabel)}
-            className={`${triggerBase} ${
-              fullWidth
-                ? 'w-full min-w-0 max-w-full justify-between'
-                : shrinkableTrigger
-                  ? 'min-w-0 max-w-full w-fit'
-                  : 'max-w-full sm:max-w-md'
-            } ${triggerClassName}`}
+            className={`${triggerBase} ${triggerWidthClass(fullWidth, shrinkableTrigger)} ${triggerClassName}`}
           >
             <span
               className={`flex items-center gap-1.5 min-w-0 overflow-hidden${
@@ -243,13 +255,7 @@ export default function LightChipDropdown({
             {sections
               ? sections.map((section, i) => (
                   <div key={section.heading ?? i}>
-                    {section.heading ? (
-                      <div className="px-3 pt-1.5 pb-0.5 text-[10px] font-medium uppercase tracking-wide text-faint">
-                        {section.heading}
-                      </div>
-                    ) : i > 0 ? (
-                      <div className="border-t border-strong my-1" />
-                    ) : null}
+                    {renderSectionHeading(section, i)}
                     {section.options.map(renderOption)}
                   </div>
                 ))

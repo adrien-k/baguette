@@ -105,18 +105,17 @@ export function paramValueFromPref(paramId, prefValue, matchOptions = {}) {
   const { contextOptions = [], effortOptions = [], reasoningOptions = [] } = matchOptions;
   if (!prefValue || prefValue === 'default') return undefined;
   if (paramId === 'fast' || paramId === 'thinking' || paramId === 'cyber') {
-    return prefValue === 'yes' ? 'true' : prefValue === 'no' ? 'false' : undefined;
+    if (prefValue === 'yes') return 'true';
+    if (prefValue === 'no') return 'false';
+    return undefined;
   }
   if (paramId === 'context') {
     return nearestContextOption(prefValue, contextOptions);
   }
   if (paramId === 'effort' || paramId === 'reasoning_effort') {
-    const options =
-      effortOptions.length > 0
-        ? effortOptions
-        : reasoningOptions.length > 0
-          ? reasoningOptions
-          : [];
+    let options = [];
+    if (effortOptions.length > 0) options = effortOptions;
+    else if (reasoningOptions.length > 0) options = reasoningOptions;
     return effortOptionFromPref(prefValue, options);
   }
   if (paramId === 'reasoning') {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import Modal, { ModalActions, ModalHeader } from '../../components/Modal.jsx';
 import MaskedSecretInput from '../../components/MaskedSecretInput.jsx';
@@ -56,6 +56,13 @@ export default function AgentConfigModal({ onClose, config, onSaved, onConfigUpd
   const [moreOpen, setMoreOpen] = useState(false);
   const [draftDefaultModel, setDraftDefaultModel] = useState(null);
   const [modelsReloadKey, setModelsReloadKey] = useState(0);
+  const labelId = useId();
+  const sdkId = useId();
+  const envVarId = useId();
+  const secretId = useId();
+  const logoId = useId();
+  const apiUrlId = useId();
+  const extraEnvId = useId();
   /** Previous SDK when syncing default label on SDK change (create flow only). */
   const prevSdkForLabelRef = useRef(null);
 
@@ -237,14 +244,21 @@ export default function AgentConfigModal({ onClose, config, onSaved, onConfigUpd
         onClose={onClose}
         disabled={saving}
       />
-      <Field label="Label" hint="Max 20 characters, unique per account.">
-        <TextInput maxLength={20} value={label} onChange={(e) => setLabel(e.target.value)} />
+      <Field label="Label" htmlFor={labelId} hint="Max 20 characters, unique per account.">
+        <TextInput
+          id={labelId}
+          maxLength={20}
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+        />
       </Field>
       <Field
         label="SDK"
+        htmlFor={sdkId}
         hint="Uses each SDK’s default logo. Pick a different mark under More options."
       >
         <SearchableSelect
+          id={sdkId}
           options={sdkOptions}
           value={sdk}
           onChange={setSdk}
@@ -261,10 +275,12 @@ export default function AgentConfigModal({ onClose, config, onSaved, onConfigUpd
       {hasEnvVarSelect ? (
         <Field
           label={envVarFieldLabel}
+          htmlFor={envVarId}
           labelAccessory={<AgentConfigCredentialHelpTooltip schema={schema} />}
         >
           {useSearchableEnvSelect ? (
             <SearchableSelect
+              id={envVarId}
               options={envOptions}
               value={apiKeyEnvVar}
               onChange={setApiKeyEnvVar}
@@ -274,6 +290,7 @@ export default function AgentConfigModal({ onClose, config, onSaved, onConfigUpd
             />
           ) : (
             <select
+              id={envVarId}
               className={INPUT_CLASS}
               value={apiKeyEnvVar}
               onChange={(e) => setApiKeyEnvVar(e.target.value)}
@@ -287,8 +304,9 @@ export default function AgentConfigModal({ onClose, config, onSaved, onConfigUpd
           )}
         </Field>
       ) : null}
-      <Field label={secretLabel} hint={secretHint || undefined}>
+      <Field label={secretLabel} htmlFor={secretId} hint={secretHint || undefined}>
         <MaskedSecretInput
+          id={secretId}
           maskedValue={config?.api_key ?? null}
           placeholder={secretPlaceholder}
           onChange={(val, dirty) => {
@@ -299,6 +317,7 @@ export default function AgentConfigModal({ onClose, config, onSaved, onConfigUpd
       </Field>
       {getMeta(sdk)?.chatGptLogin ? (
         <Field
+          asFieldset
           label="ChatGPT sign-in"
           hint="Runs the device-code OAuth flow in your browser. Login state is stored per Baguette account."
         >
@@ -310,10 +329,11 @@ export default function AgentConfigModal({ onClose, config, onSaved, onConfigUpd
           />
         </Field>
       ) : null}
-      <Field label="Connection">
+      <Field asFieldset label="Connection">
         <AgentTestButton sdk={sdk} testRequest={connectivityRequest} />
       </Field>
       <Field
+        asFieldset
         label="Default model"
         hint="Pre-selected when you switch to this configuration in a session."
       >
@@ -339,23 +359,36 @@ export default function AgentConfigModal({ onClose, config, onSaved, onConfigUpd
         </button>
         {moreOpen && (
           <div className="mt-3 space-y-4">
-            <Field label="Logo" hint="Shown in the model picker; defaults to the SDK mark.">
-              <AgentConfigLogoPicker sdk={sdk} value={logo} onChange={setLogo} disabled={saving} />
+            <Field
+              label="Logo"
+              htmlFor={logoId}
+              hint="Shown in the model picker; defaults to the SDK mark."
+            >
+              <AgentConfigLogoPicker
+                id={logoId}
+                sdk={sdk}
+                value={logo}
+                onChange={setLogo}
+                disabled={saving}
+              />
             </Field>
             {schema?.hasApiUrl ? (
               <Field
                 label="API base URL"
+                htmlFor={apiUrlId}
                 hint="Routing non-Anthropic models through the Claude SDK can produce incorrect usage and cost figures. Prefer the Pi SDK for accurate billing."
               >
                 <TextInput
+                  id={apiUrlId}
                   value={apiUrl}
                   onChange={(e) => setApiUrl(e.target.value)}
                   placeholder="https://api.anthropic.com"
                 />
               </Field>
             ) : null}
-            <Field label="Extra env (JSON)" className="mb-0">
+            <Field label="Extra env (JSON)" htmlFor={extraEnvId} className="mb-0">
               <textarea
+                id={extraEnvId}
                 className={`${INPUT_CLASS} font-mono text-xs min-h-[80px]`}
                 value={extraEnvJson}
                 onChange={(e) => setExtraEnvJson(e.target.value)}

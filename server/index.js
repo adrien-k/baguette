@@ -8,11 +8,11 @@ import { toAbortableNodeHandler } from './lib/feathers-node-handler.js';
 import { getClientIp } from './lib/client-ip.js';
 
 import logger from './logger.js';
-import { SDK_QUERY_CLOSED_MESSAGE } from './agent-sdks/claude/claude-agent-sdk-constants.js';
+import { isBenignSdkUnhandledRejection } from './agent-sdks/registry.js';
+import { registerAllSdkPlugins } from './agent-sdks/index.js';
 import { createAuthRoutes } from './routes/auth.js';
 import createMcpOAuthRoutes from './routes/mcp-oauth.js';
 import { PUBLIC_HOST, ENCRYPTION_KEY } from './config.js';
-import createSettingsRoutes from './routes/settings.js';
 import createMcpRoutes from './routes/mcp.js';
 import createImagesRoutes from './routes/images.js';
 import createSlackRoutes from './routes/slack.js';
@@ -21,6 +21,7 @@ import { createSlackSocketManager } from './services/slack/slack-socket.js';
 import createSessionImageRoutes from './routes/session-images.js';
 import createSessionFileRoutes from './routes/session-files.js';
 import { createRequireAuth } from './middleware/auth.js';
+import { createOriginCheckMiddleware } from './middleware/origin-check.js';
 import { createFeathersApp, cookieAuthMiddleware } from './feathers.js';
 import { registerFeathersServices } from './services/feathers/index.js';
 import {
@@ -66,17 +67,16 @@ expressApp.use(cookieParser(ENCRYPTION_KEY));
 
 expressApp.use(devProxy.middleware);
 
+expressApp.use(createOriginCheckMiddleware());
+
 expressApp.use(unlessFeathersApiRoute(express.json({ strict: false })));
 expressApp.use(unlessFeathersApiRoute(express.urlencoded({ extended: true })));
 expressApp.use(cookieAuthMiddleware(feathersApp));
 
+registerAllSdkPlugins();
+
 process.on('unhandledRejection', (reason) => {
-  if (
-    reason &&
-    typeof reason === 'object' &&
-    'message' in reason &&
-    reason.message === SDK_QUERY_CLOSED_MESSAGE
-  ) {
+  if (isBenignSdkUnhandledRejection(reason)) {
     logger.debug({ err: reason }, 'Ignored Claude agent SDK query-close rejection');
     return;
   }
@@ -93,7 +93,6 @@ feathersApp.set('slackBot', slackBot);
 const slackSocket = createSlackSocketManager(feathersApp, slackBot);
 expressApp.use(createMcpRoutes(feathersApp));
 expressApp.use(createSlackRoutes(feathersApp));
-expressApp.use(createSettingsRoutes(requireAuth));
 expressApp.use(createAuthRoutes(feathersApp));
 expressApp.use(createMcpOAuthRoutes(feathersApp));
 expressApp.use(createImagesRoutes());
@@ -156,6 +155,17 @@ expressApp.use(createExpressErrorHandler(feathersApp));
 
 const loopScheduler = new LoopScheduler(feathersApp);
 feathersApp.set('loopScheduler', loopScheduler);
+
+const HOUSEKEEPING_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const housekeepingTimer = setInterval(() => {
+  feathersApp
+    .service('system-maintenance')
+    .runHousekeeping()
+    .catch((err) => {
+      logger.error({ err }, 'Storage housekeeping failed');
+    });
+}, HOUSEKEEPING_INTERVAL_MS);
+housekeepingTimer.unref();
 const telegramPoller = new TelegramPoller(feathersApp);
 feathersApp.set('telegramPoller', telegramPoller);
 feathersApp.setup(server).then(
@@ -195,6 +205,7 @@ async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info('Shutting down');
+  clearInterval(housekeepingTimer);
   loopScheduler.stop();
   try {
     await telegramPoller.stop();

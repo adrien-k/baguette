@@ -23,6 +23,7 @@ export const piAgentSdkPlugin = {
   servicePath: PI_AGENT_SERVICE_PATH,
 
   supportsModelParams: true,
+  supportsUnboundModelListing: true,
   requiresModelParamsOnTurn: false,
   usesAgentPricingTable: true,
   storedSessionIdColumn: 'pi_session_id',

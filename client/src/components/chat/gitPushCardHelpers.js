@@ -112,13 +112,13 @@ export function buildGitPushApprovalRequestEvent(sessionId, args, mcpResult, ses
   const createNewPullRequest = mcpResult?.create_new_pull_request === true;
 
   return {
-    sessionId,
+    session_id: sessionId,
     branch: targetBranch,
     source_branch: sourceFromResult ?? sourceFromArgs,
-    forceMode,
+    force_mode: forceMode,
     reason,
-    autoPushOff: mcpResult?.auto_push_off === true,
-    agentRequest: true,
+    auto_push_off: mcpResult?.auto_push_off === true,
+    agent_request: true,
     ...(createNewPullRequest ? { create_new_pull_request: true } : {}),
     request_id:
       typeof mcpResult?.request_id === 'string' && mcpResult.request_id

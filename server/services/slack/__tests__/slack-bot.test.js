@@ -81,8 +81,30 @@ async function world({ linked = true, createFails = null } = {}) {
   const queued = [];
   const sessions = new EventEmitter();
   sessions.stop = vi.fn().mockResolvedValue({ ok: true });
+  sessions.patch = vi.fn(async (id, data) => {
+    await db('sessions').where({ id }).update(data);
+    const row = await db('sessions').where({ id }).first();
+    sessions.emit('patched', row);
+    return row;
+  });
   const services = {
     'admin/slack': { find: async () => [slackApp], get: async () => slackApp },
+    integrations: {
+      setThreadSession: async (integrationId, channelId, threadTs, sessionId) => {
+        const now = new Date().toISOString();
+        await db('integration_threads')
+          .insert({
+            integration_id: integrationId,
+            session_id: sessionId,
+            external_chat_id: channelId,
+            external_thread_id: String(threadTs),
+            created_at: now,
+            updated_at: now,
+          })
+          .onConflict(['integration_id', 'external_chat_id', 'external_thread_id'])
+          .merge({ session_id: sessionId, updated_at: now });
+      },
+    },
     users: { get: async (id) => db('users').where({ id }).first() },
     messages: {
       create: vi.fn(async (data, params) => {

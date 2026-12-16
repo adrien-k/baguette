@@ -18,6 +18,7 @@ import { fetchClaudeSubscriptionLimits } from './subscription-limits.js';
 import { resetUsageTotals } from './usage-totals.js';
 import { normalizeAnthropicBaseUrl } from './env.js';
 import { CLAUDE_AGENT_SDK_KEY, CLAUDE_AGENT_SDK_LABEL, CLAUDE_AGENT_SERVICE_PATH } from './meta.js';
+import { SDK_QUERY_CLOSED_MESSAGE } from './claude-agent-sdk-constants.js';
 import { CLAUDE_CREDENTIAL_HELP_BANNER } from './credential-help.js';
 
 /**
@@ -31,6 +32,7 @@ export const claudeAgentSdkPlugin = {
   servicePath: CLAUDE_AGENT_SERVICE_PATH,
 
   supportsModelParams: true,
+  supportsUnboundModelListing: true,
   requiresModelParamsOnTurn: false,
   usesAgentPricingTable: false,
   storedSessionIdColumn: 'claude_session_id',
@@ -44,6 +46,15 @@ export const claudeAgentSdkPlugin = {
       [ANTHROPIC_AUTH_TOKEN_ENV]: 'sk-ant-oat…',
     },
     credentialHelpBanner: CLAUDE_CREDENTIAL_HELP_BANNER,
+  },
+
+  isBenignUnhandledRejection(reason) {
+    return Boolean(
+      reason &&
+      typeof reason === 'object' &&
+      'message' in reason &&
+      reason.message === SDK_QUERY_CLOSED_MESSAGE
+    );
   },
 
   register(app, { servicePath } = {}) {

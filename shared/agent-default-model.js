@@ -17,12 +17,10 @@ export function parseAgentDefaultModelJson(raw) {
     }
   }
   if (!parsed || typeof parsed !== 'object') return { ...EMPTY_AGENT_DEFAULT_MODEL };
-  const model =
-    parsed.model == null || parsed.model === ''
-      ? null
-      : typeof parsed.model === 'string'
-        ? parsed.model
-        : null;
+  let model = null;
+  if (parsed.model != null && parsed.model !== '' && typeof parsed.model === 'string') {
+    model = parsed.model;
+  }
   return {
     model,
     model_params: coerceModelParams(parsed.model_params),

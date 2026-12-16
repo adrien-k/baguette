@@ -206,8 +206,17 @@ class McpServersService extends KnexService {
     const payload = data || {};
     let row;
     if (payload.id != null) {
-      row = decryptMcpServerRow(await this._ownedRow(payload.id, params.user?.id));
-      if (payload.url != null) row.url = assertMcpUrl(payload.url);
+      const storedRow = decryptMcpServerRow(await this._ownedRow(payload.id, params.user?.id));
+      row = storedRow;
+      if (payload.url != null) {
+        const nextUrl = assertMcpUrl(payload.url);
+        if (new URL(storedRow.url).origin !== new URL(nextUrl).origin) {
+          row.oauth_tokens = null;
+          row.bearer_token = null;
+          row.headers = {};
+        }
+        row.url = nextUrl;
+      }
       if (payload.transport != null) row.transport = assertMcpTransport(payload.transport);
       if (payload.bearer_token !== undefined) row.bearer_token = payload.bearer_token || null;
       if (payload.headers !== undefined) row.headers = normalizeHeaders(payload.headers);

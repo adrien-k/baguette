@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import { sign } from 'cookie-signature';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { createTestDb, insertTestSession } from '../../test-utils/db.js';
+import { createUserSession } from '../../lib/session-cookie.js';
 
 const COOKIE_SECRET = 'test-cookie-secret';
 
@@ -96,7 +96,10 @@ describe('session-images file route', () => {
   let sharedImageId;
   let ownImageId;
 
-  const signedUserCookie = (userId) => `userId=s%3A${sign(String(userId), COOKIE_SECRET)}`;
+  const signedUserCookie = async (userId) => {
+    const { cookieValue } = await createUserSession(db, userId);
+    return `baguette_session=${encodeURIComponent(cookieValue)}`;
+  };
 
   function fakeFeathersApp() {
     return {
@@ -199,7 +202,7 @@ describe('session-images file route', () => {
 
   it('serves the owner their image bytes with the stored media type', async () => {
     const res = await request(`/api/session-images/${ownImageId}/file`, {
-      cookie: signedUserCookie(1),
+      cookie: await signedUserCookie(1),
     });
     expect(res.status).toBe(200);
     expect(res.contentType).toBe('image/png');
@@ -210,7 +213,7 @@ describe('session-images file route', () => {
   it('serves images of shared sessions to other signed-in users', async () => {
     const viewer = await db('users').where({ username: 'viewer' }).first();
     const res = await request(`/api/session-images/${sharedImageId}/file`, {
-      cookie: signedUserCookie(viewer.id),
+      cookie: await signedUserCookie(viewer.id),
     });
     expect(res.status).toBe(200);
     expect(res.text).toBe('shared-bytes');
@@ -219,14 +222,14 @@ describe('session-images file route', () => {
   it('hides images of other users unshared sessions', async () => {
     const viewer = await db('users').where({ username: 'viewer' }).first();
     const res = await request(`/api/session-images/${ownImageId}/file`, {
-      cookie: signedUserCookie(viewer.id),
+      cookie: await signedUserCookie(viewer.id),
     });
     expect(res.status).toBe(404);
     expect(JSON.parse(res.text).error).toMatch(/Image not found/);
   });
 
   it('404s unknown, non-numeric, and on-disk-missing images', async () => {
-    const cookie = signedUserCookie(1);
+    const cookie = await signedUserCookie(1);
     expect((await request('/api/session-images/99999/file', { cookie })).status).toBe(404);
     expect((await request('/api/session-images/not-an-id/file', { cookie })).status).toBe(404);
 

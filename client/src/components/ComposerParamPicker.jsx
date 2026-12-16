@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Settings, ChevronRight } from 'lucide-react';
 import AnchoredMenu from './AnchoredMenu.jsx';
 import Tooltip from './Tooltip.jsx';
-import { DROPDOWN_PANEL_CLASS } from '../utils/dropdownPanel.js';
+import { DROPDOWN_PANEL_CLASS } from '../utils/ui.js';
 import { binaryParamToggleOn, binaryParamToggledValue } from '../utils/models.js';
 import { ParamRowLabel, ParamToggleSwitch } from './ComposerParamControls.jsx';
 

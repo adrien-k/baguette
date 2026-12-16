@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Bot, CheckCircle, ChevronDown, ChevronRight, Loader2, Square, Trash2 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { agentsService, messagesService, sessionIssuesService } from '../../feathers.js';
@@ -13,7 +14,7 @@ import { usePersistentState } from '../../hooks/usePersistentState.js';
 import { COMPOSER_STOP_BUTTON_CLASS, SECONDARY_BUTTON_CLASS } from '../../utils/buttonStyles.js';
 import { useCurrentUser } from '../../context/CurrentUserContext.jsx';
 import { isSessionOwner } from '@baguette/shared/session-sharing.js';
-import { sortIssuesBySeverity } from '@baguette/shared/session-issues.js';
+import { sessionIssueKeys } from '../../queries/keys.js';
 import { useCursorModelPrefs } from '../../hooks/useAgentPreferences.js';
 import { useAgentConfigs } from '../../hooks/useAgentConfigs.js';
 import { useSdkMetas } from '../../hooks/useSdkMetas.js';
@@ -77,11 +78,7 @@ export default function ReviewView({
   const { currentUser: userSettings } = useCurrentUser();
   const isOwner = isSessionOwner(session, userSettings);
   const [starting, setStarting] = useState(false);
-  const [closedCount, setClosedCount] = useState(0);
-  const [closedCountLoading, setClosedCountLoading] = useState(false);
   const [closedExpanded, setClosedExpanded] = useState(false);
-  const [closedIssues, setClosedIssues] = useState([]);
-  const [closedLoading, setClosedLoading] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [reviewingNewCommits, setReviewingNewCommits] = useState(false);
   const [showClearReviewerConfirm, setShowClearReviewerConfirm] = useState(false);
@@ -154,6 +151,45 @@ export default function ReviewView({
     agentConfigOptions,
   ]);
 
+  const sessionId = session?.id;
+  const closedCountQuery = useQuery({
+    queryKey: sessionIssueKeys.closedCount(sessionId),
+    enabled: sessionId != null,
+    retry: false,
+    queryFn: async () => {
+      try {
+        const res = await sessionIssuesService.find({
+          query: { session_id: sessionId, status: 'closed', $limit: 0 },
+        });
+        if (Array.isArray(res)) return res.length;
+        return res?.total ?? 0;
+      } catch {
+        return 0;
+      }
+    },
+  });
+  const closedCount = sessionId == null ? 0 : (closedCountQuery.data ?? 0);
+  const closedCountLoading = sessionId != null && closedCountQuery.isPending;
+
+  const closedListQuery = useQuery({
+    queryKey: sessionIssueKeys.closed(sessionId),
+    enabled: closedExpanded && sessionId != null,
+    queryFn: async () => {
+      const res = await sessionIssuesService.find({
+        query: { session_id: sessionId, status: 'closed', $sort: { id: 1 }, $limit: 100 },
+      });
+      if (Array.isArray(res)) return res;
+      return res?.data ?? [];
+    },
+  });
+  const closedIssues = closedListQuery.data ?? [];
+  const closedLoading = closedExpanded && closedListQuery.isPending;
+
+  useEffect(() => {
+    if (!closedListQuery.error) return;
+    toastError('Failed to load closed issues', closedListQuery.error);
+  }, [closedListQuery.error]);
+
   const opened = issues.filter((i) => i.status === 'opened');
   const decisionIssues = useMemo(
     () => issues.filter((i) => i.status === 'needs_decision'),
@@ -186,63 +222,8 @@ export default function ReviewView({
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [hash, issuesLoading, issues]);
 
-  const refreshClosedCount = useCallback(() => {
-    if (!session?.id) {
-      setClosedCount(0);
-      setClosedCountLoading(false);
-      return;
-    }
-    setClosedCountLoading(true);
-    sessionIssuesService
-      .find({ query: { session_id: session.id, status: 'closed', $limit: 0 } })
-      .then((res) => {
-        const total = Array.isArray(res) ? res.length : (res?.total ?? 0);
-        setClosedCount(total);
-      })
-      .catch(() => {})
-      .finally(() => setClosedCountLoading(false));
-  }, [session]);
-
-  useEffect(() => {
-    refreshClosedCount();
-  }, [refreshClosedCount]);
-
-  useEffect(() => {
-    if (!session?.id) return;
-    const matches = (item) => item?.session_id === session.id;
-    const onIssueClosed = (item) => {
-      if (!matches(item) || item.status !== 'closed') return;
-      refreshClosedCount();
-      setClosedIssues((prev) =>
-        prev.some((i) => i.id === item.id) ? prev : sortIssuesBySeverity([...prev, item])
-      );
-    };
-    sessionIssuesService.on('patched', onIssueClosed);
-    return () => sessionIssuesService.off('patched', onIssueClosed);
-  }, [session?.id, refreshClosedCount]);
-
-  const loadClosedIssues = async () => {
-    if (!session?.id || closedLoading) return;
-    setClosedLoading(true);
-    try {
-      const res = await sessionIssuesService.find({
-        query: { session_id: session.id, status: 'closed', $sort: { id: 1 }, $limit: 100 },
-      });
-      const list = Array.isArray(res) ? res : (res?.data ?? []);
-      setClosedIssues(list);
-    } catch (err) {
-      toastError('Failed to load closed issues', err);
-    } finally {
-      setClosedLoading(false);
-    }
-  };
-
-  const toggleClosedSection = async () => {
-    const next = !closedExpanded;
-    setClosedExpanded(next);
-    if (next && closedIssues.length === 0) {
-      await loadClosedIssues();
-    }
+  const toggleClosedSection = () => {
+    setClosedExpanded((open) => !open);
   };
 
   const handleFixIssue = async (issue) => {
@@ -442,6 +423,7 @@ export default function ReviewView({
             onClick={handleStop}
             disabled={stopping}
             title="Stop"
+            aria-label="Stop"
             className={COMPOSER_STOP_BUTTON_CLASS}
           >
             <Square className="w-3.5 h-3.5 fill-current" />
@@ -465,6 +447,107 @@ export default function ReviewView({
       )}
     </div>
   );
+
+  function renderReviewIssues() {
+    if (issuesLoading) return <p className="text-xs text-faint">Loading issues…</p>;
+    if (!hasVisibleIssues) {
+      if (isRunning) return false;
+      if (showStartForm) {
+        return <p className="text-xs text-faint">No issues yet. Start a review to open some.</p>;
+      }
+      if (hasReviewerAgent) {
+        return (
+          <p className="text-xs text-faint">
+            No issues yet.{' '}
+            <button
+              type="button"
+              onClick={openReviewerChat}
+              className={INLINE_SECONDARY_LINK_CLASS}
+            >
+              Open reviewer chat
+            </button>{' '}
+            to run a review.
+          </p>
+        );
+      }
+      if (closedCountLoading || issuesLoading) {
+        return <p className="text-xs text-faint">Loading issues…</p>;
+      }
+      return (
+        <p className="text-xs text-faint">No issues yet. Review latest changes for another pass.</p>
+      );
+    }
+    return (
+      <>
+        {onlyClosedIssues && !isRunning && <AllIssuesFixedMessage />}
+        {decisionIssues.length > 0 && (
+          <section className="space-y-4">
+            <h2 className={ISSUE_SECTION_HEADING_CLASS}>
+              Needs your decision ({decisionIssues.length})
+            </h2>
+            {decisionIssues.map((issue) => renderIssueCard(issue))}
+          </section>
+        )}
+        {showIgnoredSection ? (
+          <>
+            {activeIssues.length > 0 && (
+              <section
+                className={`space-y-4 ${decisionIssues.length > 0 ? 'border-t border-line pt-4' : ''}`}
+              >
+                <h2 className={ISSUE_SECTION_HEADING_CLASS}>Issues</h2>
+                {activeIssues.map((issue) => renderIssueCard(issue))}
+              </section>
+            )}
+            <section
+              className={`space-y-4 ${
+                activeIssues.length > 0 || decisionIssues.length > 0
+                  ? 'border-t border-line pt-4'
+                  : ''
+              }`}
+            >
+              <h2 className={ISSUE_SECTION_HEADING_CLASS}>Ignored</h2>
+              {ignoredIssues.map((issue) => renderIssueCard(issue))}
+            </section>
+          </>
+        ) : (
+          activeIssues.length > 0 && (
+            <div
+              className={
+                decisionIssues.length > 0 ? 'space-y-4 border-t border-line pt-4' : 'space-y-4'
+              }
+            >
+              {activeIssues.map((issue) => renderIssueCard(issue))}
+            </div>
+          )
+        )}
+        {showClosedSection && (
+          <section className={`space-y-4 ${issues.length > 0 ? 'border-t border-line pt-4' : ''}`}>
+            <button
+              type="button"
+              onClick={toggleClosedSection}
+              className={`${ISSUE_SECTION_HEADING_CLASS} flex w-full items-center gap-1.5 text-left hover:text-secondary`}
+            >
+              {closedExpanded ? (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              )}
+              Closed ({closedCount})
+            </button>
+            {closedExpanded && (
+              <div className="space-y-4">
+                {closedLoading ? (
+                  <p className="text-xs text-faint">Loading closed issues…</p>
+                ) : (
+                  closedIssues.map((issue) => renderIssueCard(issue, { archived: true }))
+                )}
+              </div>
+            )}
+          </section>
+        )}
+      </>
+    );
+  }
 
   return (
     <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
@@ -585,105 +668,7 @@ export default function ReviewView({
               </button>
             </div>
           )}
-          {issuesLoading ? (
-            <p className="text-xs text-faint">Loading issues…</p>
-          ) : !hasVisibleIssues ? (
-            !isRunning &&
-            (showStartForm ? (
-              <p className="text-xs text-faint">No issues yet. Start a review to open some.</p>
-            ) : hasReviewerAgent ? (
-              <p className="text-xs text-faint">
-                No issues yet.{' '}
-                <button
-                  type="button"
-                  onClick={openReviewerChat}
-                  className={INLINE_SECONDARY_LINK_CLASS}
-                >
-                  Open reviewer chat
-                </button>{' '}
-                to run a review.
-              </p>
-            ) : closedCountLoading || issuesLoading ? (
-              <p className="text-xs text-faint">Loading issues…</p>
-            ) : (
-              <p className="text-xs text-faint">
-                No issues yet. Review latest changes for another pass.
-              </p>
-            ))
-          ) : (
-            <>
-              {onlyClosedIssues && !isRunning && <AllIssuesFixedMessage />}
-              {decisionIssues.length > 0 && (
-                <section className="space-y-4">
-                  <h2 className={ISSUE_SECTION_HEADING_CLASS}>
-                    Needs your decision ({decisionIssues.length})
-                  </h2>
-                  {decisionIssues.map((issue) => renderIssueCard(issue))}
-                </section>
-              )}
-              {showIgnoredSection ? (
-                <>
-                  {activeIssues.length > 0 && (
-                    <section
-                      className={`space-y-4 ${decisionIssues.length > 0 ? 'border-t border-line pt-4' : ''}`}
-                    >
-                      <h2 className={ISSUE_SECTION_HEADING_CLASS}>Issues</h2>
-                      {activeIssues.map((issue) => renderIssueCard(issue))}
-                    </section>
-                  )}
-                  <section
-                    className={`space-y-4 ${
-                      activeIssues.length > 0 || decisionIssues.length > 0
-                        ? 'border-t border-line pt-4'
-                        : ''
-                    }`}
-                  >
-                    <h2 className={ISSUE_SECTION_HEADING_CLASS}>Ignored</h2>
-                    {ignoredIssues.map((issue) => renderIssueCard(issue))}
-                  </section>
-                </>
-              ) : (
-                activeIssues.length > 0 && (
-                  <div
-                    className={
-                      decisionIssues.length > 0
-                        ? 'space-y-4 border-t border-line pt-4'
-                        : 'space-y-4'
-                    }
-                  >
-                    {activeIssues.map((issue) => renderIssueCard(issue))}
-                  </div>
-                )
-              )}
-              {showClosedSection && (
-                <section
-                  className={`space-y-4 ${issues.length > 0 ? 'border-t border-line pt-4' : ''}`}
-                >
-                  <button
-                    type="button"
-                    onClick={toggleClosedSection}
-                    className={`${ISSUE_SECTION_HEADING_CLASS} flex w-full items-center gap-1.5 text-left hover:text-secondary`}
-                  >
-                    {closedExpanded ? (
-                      <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                    ) : (
-                      <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                    )}
-                    Closed ({closedCount})
-                  </button>
-                  {closedExpanded && (
-                    <div className="space-y-4">
-                      {closedLoading ? (
-                        <p className="text-xs text-faint">Loading closed issues…</p>
-                      ) : (
-                        closedIssues.map((issue) => renderIssueCard(issue, { archived: true }))
-                      )}
-                    </div>
-                  )}
-                </section>
-              )}
-            </>
-          )}
+          {renderReviewIssues()}
         </div>
       </div>
       {showClearReviewerConfirm && (

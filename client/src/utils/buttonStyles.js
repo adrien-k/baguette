@@ -34,6 +34,13 @@ export const GHOST_BUTTON_CLASS =
 export const DANGER_BUTTON_CLASS =
   'px-4 py-2 text-sm bg-err hover:bg-err-hover disabled:opacity-50 text-on-solid rounded-lg font-medium transition-colors';
 
+/** Sized destructive confirm used by {@link ConfirmModal}. */
+export const DANGER_BUTTON_SIZED = `inline-flex items-center justify-center ${DANGER_BUTTON_CLASS}`;
+
+/** Positive confirm (merge). Sized for dialog footers. */
+export const OK_BUTTON_SIZED =
+  'inline-flex items-center justify-center gap-2 px-4 py-2 text-sm bg-ok hover:bg-ok-hover disabled:bg-disabled disabled:text-faint text-on-solid font-medium rounded-lg transition-colors';
+
 /** Default padding for {@link PRIMARY_BUTTON_CLASS} in forms and dialogs. */
 export const PRIMARY_BUTTON_SIZED = `${PRIMARY_BUTTON_CLASS} px-4 py-2 text-sm`;
 

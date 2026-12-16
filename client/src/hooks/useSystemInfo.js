@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { apiFetch } from '../api.js';
+import { systemService } from '../feathers.js';
 import { systemInfoKeys } from '../queries/keys.js';
 
 /**
@@ -9,7 +9,7 @@ import { systemInfoKeys } from '../queries/keys.js';
 export function useSystemInfo({ onError } = {}) {
   const query = useQuery({
     queryKey: systemInfoKeys.all,
-    queryFn: () => apiFetch('/api/settings/system'),
+    queryFn: () => systemService.systemInfo(),
   });
 
   // Callers keep `onError` stable (useCallback); guard anyway via the error

@@ -27,6 +27,19 @@ const COMPOSER_SUBMIT_BUTTON_PADDING = 'px-2.5 sm:px-3 md:px-4';
 const TEXTAREA_CLASS =
   'block w-full bg-transparent px-2 sm:px-3 py-2.5 text-sm text-fg placeholder-faint focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed rounded-t-lg';
 
+function composerSubmitContent(sending, submitSubtitle, submitLabel) {
+  if (sending) return '...';
+  if (submitSubtitle) {
+    return (
+      <span className="flex flex-col items-center justify-center gap-px whitespace-nowrap leading-none">
+        <span className="text-sm font-medium leading-none">{submitLabel}</span>
+        <span className={COMPOSER_SUBMIT_SUBTITLE_CLASS}>{submitSubtitle}</span>
+      </span>
+    );
+  }
+  return submitLabel;
+}
+
 function runningTasksLabel(count) {
   if (count === 1) return '1 task running';
   return `${count} tasks running`;
@@ -353,16 +366,7 @@ export default function AgentMessageComposer({
       groupClassName={submitSubtitle ? `${SPLIT_GROUP_CLASS} [&>button]:!h-9` : undefined}
       options={sendAddon}
     >
-      {sending ? (
-        '...'
-      ) : submitSubtitle ? (
-        <span className="flex flex-col items-center justify-center gap-px whitespace-nowrap leading-none">
-          <span className="text-sm font-medium leading-none">{submitLabel}</span>
-          <span className={COMPOSER_SUBMIT_SUBTITLE_CLASS}>{submitSubtitle}</span>
-        </span>
-      ) : (
-        submitLabel
-      )}
+      {composerSubmitContent(sending, submitSubtitle, submitLabel)}
     </ButtonWithOptions>
   );
 

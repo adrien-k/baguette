@@ -20,7 +20,7 @@ import { prefKeyForParamId, prefValueFromParamValue } from '../utils/agentPrefer
 import { hasAgentModelPricing } from '@baguette/shared/agent-model-pricing.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
 import { formatAgentSdkDisplayName } from '@baguette/shared/agent-sdk-display.js';
-import { DROPDOWN_PANEL_CLASS } from '../utils/dropdownPanel.js';
+import { DROPDOWN_PANEL_CLASS } from '../utils/ui.js';
 import { useSdkMetas } from '../hooks/useSdkMetas.js';
 import { useUsageModelPricing } from '../hooks/useUsageModelPricing.js';
 

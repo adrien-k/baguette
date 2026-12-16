@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { usersService } from '../feathers.js';
 import { toastError } from '../utils/toastError.jsx';
+import Alert from './Alert.jsx';
 import { SettingsSection } from './SettingsSection.jsx';
 import { ConfigRemoveButton } from './ConfigActionButtons.jsx';
 import { PRIMARY_BUTTON_SIZED } from '../utils/buttonStyles.js';
@@ -15,6 +16,7 @@ export default function McpAccessSection({
   const [revoking, setRevoking] = useState(false);
   const [revealedToken, setRevealedToken] = useState(null);
   const [endpoint, setEndpoint] = useState(null);
+  const tokenId = useId();
 
   const handleGenerate = async () => {
     setGenerating(true);
@@ -82,9 +84,9 @@ export default function McpAccessSection({
 
       {revealedToken && (
         <div className="space-y-2">
-          <p className="text-xs text-warning bg-soft-accent/30 border border-warning/50 rounded-lg px-3 py-2">
+          <Alert variant="alert" className="text-xs">
             Copy this token now. It is shown only once; regenerating discards the previous token.
-          </p>
+          </Alert>
           <div className="flex gap-2 items-start">
             <code className="flex-1 text-xs bg-control border border-strong rounded-lg px-3 py-2 text-heading break-all">
               {revealedToken}
@@ -102,10 +104,15 @@ export default function McpAccessSection({
 
       {showMasked && (
         <div className="space-y-2">
-          <label className="text-xs text-fg-muted">Token</label>
-          <code className="block text-xs bg-control border border-strong rounded-lg px-3 py-2 text-fg-muted font-mono break-all">
+          <label htmlFor={tokenId} className="text-xs text-fg-muted">
+            Token
+          </label>
+          <output
+            id={tokenId}
+            className="block text-xs bg-control border border-strong rounded-lg px-3 py-2 text-fg-muted font-mono break-all"
+          >
             {maskedToken}
-          </code>
+          </output>
           <p className="text-xs text-faint">
             Full token is only shown when you generate or regenerate. Use header{' '}
             <code className="text-fg-muted">Authorization: Bearer &lt;token&gt;</code>

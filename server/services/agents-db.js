@@ -50,6 +50,32 @@ export async function listAgentCostsForSession(db, sessionId) {
   return new Map(rows.map((r) => [r.agent_id, parseFloat(r.cost_usd ?? 0)]));
 }
 
+/**
+ * Batched summed usage cost per (session_id, agent_id) across multiple sessions.
+ * @param {import('knex').Knex} db
+ * @param {number[]} sessionIds
+ * @returns {Promise<Map<number, Map<number, number>>>} session_id → (agent_id → summed `cost_usd`)
+ */
+export async function listAgentCostsForSessions(db, sessionIds) {
+  const bySession = new Map();
+  if (!sessionIds.length) return bySession;
+  const rows = await db('usage')
+    .whereIn('session_id', sessionIds)
+    .whereNotNull('agent_id')
+    .groupBy('session_id', 'agent_id')
+    .select('session_id', 'agent_id')
+    .sum('cost_usd as cost_usd');
+  for (const r of rows) {
+    let agentMap = bySession.get(r.session_id);
+    if (!agentMap) {
+      agentMap = new Map();
+      bySession.set(r.session_id, agentMap);
+    }
+    agentMap.set(r.agent_id, parseFloat(r.cost_usd ?? 0));
+  }
+  return bySession;
+}
+
 export const SESSION_AGENT_TYPES = ['builder', 'reviewer', 'subagent'];
 
 /**
@@ -73,6 +99,30 @@ export async function listAgentsForSession(
     q = q.where({ status: String(status).trim() });
   }
   return q;
+}
+
+/**
+ * Batched `agents` rows for multiple sessions, ordered identically to `listAgentsForSession`.
+ * @param {import('knex').Knex} db
+ * @param {number[]} sessionIds
+ * @returns {Promise<Map<number, any[]>>} session_id → ordered agent rows
+ */
+export async function listAgentsForSessions(db, sessionIds) {
+  const bySession = new Map();
+  if (!sessionIds.length) return bySession;
+  const rows = await db('agents')
+    .whereIn('session_id', sessionIds)
+    .whereIn('agent_type', SESSION_AGENT_TYPES)
+    .orderBy('id', 'asc');
+  for (const row of rows) {
+    let list = bySession.get(row.session_id);
+    if (!list) {
+      list = [];
+      bySession.set(row.session_id, list);
+    }
+    list.push(row);
+  }
+  return bySession;
 }
 
 /** Running or awaiting-approval subagents spawned by `parentAgentId` via StartSubagent. */

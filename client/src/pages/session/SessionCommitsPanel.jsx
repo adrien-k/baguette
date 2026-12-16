@@ -1,4 +1,5 @@
 import { RefreshCw } from 'lucide-react';
+import { Spinner } from '../../components/Spinner.jsx';
 import Tooltip from '../../components/Tooltip.jsx';
 import { formatMonthDayTime } from '../../utils/dates.js';
 
@@ -6,6 +7,18 @@ const SELECTED_COMMIT_BG = 'bg-brand/10';
 
 function commitRowClass(selected) {
   return `px-3 py-2.5 ${selected ? SELECTED_COMMIT_BG : ''}`;
+}
+
+function commitAuthorName(commit) {
+  if (!commit.author_name) return null;
+  if (commit.author_email) {
+    return (
+      <Tooltip content={commit.author_email} placement="top">
+        <span className="truncate">{commit.author_name}</span>
+      </Tooltip>
+    );
+  }
+  return <span className="truncate">{commit.author_name}</span>;
 }
 
 export default function SessionCommitsPanel({
@@ -41,7 +54,7 @@ export default function SessionCommitsPanel({
 
       {waitingForCommits ? (
         <div className="flex flex-1 items-center justify-center px-3 py-8">
-          <div className="w-5 h-5 border-2 border-strong border-t-secondary rounded-full animate-spin" />
+          <Spinner label="Loading commits" />
         </div>
       ) : (
         <div className="flex-1 overflow-auto min-h-0 divide-y divide-line/50">
@@ -64,15 +77,7 @@ export default function SessionCommitsPanel({
 
               const authorLine = (
                 <>
-                  {c.author_name ? (
-                    c.author_email ? (
-                      <Tooltip content={c.author_email} placement="top">
-                        <span className="truncate">{c.author_name}</span>
-                      </Tooltip>
-                    ) : (
-                      <span className="truncate">{c.author_name}</span>
-                    )
-                  ) : null}
+                  {commitAuthorName(c)}
                   {c.author_date ? (
                     <>
                       {c.author_name ? ' · ' : null}

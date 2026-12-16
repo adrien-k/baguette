@@ -1,6 +1,5 @@
 import { KnexService } from '@feathersjs/knex';
-import { NotFound } from 'feathers/errors';
-import { requireUser, scopeByUser, only } from './hooks.js';
+import { requireUser, scopeByUser, only, requireOwnRecord } from './hooks.js';
 
 const WRITABLE_USER_REPO_FIELDS = ['show_in_all_sessions'];
 
@@ -8,18 +7,18 @@ class UserReposService extends KnexService {}
 
 /**
  * scopeByUser sets params.knex; @feathersjs/knex _patch then re-fetches with id $in but
- * _find ignores params.query when params.knex is set, so the post-patch find returns
- * all user_repos for the user (or wrong count) and throws NotFound. Same pattern as
- * requireOwnSession in sessions.service.js — verify ownership, then clear knex.
+ * _find ignores params.query when params.knex is set. requireOwnRecord verifies ownership
+ * and clears knex. Multi-patch (no id) stays unchecked, matching the previous guard.
  */
-async function requireOwnUserRepo(context) {
+const requireOwnedUserRepo = requireOwnRecord({
+  table: 'user_repos',
+  notFoundMessage: 'User repository link not found',
+  allowInternal: false,
+});
+
+function requireOwnUserRepo(context) {
   if (context.method !== 'patch' || context.id == null) return context;
-  const db = context.app.get('db');
-  const userId = context.params.user?.id;
-  const row = await db('user_repos').where({ id: context.id, user_id: userId }).first();
-  if (!row) throw new NotFound('User repository link not found');
-  delete context.params.knex;
-  return context;
+  return requireOwnedUserRepo(context);
 }
 
 const userReposHooks = {

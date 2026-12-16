@@ -7,47 +7,48 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { agentConfigsService } from '../feathers.js';
+import { agentConfigKeys } from '../queries/keys.js';
 import { toastError } from '../utils/toastError.jsx';
 import { fetchAgentConfigModels } from '../utils/fetchAgentSdkModels.js';
 import { modelsKeptForFetch, shouldFetchModels } from '../utils/agentConfigModelCache.js';
-import { subscribeSseReconnect } from '../utils/sseReconnect.js';
 
 const AgentConfigContext = createContext(null);
+const EMPTY_CONFIGS = [];
 
-function configOptionFromRow(c) {
+function configOptionFromRow(config) {
   return {
-    key: String(c.id),
-    label: c.label,
-    sdk: c.sdk,
-    logo: c.logo ?? null,
-    default_model: c.default_model,
+    key: String(config.id),
+    label: config.label,
+    sdk: config.sdk,
+    logo: config.logo ?? null,
+    default_model: config.default_model,
   };
 }
 
 export function AgentConfigProvider({ children }) {
-  const [configs, setConfigs] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [modelCache, setModelCache] = useState({});
   const modelGenRef = useRef({});
   const modelCacheKeysRef = useRef(new Set());
   const modelCacheRef = useRef(modelCache);
+  const seenConfigFetchRef = useRef(0);
+  const knownConfigIdsRef = useRef(new Set());
 
-  const reload = useCallback((opts = {}) => {
-    const silent = Boolean(opts.silent);
-    if (!silent) setLoading(true);
-    return agentConfigsService
-      .find()
-      .then((res) => setConfigs(res.data ?? []))
-      .catch((err) => {
-        if (silent) return;
-        setConfigs([]);
-        toastError('Failed to load agent configurations', err);
-      })
-      .finally(() => {
-        if (!silent) setLoading(false);
-      });
-  }, []);
+  const query = useQuery({
+    queryKey: agentConfigKeys.list(),
+    queryFn: async () => {
+      const res = await agentConfigsService.find();
+      return res.data ?? [];
+    },
+  });
+
+  const configs = query.data ?? EMPTY_CONFIGS;
+
+  useEffect(() => {
+    if (!query.error || query.data != null) return;
+    toastError('Failed to load agent configurations', query.error);
+  }, [query.error, query.data]);
 
   const dropModelCache = useCallback((configId) => {
     if (configId == null || configId === '') return;
@@ -69,7 +70,7 @@ export function AgentConfigProvider({ children }) {
     (id) => {
       if (id == null || id === '') return null;
       const key = String(id);
-      const row = configs.find((c) => String(c.id) === key);
+      const row = configs.find((config) => String(config.id) === key);
       return row ? configOptionFromRow(row) : null;
     },
     [configs]
@@ -146,41 +147,35 @@ export function AgentConfigProvider({ children }) {
     }
   }, [ensureModels]);
 
-  useEffect(() => {
-    reload();
-  }, [reload]);
-
-  useEffect(() => {
-    const onCreated = () => reload();
-    const onPatched = (row) => {
-      reload();
-      if (row?.id != null) ensureModels(row.id, { force: true });
-    };
-    const onRemoved = (row) => {
-      reload();
-      if (row?.id != null) dropModelCache(row.id);
-    };
-    agentConfigsService.on('created', onCreated);
-    agentConfigsService.on('patched', onPatched);
-    agentConfigsService.on('removed', onRemoved);
-    return () => {
-      agentConfigsService.off('created', onCreated);
-      agentConfigsService.off('patched', onPatched);
-      agentConfigsService.off('removed', onRemoved);
-    };
-  }, [reload, dropModelCache, ensureModels]);
-
-  useEffect(
-    () =>
-      subscribeSseReconnect(() => {
-        // Silent: reconnects are routine (stream drop, tab visible, online
-        // again). A visible reload would flash loading pickers and, on a
-        // transient failure, wipe the config list — keep prior data instead.
-        reload({ silent: true });
-        refetchCachedModels();
-      }),
-    [reload, refetchCachedModels]
+  const { refetch } = query;
+  const reload = useCallback(
+    (opts = {}) => {
+      // `silent` callers only wanted no loading flash. Refetch keeps the
+      // previous list on failure, so a reconnect blip cannot wipe pickers.
+      void opts;
+      return refetch().then(() => undefined);
+    },
+    [refetch]
   );
+
+  // Config list changes (including reconnect resync) refresh cached model
+  // lists and drop models for removed configurations. The first successful
+  // load only records ids — nothing is cached yet.
+  useEffect(() => {
+    if (!query.data) return;
+    const nextIds = new Set(query.data.map((row) => String(row.id)));
+    for (const id of knownConfigIdsRef.current) {
+      if (!nextIds.has(id)) dropModelCache(id);
+    }
+    knownConfigIdsRef.current = nextIds;
+    if (!seenConfigFetchRef.current) {
+      seenConfigFetchRef.current = query.dataUpdatedAt || 1;
+      return;
+    }
+    if (query.dataUpdatedAt === seenConfigFetchRef.current) return;
+    seenConfigFetchRef.current = query.dataUpdatedAt;
+    refetchCachedModels();
+  }, [query.data, query.dataUpdatedAt, dropModelCache, refetchCachedModels]);
 
   const configOptions = useMemo(() => configs.map(configOptionFromRow), [configs]);
 
@@ -188,14 +183,23 @@ export function AgentConfigProvider({ children }) {
     () => ({
       configs,
       configOptions,
-      loading,
+      loading: query.isPending,
       reload,
       getConfig,
       ensureModels,
       getModels,
       modelsStatus,
     }),
-    [configs, configOptions, loading, reload, getConfig, ensureModels, getModels, modelsStatus]
+    [
+      configs,
+      configOptions,
+      query.isPending,
+      reload,
+      getConfig,
+      ensureModels,
+      getModels,
+      modelsStatus,
+    ]
   );
 
   return <AgentConfigContext.Provider value={value}>{children}</AgentConfigContext.Provider>;

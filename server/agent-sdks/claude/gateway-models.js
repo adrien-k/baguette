@@ -1,6 +1,7 @@
 import * as cache from '../../lib/cache.js';
 import { listAnthropicApiModels } from '../../lib/anthropic-api/models.js';
 import { anthropicApiAuthHeaders } from '../../lib/anthropic-api/client.js';
+import { opencodeInferenceProbeHeaders } from '../../lib/opencode-probe-headers.js';
 import { listModels, modelsCacheKey } from './anthropic-models.js';
 import { buildClaudeEnvFromPlainUser, normalizeAnthropicBaseUrl } from './env.js';
 import { claudeGatewayFields } from '../../../shared/agent-config-api-key-env.js';
@@ -58,6 +59,9 @@ export async function listGatewayModels(config, { refresh = false } = {}) {
   const cacheKey = modelsCacheKey(base);
   if (refresh) await cache.clear(cacheKey);
   return cache.fetch(cacheKey, GATEWAY_MODELS_CACHE_TTL, async () =>
-    listAnthropicApiModels({ ...claudeGatewayFields(config), baseUrl: base }, { limit: 100 })
+    listAnthropicApiModels(
+      { ...claudeGatewayFields(config), baseUrl: base },
+      { limit: 100, extraHeaders: opencodeInferenceProbeHeaders(base) }
+    )
   );
 }

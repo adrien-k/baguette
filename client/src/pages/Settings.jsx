@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Bot,
   BookOpen,
@@ -13,12 +14,15 @@ import {
 } from 'lucide-react';
 import { toastError } from '../utils/toastError.jsx';
 import { usersService, reposService, userReposService } from '../feathers.js';
+import { repoKeys } from '../queries/keys.js';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { useCurrentUser } from '../context/CurrentUserContext.jsx';
 import { requestNotificationPermission } from '../utils/notifications.js';
 import { useRepoContext } from '../context/RepoContext.jsx';
 import { useSessionsContext } from '../context/SessionsContext.jsx';
 import { repoDisplayName, repoAccessModeLabel } from '../utils/repoDisplayName.js';
+import Alert from '../components/Alert.jsx';
+import { LoadingState } from '../components/Spinner.jsx';
 import McpAccessSection from '../components/McpAccessSection.jsx';
 import McpServersSection from '../components/McpServersSection.jsx';
 import SlackIntegrationsSection from '../components/SlackIntegrationsSection.jsx';
@@ -41,14 +45,10 @@ import {
 import DefaultRepositoryPicker from '../components/settings/DefaultRepositoryPicker.jsx';
 import MaskedSecretInput from '../components/MaskedSecretInput.jsx';
 import TextInput from '../components/TextInput.jsx';
-import Modal, { ModalActions, ModalHeader } from '../components/Modal.jsx';
+import ConfirmModal from '../components/ConfirmModal.jsx';
 import { ConfigListItem } from '../components/ConfigList.jsx';
 import { ConfigAddButton, ConfigRemoveButton } from '../components/ConfigActionButtons.jsx';
-import {
-  DANGER_BUTTON_CLASS,
-  GHOST_BUTTON_CLASS,
-  PRIMARY_BUTTON_SIZED,
-} from '../utils/buttonStyles.js';
+import { PRIMARY_BUTTON_SIZED } from '../utils/buttonStyles.js';
 import { BANNER_WARN, TEXT_MUTED, TEXT_PRIMARY, TEXT_SUCCESS } from '../utils/ui.js';
 
 function RepositoriesTab({ settings, onSave }) {
@@ -61,6 +61,8 @@ function RepositoriesTab({ settings, onSave }) {
   const [defaultRepoId, setDefaultRepoId] = useState(null);
   const [defaultRepoSaving, setDefaultRepoSaving] = useState(false);
   const [defaultRepoSaved, setDefaultRepoSaved] = useState(false);
+  const branchPrefixId = useId();
+  const githubTokenId = useId();
 
   useEffect(() => {
     if (!settings) return;
@@ -111,6 +113,7 @@ function RepositoriesTab({ settings, onSave }) {
   const [confirmUnlink, setConfirmUnlink] = useState(null);
   const [togglingShowInAllId, setTogglingShowInAllId] = useState(null);
   const [savingFixedPushId, setSavingFixedPushId] = useState(null);
+  const queryClient = useQueryClient();
   const [githubToken, setGithubToken] = useState(null);
   const [githubTokenDirty, setGithubTokenDirty] = useState(false);
   const [githubTokenSaving, setGithubTokenSaving] = useState(false);
@@ -122,7 +125,7 @@ function RepositoriesTab({ settings, onSave }) {
   const addGithubRepo = async (fullName, { onSuccess }) => {
     setAddResult(null);
     try {
-      const result = await reposService.create({ fullName });
+      const result = await reposService.create({ full_name: fullName });
       onSuccess();
       setAddResult(result);
       await refetchRepos();
@@ -174,6 +177,7 @@ function RepositoriesTab({ settings, onSave }) {
     setSavingFixedPushId(repo.id);
     try {
       await reposService.patch(repo.id, { agent_fixed_push_branches: branches });
+      await queryClient.invalidateQueries({ queryKey: repoKeys.all });
       await refetchRepos();
       return true;
     } catch (err) {
@@ -269,8 +273,14 @@ function RepositoriesTab({ settings, onSave }) {
         >
           <form onSubmit={handleBranchSave} className="space-y-3">
             <div>
-              <label className="block text-sm font-medium text-secondary mb-1">Branch prefix</label>
+              <label
+                htmlFor={branchPrefixId}
+                className="block text-sm font-medium text-secondary mb-1"
+              >
+                Branch prefix
+              </label>
               <TextInput
+                id={branchPrefixId}
                 type="text"
                 value={branchPrefix}
                 onChange={(e) => setBranchPrefix(e.target.value)}
@@ -295,10 +305,14 @@ function RepositoriesTab({ settings, onSave }) {
           description="Optional personal access token for GitHub API calls (listing repos, branches, PRs). When set, it is used instead of the token from GitHub App sign-in."
         >
           <div>
-            <label className="block text-sm font-medium text-secondary mb-1">
+            <label
+              htmlFor={githubTokenId}
+              className="block text-sm font-medium text-secondary mb-1"
+            >
               Personal access token
             </label>
             <MaskedSecretInput
+              id={githubTokenId}
               maskedValue={settings?.github_token}
               placeholder="ghp_… or github_pat_…"
               onChange={(val, dirty) => {
@@ -461,8 +475,14 @@ function RepositoriesTab({ settings, onSave }) {
       </div>
 
       {confirmUnlink && (
-        <Modal maxWidth="max-w-md" padding="p-5">
-          <ModalHeader title="Remove repository?" onClose={handleUnlinkCancel} />
+        <ConfirmModal
+          title="Remove repository?"
+          confirmLabel={unlinkingId !== null ? 'Removing…' : 'Remove repository'}
+          variant="danger"
+          loading={unlinkingId !== null}
+          onConfirm={handleUnlinkConfirm}
+          onCancel={handleUnlinkCancel}
+        >
           <p className={`${TEXT_MUTED} text-sm mb-4`}>
             <strong className={TEXT_PRIMARY}>{confirmUnlink.full_name}</strong> will be removed from
             your account.
@@ -471,20 +491,7 @@ function RepositoriesTab({ settings, onSave }) {
             If you are the last user with this repository, all its sessions, worktrees, and the
             local clone will also be deleted.
           </div>
-          <ModalActions className="flex justify-end gap-2 mt-4">
-            <button type="button" onClick={handleUnlinkCancel} className={GHOST_BUTTON_CLASS}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleUnlinkConfirm}
-              disabled={unlinkingId !== null}
-              className={DANGER_BUTTON_CLASS}
-            >
-              {unlinkingId !== null ? 'Removing…' : 'Remove repository'}
-            </button>
-          </ModalActions>
-        </Modal>
+        </ConfirmModal>
       )}
     </div>
   );
@@ -522,6 +529,28 @@ function NotificationsSection() {
       unsupported: 'text-faint',
     }[permission] ?? 'text-fg-muted';
 
+  function notificationPermissionAction() {
+    if (permission === 'denied') {
+      return (
+        <p className="text-xs text-faint text-right max-w-[160px]">
+          Unblock in browser settings to enable.
+        </p>
+      );
+    }
+    if (permission !== 'granted' && permission !== 'unsupported') {
+      return (
+        <button
+          onClick={handleEnable}
+          disabled={requesting}
+          className={`${PRIMARY_BUTTON_SIZED} shrink-0`}
+        >
+          {requesting ? 'Requesting…' : 'Enable Notifications'}
+        </button>
+      );
+    }
+    return null;
+  }
+
   return (
     <div>
       <SettingsTabHeader title="Notifications">
@@ -531,19 +560,7 @@ function NotificationsSection() {
       <SettingsSection title="Browser notifications">
         <div className="flex items-center justify-between gap-4">
           <p className={`text-xs ${statusColor}`}>{statusLabel}</p>
-          {permission === 'denied' ? (
-            <p className="text-xs text-faint text-right max-w-[160px]">
-              Unblock in browser settings to enable.
-            </p>
-          ) : permission !== 'granted' && permission !== 'unsupported' ? (
-            <button
-              onClick={handleEnable}
-              disabled={requesting}
-              className={`${PRIMARY_BUTTON_SIZED} shrink-0`}
-            >
-              {requesting ? 'Requesting…' : 'Enable Notifications'}
-            </button>
-          ) : null}
+          {notificationPermissionAction()}
         </div>
       </SettingsSection>
     </div>
@@ -629,6 +646,8 @@ export default function Settings() {
             return (
               <button
                 key={tab.id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => setTab(tab.id)}
                 className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
                   active
@@ -645,41 +664,35 @@ export default function Settings() {
 
         <div className="flex-1 min-w-0">
           {error && (
-            <div className="bg-soft-danger/30 border border-danger rounded-lg px-4 py-3 text-sm text-danger mb-6">
+            <Alert variant="danger" className="mb-6">
               {error}
-            </div>
+            </Alert>
           )}
 
-          {activeTab === 'agent' && settingsLoading && !error && (
-            <p className="text-faint">Loading…</p>
-          )}
+          {activeTab === 'agent' && settingsLoading && !error && <LoadingState className="py-2" />}
           {activeTab === 'agent' && settings && (
             <AgentSettingsTab settings={settings} onSave={updateCurrentUser} />
           )}
           {activeTab === 'prompts' && settingsLoading && !error && (
-            <p className="text-faint">Loading…</p>
+            <LoadingState className="py-2" />
           )}
           {activeTab === 'prompts' && settings && (
             <PromptsSettingsTab settings={settings} onSave={updateCurrentUser} />
           )}
-          {activeTab === 'mcp' && settingsLoading && !error && (
-            <p className="text-faint">Loading…</p>
-          )}
+          {activeTab === 'mcp' && settingsLoading && !error && <LoadingState className="py-2" />}
           {activeTab === 'mcp' && settings && (
             <McpTab settings={settings} onRefreshSettings={refetchSettings} />
           )}
           {activeTab === 'slack' && <SlackIntegrationsSection />}
           {activeTab === 'telegram' && <TelegramIntegrationsSection />}
-          {activeTab === 'repos' && settingsLoading && !error && (
-            <p className="text-faint">Loading…</p>
-          )}
+          {activeTab === 'repos' && settingsLoading && !error && <LoadingState className="py-2" />}
           {activeTab === 'repos' && settings && (
             <RepositoriesTab settings={settings} onSave={updateCurrentUser} />
           )}
           {activeTab === 'notifications' && <NotificationsSection />}
           {activeTab === 'secrets' && <SecretsTab />}
           {activeTab === 'account' && settingsLoading && !error && (
-            <p className="text-faint">Loading…</p>
+            <LoadingState className="py-2" />
           )}
           {activeTab === 'account' && settings && (
             <AccountSettingsTab settings={settings} refreshAuth={refreshAuth} />

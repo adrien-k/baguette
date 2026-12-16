@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 
 const mocks = vi.hoisted(() => {
   const deferred = () => {
@@ -57,6 +57,7 @@ vi.mock('../../feathers.js', () => ({ sessionsService: mocks.sessions }));
 vi.mock('../../utils/toastError.jsx', () => ({ toastFeathersError: vi.fn() }));
 
 import { toastFeathersError } from '../../utils/toastError.jsx';
+import { createTestQueryClient, makeQueryClientWrapper } from '../../queries/testUtils.jsx';
 import { useSessionChangedFiles } from '../useSessionChangedFiles.js';
 
 const SESSION = { id: 5 };
@@ -65,7 +66,10 @@ function renderFiles({ session = SESSION, commitSha = null, enabled = true }) {
   return renderHook(
     ({ sessionArg, commitShaArg, enabledArg }) =>
       useSessionChangedFiles(sessionArg, commitShaArg, enabledArg),
-    { initialProps: { sessionArg: session, commitShaArg: commitSha, enabledArg: enabled } }
+    {
+      initialProps: { sessionArg: session, commitShaArg: commitSha, enabledArg: enabled },
+      wrapper: makeQueryClientWrapper(createTestQueryClient()),
+    }
   );
 }
 
@@ -105,9 +109,11 @@ describe('useSessionChangedFiles', () => {
     await act(async () => {
       mocks.sessions.changedFiles.queue[0].resolve(SESSION_RESPONSE);
     });
-    expect(result.current.files).toEqual([
-      { oldPath: 'a.js', newPath: 'a.js', addedCount: 2, removedCount: 1 },
-    ]);
+    await waitFor(() =>
+      expect(result.current.files).toEqual([
+        { oldPath: 'a.js', newPath: 'a.js', addedCount: 2, removedCount: 1 },
+      ])
+    );
     expect(result.current.loading).toBe(false);
 
     // Commit view: separate resource keyed by (session, sha); a new fetch for
@@ -120,9 +126,11 @@ describe('useSessionChangedFiles', () => {
     await act(async () => {
       mocks.sessions.changedFiles.queue[1].resolve(COMMIT_C1_RESPONSE);
     });
-    expect(result.current.files).toEqual([
-      { oldPath: null, newPath: 'b.js', addedCount: 5, removedCount: 0 },
-    ]);
+    await waitFor(() =>
+      expect(result.current.files).toEqual([
+        { oldPath: null, newPath: 'b.js', addedCount: 5, removedCount: 0 },
+      ])
+    );
 
     // Back to the session view: the session resource is enabled again and
     // refetches, but its previously bound files keep being displayed.
@@ -135,9 +143,11 @@ describe('useSessionChangedFiles', () => {
     await act(async () => {
       mocks.sessions.changedFiles.queue[2].resolve(SESSION_RESPONSE);
     });
-    expect(result.current.files).toEqual([
-      { oldPath: 'a.js', newPath: 'a.js', addedCount: 2, removedCount: 1 },
-    ]);
+    await waitFor(() =>
+      expect(result.current.files).toEqual([
+        { oldPath: 'a.js', newPath: 'a.js', addedCount: 2, removedCount: 1 },
+      ])
+    );
     expect(result.current.loading).toBe(false);
   });
 
@@ -154,10 +164,12 @@ describe('useSessionChangedFiles', () => {
     await act(async () => {
       mocks.sessions.changedFiles.queue[1].resolve(COMMIT_C1_RESPONSE);
     });
+    await waitFor(() =>
+      expect(result.current.files).toEqual([
+        { oldPath: null, newPath: 'b.js', addedCount: 5, removedCount: 0 },
+      ])
+    );
     const firstCommitFiles = result.current.files;
-    expect(firstCommitFiles).toEqual([
-      { oldPath: null, newPath: 'b.js', addedCount: 5, removedCount: 0 },
-    ]);
 
     rerender({ sessionArg: SESSION, commitShaArg: null, enabledArg: true });
     await flush();
@@ -179,6 +191,7 @@ describe('useSessionChangedFiles', () => {
     await act(async () => {
       mocks.sessions.changedFiles.queue[0].resolve(COMMIT_C1_RESPONSE);
     });
+    await waitFor(() => expect(result.current.files).toBeTruthy());
     const cached = result.current.files;
 
     await act(async () => {
@@ -192,10 +205,12 @@ describe('useSessionChangedFiles', () => {
         files: [{ old_path: null, new_path: 'b2.js', added_count: 1, removed_count: 0 }],
       });
     });
+    await waitFor(() =>
+      expect(result.current.files).toEqual([
+        { oldPath: null, newPath: 'b2.js', addedCount: 1, removedCount: 0 },
+      ])
+    );
     expect(result.current.files).not.toBe(cached);
-    expect(result.current.files).toEqual([
-      { oldPath: null, newPath: 'b2.js', addedCount: 1, removedCount: 0 },
-    ]);
   });
 
   it('serves session-switched commit views only from fresh data (no stale cache leak)', async () => {
@@ -204,9 +219,11 @@ describe('useSessionChangedFiles', () => {
     await act(async () => {
       mocks.sessions.changedFiles.queue[0].resolve(COMMIT_C1_RESPONSE);
     });
-    expect(result.current.files).toEqual([
-      { oldPath: null, newPath: 'b.js', addedCount: 5, removedCount: 0 },
-    ]);
+    await waitFor(() =>
+      expect(result.current.files).toEqual([
+        { oldPath: null, newPath: 'b.js', addedCount: 5, removedCount: 0 },
+      ])
+    );
 
     rerender({ sessionArg: { id: 9 }, commitShaArg: null, enabledArg: true });
     await flush();
@@ -223,9 +240,11 @@ describe('useSessionChangedFiles', () => {
     await act(async () => {
       mocks.sessions.changedFiles.queue[2].resolve(COMMIT_C1_RESPONSE);
     });
-    expect(result.current.files).toEqual([
-      { oldPath: null, newPath: 'b.js', addedCount: 5, removedCount: 0 },
-    ]);
+    await waitFor(() =>
+      expect(result.current.files).toEqual([
+        { oldPath: null, newPath: 'b.js', addedCount: 5, removedCount: 0 },
+      ])
+    );
   });
 
   it('drops stale session responses after a session switch', async () => {
@@ -239,15 +258,25 @@ describe('useSessionChangedFiles', () => {
     await act(async () => {
       mocks.sessions.changedFiles.queue[0].resolve({ files: [{ old_path: 'stale.js' }] });
     });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(result.current.files).toBeUndefined();
     expect(result.current.loading).toBe(true);
 
     await act(async () => {
       mocks.sessions.changedFiles.queue[1].resolve({ files: [{ new_path: 'nine.js' }] });
     });
-    expect(result.current.files).toEqual([
-      { oldPath: undefined, newPath: 'nine.js', addedCount: undefined, removedCount: undefined },
-    ]);
+    await waitFor(() =>
+      expect(result.current.files).toEqual([
+        {
+          oldPath: undefined,
+          newPath: 'nine.js',
+          addedCount: undefined,
+          removedCount: undefined,
+        },
+      ])
+    );
   });
 
   it('toasts failures and falls back to an empty list', async () => {
@@ -256,9 +285,11 @@ describe('useSessionChangedFiles', () => {
     await act(async () => {
       mocks.sessions.changedFiles.queue[0].reject(new Error('boom'));
     });
-    expect(toastFeathersError).toHaveBeenCalledWith(
-      'Failed to load changed files',
-      expect.anything()
+    await waitFor(() =>
+      expect(toastFeathersError).toHaveBeenCalledWith(
+        'Failed to load changed files',
+        expect.anything()
+      )
     );
     expect(result.current.files).toEqual([]);
     expect(result.current.loading).toBe(false);
@@ -270,7 +301,7 @@ describe('useSessionChangedFiles', () => {
     await act(async () => {
       mocks.sessions.changedFiles.queue[0].resolve({ error: 'git failed' });
     });
-    expect(toastFeathersError).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(toastFeathersError).toHaveBeenCalledTimes(1));
     expect(result.current.files).toEqual([]);
     expect(result.current.loading).toBe(false);
   });

@@ -1,6 +1,57 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DevserverHandler } from '../devserver-handler.js';
 import { DEFAULT_TTL_MS } from '../task.js';
+
+describe('DevserverHandler.isValidHost', () => {
+  const originalPublicHost = process.env.PUBLIC_HOST;
+
+  afterEach(() => {
+    if (originalPublicHost === undefined) {
+      delete process.env.PUBLIC_HOST;
+    } else {
+      process.env.PUBLIC_HOST = originalPublicHost;
+    }
+  });
+
+  it('accepts valid session subdomains matching PUBLIC_HOST (stripping www.)', () => {
+    process.env.PUBLIC_HOST = 'https://www.example.com';
+    expect(
+      new DevserverHandler({}, { headers: { host: 'session-abcd.example.com' } }).isValidHost()
+    ).toBe(true);
+    expect(
+      new DevserverHandler(
+        {},
+        { headers: { host: 'session-abcd-api.example.com:443' } }
+      ).isValidHost()
+    ).toBe(true);
+    expect(
+      new DevserverHandler({}, { headers: { host: 'SESSION-ABCD.EXAMPLE.COM' } }).isValidHost()
+    ).toBe(true);
+  });
+
+  it('accepts localhost subdomains in test/dev when PUBLIC_HOST is unset', () => {
+    delete process.env.PUBLIC_HOST;
+    expect(
+      new DevserverHandler({}, { headers: { host: 'session-abcd.localhost:3000' } }).isValidHost()
+    ).toBe(true);
+  });
+
+  it('rejects invalid host suffixes and non-session hosts', () => {
+    process.env.PUBLIC_HOST = 'https://www.example.com';
+    expect(
+      new DevserverHandler({}, { headers: { host: 'session-abcd.evil.com' } }).isValidHost()
+    ).toBe(false);
+    expect(
+      new DevserverHandler({}, { headers: { host: 'session-abcd.sub.example.com' } }).isValidHost()
+    ).toBe(false);
+    expect(new DevserverHandler({}, { headers: { host: 'code.example.com' } }).isValidHost()).toBe(
+      false
+    );
+    expect(new DevserverHandler({}, { headers: { host: 'example.com' } }).isValidHost()).toBe(
+      false
+    );
+  });
+});
 
 describe('DevserverHandler.allowUser', () => {
   const res = { status: vi.fn().mockReturnThis(), render: vi.fn() };

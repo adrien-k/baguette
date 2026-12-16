@@ -9,6 +9,27 @@ export const DEFAULT_REPO_MODE_SPECIFIC = 'specific';
 const RADIO_CARD_SELECTED = 'border-brand/50 bg-brand/10';
 const RADIO_CARD_IDLE = 'border-line';
 
+function defaultRepoPicker(reposLoading, repos, selectedFullName, handleRepoChange, repoSections) {
+  if (reposLoading) return <p className="text-xs text-faint">Loading repositories…</p>;
+  if (!repos.length) {
+    return <p className="text-xs text-faint">Link a repository below to choose a default.</p>;
+  }
+  return (
+    <RepoDropdown
+      value={selectedFullName}
+      onChange={handleRepoChange}
+      sections={repoSections}
+      fullWidth
+      matchTriggerWidth
+      shrinkableTrigger
+      ariaLabel="Default repository"
+      selectedDisplay={
+        selectedFullName ? { label: repoDisplayName(selectedFullName), icon: null } : undefined
+      }
+    />
+  );
+}
+
 export default function DefaultRepositoryPicker({
   defaultRepoId,
   onDefaultRepoIdChange,
@@ -88,25 +109,12 @@ export default function DefaultRepositoryPicker({
         </label>
         {mode === DEFAULT_REPO_MODE_SPECIFIC ? (
           <div className="mt-3 pl-6 min-w-0">
-            {reposLoading ? (
-              <p className="text-xs text-faint">Loading repositories…</p>
-            ) : !repos.length ? (
-              <p className="text-xs text-faint">Link a repository below to choose a default.</p>
-            ) : (
-              <RepoDropdown
-                value={selectedFullName}
-                onChange={handleRepoChange}
-                sections={repoSections}
-                fullWidth
-                matchTriggerWidth
-                shrinkableTrigger
-                ariaLabel="Default repository"
-                selectedDisplay={
-                  selectedFullName
-                    ? { label: repoDisplayName(selectedFullName), icon: null }
-                    : undefined
-                }
-              />
+            {defaultRepoPicker(
+              reposLoading,
+              repos,
+              selectedFullName,
+              handleRepoChange,
+              repoSections
             )}
           </div>
         ) : null}

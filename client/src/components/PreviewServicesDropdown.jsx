@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronDown, ExternalLink, MonitorPlay } from 'lucide-react';
 import AnchoredMenu from './AnchoredMenu.jsx';
 import ToolbarButton from './ToolbarButton.jsx';
-import { DROPDOWN_PANEL_CLASS } from '../utils/dropdownPanel.js';
+import { DROPDOWN_PANEL_CLASS } from '../utils/ui.js';
 
 const PREVIEW_LABEL = 'Preview';
 

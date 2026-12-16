@@ -2,7 +2,7 @@
  * Env-gated live agent-SDK tests: real LLM (or mock) turns against a full Feathers app.
  *
  * Set SDK_TESTS_<SDK>_API_KEY + SDK_TESTS_<SDK>_MODEL (see `.env.example`) to enable.
- * Suites skip when those vars are unset so `pnpm test` stays free/offline by default.
+ * Suites skip when those vars are unset so `npm test` stays free/offline by default.
  *
  * Recommended cheap models and observed harness costs (one turn, 2026-10-31):
  *   claude  claude-haiku-5-5 via OpenCode Go Anthropic  ~$0.0038
@@ -464,13 +464,7 @@ async function assertLiveCompleteText(app, _db, ctx, env) {
   console.log(`[sdk-live ${env.sdk}] completeText -> ${JSON.stringify(String(text).trim())}`);
 }
 
-async function assertLiveConnectivity(app, ctx, env, { listModelsOk = false } = {}) {
-  if (listModelsOk && env.sdk === 'pi') {
-    // Pi listModels already loaded the provider catalog; opencode-go probe path is redundant.
-    // eslint-disable-next-line no-console -- live test report
-    console.log('[sdk-live pi] connectivity ok=true (listModels verified catalog)');
-    return;
-  }
+async function assertLiveConnectivity(app, ctx, env) {
   const result = await app
     .service('agent-configs')
     .testConnectivity({ id: ctx.configId }, { user: { id: ctx.userId } });
@@ -594,8 +588,8 @@ export async function runLiveSdkSuite(sdk, opts = {}) {
   try {
     app = await createLiveApp(db);
     ctx = await seedLiveSession(db, sdk, env);
-    const listModelsOk = await assertLiveListModels(app, ctx, env);
-    await assertLiveConnectivity(app, ctx, env, { listModelsOk });
+    await assertLiveListModels(app, ctx, env);
+    await assertLiveConnectivity(app, ctx, env);
     await assertLiveCompleteText(app, db, ctx, env);
     const builderResult = await runLiveTurnAndAssert(app, db, ctx, env, builderOpts);
     let reviewerResult = null;

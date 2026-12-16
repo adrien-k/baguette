@@ -172,7 +172,7 @@ describe('mcp-servers', () => {
     expect(row.description).toBeNull();
   });
 
-  it('tests unsaved edits even when an expired OAuth token is refreshed', async () => {
+  it('tests unsaved same-origin edits even when an expired OAuth token is refreshed', async () => {
     const { probeMcpServer } = await import('../mcp-connectivity.js');
     const created = await app.service('mcp-servers').create(serverPayload(), params(alice));
     await seedExpiredOAuth(created.id);
@@ -189,7 +189,7 @@ describe('mcp-servers', () => {
     const result = await app.service('mcp-servers').testConnectivity(
       {
         id: created.id,
-        url: 'https://edited.example/mcp',
+        url: 'https://mcp.example/mcp/v2',
         transport: 'sse',
         bearer_token: 'edited-bearer',
         headers: { 'X-Team': 'edited' },
@@ -197,15 +197,38 @@ describe('mcp-servers', () => {
       params(alice)
     );
 
-    expect(result.base_url).toBe('https://edited.example/mcp');
+    expect(result.base_url).toBe('https://mcp.example/mcp/v2');
     expect(probeMcpServer).toHaveBeenCalledWith(
       expect.objectContaining({
         transport: 'sse',
-        url: 'https://edited.example/mcp',
+        url: 'https://mcp.example/mcp/v2',
         headers: expect.objectContaining({
           Authorization: 'Bearer fresh-access',
           'X-Team': 'edited',
         }),
+      })
+    );
+  });
+
+  it('strips stored OAuth, bearer token, and custom headers when testing a different origin', async () => {
+    const { probeMcpServer } = await import('../mcp-connectivity.js');
+    const created = await app.service('mcp-servers').create(serverPayload(), params(alice));
+    await seedExpiredOAuth(created.id);
+
+    const result = await app.service('mcp-servers').testConnectivity(
+      {
+        id: created.id,
+        url: 'https://other-origin.example/mcp',
+      },
+      params(alice)
+    );
+
+    expect(result.base_url).toBe('https://other-origin.example/mcp');
+    expect(authMock).not.toHaveBeenCalled();
+    expect(probeMcpServer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'https://other-origin.example/mcp',
+        headers: {},
       })
     );
   });

@@ -22,7 +22,7 @@ vi.mock('../github.js', async (importOriginal) => {
 
 const sessionsCreate = vi.fn(async (data) => ({ id: 77, ...data }));
 const sessionsPatch = vi.fn(async (id, data) => ({ id, ...data }));
-const usersGet = vi.fn(async (id) => ({ id, access_token: 'gh-token' }));
+const usersGet = vi.fn(async (id) => ({ id, status: 'approved', access_token: 'gh-token' }));
 const messagesCreate = vi.fn(async (data) => ({ id: 1, ...data }));
 const queuedCreate = vi.fn(async (data) => ({ id: 2, ...data }));
 const queuedRemove = vi.fn(async (id) => ({ id }));
@@ -594,6 +594,71 @@ describe('Loops service', () => {
       return loop;
     };
 
+    it('auto-pauses when the loop budget is already spent', async () => {
+      const loop = await makeDueLoop({ max_budget_usd: 1, budget_period: 'total', name: 'Capped' });
+      const sessionId = await insertTestSession(db, {
+        user_id: aliceId,
+        repo_full_name: 'test/repo',
+        base_branch: 'main',
+        loop_id: loop.id,
+        short_id: 'cap001',
+        status: 'completed',
+        initial_prompt: 'x',
+      });
+      await db('usage').insert({
+        session_id: sessionId,
+        user_id: aliceId,
+        repo_full_name: 'test/repo',
+        cost_usd: 4,
+        agent_sdk: 'claude',
+        created_at: new Date().toISOString(),
+      });
+      sessionsCreate.mockClear();
+
+      const results = await app.service('loops').runDue();
+
+      expect(results).toEqual([
+        expect.objectContaining({
+          loop_id: loop.id,
+          error: expect.stringMatching(/Budget exceeded/),
+        }),
+      ]);
+      expect(sessionsCreate).not.toHaveBeenCalled();
+      const row = await db('loops').where({ id: loop.id }).first();
+      expect(row.enabled).toBeFalsy();
+      expect(row.last_error).toMatch(/Loop budget/);
+    });
+
+    it('auto-pauses when the owner daily budget is already spent', async () => {
+      await db('users').where({ id: aliceId }).update({ daily_budget_usd: 1 });
+      const loop = await makeDueLoop({ name: 'Owner cap' });
+      const sessionId = await insertTestSession(db, {
+        user_id: aliceId,
+        repo_full_name: 'test/repo',
+        base_branch: 'main',
+        short_id: 'cap002',
+        status: 'completed',
+        initial_prompt: 'x',
+      });
+      await db('usage').insert({
+        session_id: sessionId,
+        user_id: aliceId,
+        repo_full_name: 'test/repo',
+        cost_usd: 3,
+        agent_sdk: 'claude',
+        created_at: new Date().toISOString(),
+      });
+      sessionsCreate.mockClear();
+
+      const results = await app.service('loops').runDue();
+
+      expect(results[0].error).toMatch(/Daily user budget/);
+      expect(sessionsCreate).not.toHaveBeenCalled();
+      const row = await db('loops').where({ id: loop.id }).first();
+      expect(row.enabled).toBeFalsy();
+      expect(row.last_error).toMatch(/Daily user budget/);
+    });
+
     it('creates a session from the loop template and re-arms it', async () => {
       const cursorConfigId = await insertTestAgentConfig(db, aliceId, {
         sdk: 'cursor',
@@ -623,7 +688,9 @@ describe('Loops service', () => {
           auto_push: false,
           plugins: ['plugin-a'],
         }),
-        expect.objectContaining({ user: { id: aliceId, access_token: 'gh-token' } })
+        expect.objectContaining({
+          user: { id: aliceId, status: 'approved', access_token: 'gh-token' },
+        })
       );
 
       const row = await db('loops').where({ id: loop.id }).first();
@@ -789,6 +856,44 @@ describe('Loops service', () => {
       expect(row.enabled).toBeFalsy();
       expect(row.last_error).toMatch(/schedule_type/);
       expect(sessionsCreate).not.toHaveBeenCalled();
+    });
+
+    it('skips loops owned by revoked or pending users without spawning sessions or sending messages', async () => {
+      const revokedLoop = await makeDueLoop({ name: 'Revoked user loop' });
+      usersGet.mockResolvedValueOnce({
+        id: aliceId,
+        status: 'revoked',
+        access_token: 'gh-token',
+      });
+
+      const revokedResults = await app.service('loops').runDue();
+      expect(revokedResults).toEqual([
+        {
+          loop_id: revokedLoop.id,
+          skipped: 'Loop owner is not approved — skipped this occurrence',
+        },
+      ]);
+      expect(sessionsCreate).not.toHaveBeenCalled();
+      expect(messagesCreate).not.toHaveBeenCalled();
+      const revokedRow = await db('loops').where({ id: revokedLoop.id }).first();
+      expect(revokedRow.last_error).toBe('Loop owner is not approved — skipped this occurrence');
+
+      const pendingLoop = await makeDueLoop({ name: 'Pending user loop' });
+      usersGet.mockResolvedValueOnce({
+        id: aliceId,
+        status: 'pending',
+        access_token: 'gh-token',
+      });
+
+      const pendingResults = await app.service('loops').runDue();
+      expect(pendingResults).toEqual([
+        {
+          loop_id: pendingLoop.id,
+          skipped: 'Loop owner is not approved — skipped this occurrence',
+        },
+      ]);
+      expect(sessionsCreate).not.toHaveBeenCalled();
+      expect(messagesCreate).not.toHaveBeenCalled();
     });
   });
 

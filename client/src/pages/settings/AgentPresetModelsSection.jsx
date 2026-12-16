@@ -16,11 +16,8 @@ import {
   ConfigEditButton,
   ConfigRemoveButton,
 } from '../../components/ConfigActionButtons.jsx';
-import {
-  DANGER_BUTTON_CLASS,
-  GHOST_BUTTON_CLASS,
-  PRIMARY_BUTTON_SIZED,
-} from '../../utils/buttonStyles.js';
+import { GHOST_BUTTON_CLASS, PRIMARY_BUTTON_SIZED } from '../../utils/buttonStyles.js';
+import ConfirmModal from '../../components/ConfirmModal.jsx';
 import { TEXT_MUTED, TEXT_PRIMARY } from '../../utils/ui.js';
 import { formatAgentSdkDisplayName } from '@baguette/shared/agent-sdk-display.js';
 
@@ -309,34 +306,18 @@ export default function AgentPresetModelsSection() {
         onSaved={invalidatePresets}
       />
       {confirmRemove ? (
-        <Modal maxWidth="max-w-md" padding="p-5">
-          <ModalHeader
-            title="Remove preset model?"
-            onClose={() => !deletingId && setConfirmRemove(null)}
-            disabled={deletingId !== null}
-          />
+        <ConfirmModal
+          title="Remove preset model?"
+          confirmLabel={deletingId !== null ? 'Removing…' : 'Remove'}
+          variant="danger"
+          loading={deletingId !== null}
+          onConfirm={handleConfirmDelete}
+          onCancel={() => setConfirmRemove(null)}
+        >
           <p className={`${TEXT_MUTED} text-sm mb-4`}>
             Remove <strong className={TEXT_PRIMARY}>{confirmRemove.description}</strong>?
           </p>
-          <ModalActions className="flex justify-end gap-2 mt-4">
-            <button
-              type="button"
-              onClick={() => setConfirmRemove(null)}
-              disabled={deletingId !== null}
-              className={GHOST_BUTTON_CLASS}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleConfirmDelete}
-              disabled={deletingId !== null}
-              className={DANGER_BUTTON_CLASS}
-            >
-              {deletingId !== null ? 'Removing…' : 'Remove'}
-            </button>
-          </ModalActions>
-        </Modal>
+        </ConfirmModal>
       ) : null}
     </SettingsSection>
   );

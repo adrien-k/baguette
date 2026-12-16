@@ -16,27 +16,21 @@ function isThinkingOnlyAssistant(blocks) {
 }
 
 /**
- * Drop tool calls, system status, plans, turn results, and other non-chat rows.
- * User rows include Baguette-initiated prompts (`source: 'baguette'` in message_json).
- * Assistant rows lose thinking blocks; thinking-only assistant rows are removed.
+ * Decide which assistant rows to delete or rewrite when archiving.
+ * Pure: callers persist the plan (the messages service owns the writes).
+ * @param {Array<{ id: number, message_json: string }>} assistantRows
+ * @returns {{ deleteIds: number[], updates: Array<{ id: number, message_json: string }> }}
  */
-export async function trimSessionMessagesForArchive(db, sessionId) {
-  await db('session_messages')
-    .where({ session_id: sessionId })
-    .whereNotIn('type', ARCHIVE_RETAINED_MESSAGE_TYPES)
-    .delete();
-
-  const assistantRows = await db('session_messages')
-    .where({ session_id: sessionId, type: 'assistant' })
-    .select('id', 'message_json');
-
+export function planAssistantArchiveEdits(assistantRows) {
+  const deleteIds = [];
+  const updates = [];
   for (const row of assistantRows) {
     const payload = parseAssistantPayload(row.message_json);
     if (!payload) continue;
 
     const blocks = payload.blocks;
     if (isThinkingOnlyAssistant(blocks)) {
-      await db('session_messages').where({ id: row.id }).delete();
+      deleteIds.push(row.id);
       continue;
     }
 
@@ -44,14 +38,27 @@ export async function trimSessionMessagesForArchive(db, sessionId) {
     if (nextBlocks.length === blocks.length) continue;
 
     if (nextBlocks.length === 0) {
-      await db('session_messages').where({ id: row.id }).delete();
+      deleteIds.push(row.id);
       continue;
     }
 
-    await db('session_messages')
-      .where({ id: row.id })
-      .update({
-        message_json: JSON.stringify({ ...payload, blocks: nextBlocks }),
-      });
+    updates.push({
+      id: row.id,
+      message_json: JSON.stringify({ ...payload, blocks: nextBlocks }),
+    });
   }
+  return { deleteIds, updates };
+}
+
+/**
+ * Drop tool calls, system status, plans, turn results, and other non-chat rows.
+ * User rows include Baguette-initiated prompts (`source: 'baguette'` in message_json).
+ * Assistant rows lose thinking blocks; thinking-only assistant rows are removed.
+ *
+ * Writes run on the messages service. This wrapper keeps the `(db, sessionId)`
+ * signature for the archive backfill script and unit tests.
+ */
+export async function trimSessionMessagesForArchive(db, sessionId) {
+  const { trimSessionMessagesInDb } = await import('./feathers/messages.service.js');
+  return trimSessionMessagesInDb(db, sessionId);
 }

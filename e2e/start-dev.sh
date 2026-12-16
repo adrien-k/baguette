@@ -16,8 +16,8 @@ export SLACK_APP_TOKEN=
 export SLACK_API_URL="http://127.0.0.1:${E2E_SLACK_PORT:-3011}/api"
 rm -rf "$DATA_DIR"
 mkdir -p "$DATA_DIR"
-pnpm run migrate
-pnpm run seed:e2e
-pnpm run build
+npm run migrate
+npm run seed:e2e
+npm run build
 unset VITE_SERVER_ENABLED
 exec node server/index.js

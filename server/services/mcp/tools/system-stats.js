@@ -56,14 +56,14 @@ export function createSystemStatsTool() {
       'server is doing. (Bash with uptime, free and df works too.)',
     schema: {},
     handler: async () => {
-      const info = getSystemInfo();
-      const { memory, disk, loadAvg } = info;
-      const diskUsed = disk.totalBytes - disk.freeBytes;
+      const info = await getSystemInfo();
+      const { memory, disk, load_avg: loadAvg } = info;
+      const diskUsed = disk.total_bytes - disk.free_bytes;
       return ok({
         hostname: info.hostname,
         platform: `${info.platform} ${info.arch}`,
-        uptime: formatDuration(info.uptimeSeconds),
-        uptime_seconds: Math.floor(info.uptimeSeconds),
+        uptime: formatDuration(info.uptime_seconds),
+        uptime_seconds: Math.floor(info.uptime_seconds),
         cpu: {
           count: info.cpu.count,
           model: info.cpu.model,
@@ -71,17 +71,17 @@ export function createSystemStatsTool() {
           load_average: { '1m': loadAvg[0], '5m': loadAvg[1], '15m': loadAvg[2] },
         },
         memory: {
-          total: formatBytes(memory.totalBytes),
-          used: formatBytes(memory.usedBytes),
-          free: formatBytes(memory.freeBytes),
-          used_percent: percent(memory.usedBytes, memory.totalBytes),
+          total: formatBytes(memory.total_bytes),
+          used: formatBytes(memory.used_bytes),
+          free: formatBytes(memory.free_bytes),
+          used_percent: percent(memory.used_bytes, memory.total_bytes),
         },
         disk: {
           path: disk.path,
-          total: formatBytes(disk.totalBytes),
+          total: formatBytes(disk.total_bytes),
           used: formatBytes(diskUsed),
-          available: formatBytes(disk.availableBytes),
-          used_percent: percent(diskUsed, disk.totalBytes),
+          available: formatBytes(disk.available_bytes),
+          used_percent: percent(diskUsed, disk.total_bytes),
         },
       });
     },

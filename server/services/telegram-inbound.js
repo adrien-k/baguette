@@ -22,6 +22,7 @@ import { handleSessionActionCallbackQuery } from './telegram-session-action-appr
 import { parseIntegrationConfig } from './feathers/integrations.service.js';
 import { resolveEffectiveAgentDefaults } from './agent-config-resolver.js';
 import { resolveAccountDefaultModel } from '../../shared/agent-default-model.js';
+import { isApprovedUser } from '../../shared/user-status.js';
 import { getPrimaryBuilderAgent } from './agents-db.js';
 import {
   inferTelegramOutboundSendMode,
@@ -222,7 +223,7 @@ async function resolveAuthorizedOwner(app, integration, from, chatId) {
   } catch {
     owner = null;
   }
-  if (!owner || owner.approved === false || owner.approved === 0) {
+  if (!isApprovedUser(owner)) {
     logger.warn(
       { integrationId: integration.id, chatId, userId: userSettings.user_id },
       'Ignoring Telegram update for unapproved or missing Baguette user'
@@ -230,7 +231,52 @@ async function resolveAuthorizedOwner(app, integration, from, chatId) {
     return { owner: null, userSettings: null, rawSenderUsername, reason: 'unauthorized_user' };
   }
 
-  return { owner, userSettings, userSettingsService, rawSenderUsername, reason: null };
+  const senderId = from?.id != null ? String(from.id) : null;
+  if (userSettings.telegram_user_id != null && senderId !== String(userSettings.telegram_user_id)) {
+    logger.warn(
+      {
+        integrationId: integration.id,
+        chatId,
+        userId: userSettings.user_id,
+        expectedTelegramUserId: String(userSettings.telegram_user_id),
+        actualTelegramUserId: senderId,
+      },
+      'Ignoring Telegram update because sender ID does not match pinned Telegram user ID'
+    );
+    return { owner: null, userSettings: null, rawSenderUsername, reason: 'unauthorized_user' };
+  }
+
+  let effectiveUserSettings = userSettings;
+  if (userSettings.telegram_user_id == null && senderId) {
+    const pinned = await userSettingsService.pinTelegramUserId(userSettings.user_id, senderId);
+    if (pinned) {
+      effectiveUserSettings = pinned;
+    } else {
+      const fresh = await userSettingsService.getForUser(userSettings.user_id);
+      if (fresh?.telegram_user_id != null && senderId !== String(fresh.telegram_user_id)) {
+        logger.warn(
+          {
+            integrationId: integration.id,
+            chatId,
+            userId: userSettings.user_id,
+            expectedTelegramUserId: String(fresh.telegram_user_id),
+            actualTelegramUserId: senderId,
+          },
+          'Ignoring Telegram update because sender ID does not match concurrently pinned Telegram user ID'
+        );
+        return { owner: null, userSettings: null, rawSenderUsername, reason: 'unauthorized_user' };
+      }
+      if (fresh) effectiveUserSettings = fresh;
+    }
+  }
+
+  return {
+    owner,
+    userSettings: effectiveUserSettings,
+    userSettingsService,
+    rawSenderUsername,
+    reason: null,
+  };
 }
 
 /**

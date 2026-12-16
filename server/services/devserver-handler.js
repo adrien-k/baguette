@@ -2,7 +2,13 @@ import { extractSessionIdFromHost } from './preview.js';
 import { getPreviewServiceDefinitions, resolvePreviewServiceConfig } from './preview-services.js';
 import { loadBaguetteConfig } from './baguette-config.js';
 import { PUBLIC_HOST } from '../config.js';
+import { resolveSessionSubdomainPublicUrl } from '../lib/public-host.js';
 import { DEFAULT_TTL_MS } from './task.js';
+
+function resolvePreviewBaseDomain() {
+  const { hostname } = new URL(resolveSessionSubdomainPublicUrl());
+  return hostname.startsWith('www.') ? hostname.slice(4) : hostname;
+}
 
 const SESSION_UNAVAILABLE_TITLE = 'Session not found';
 const SESSION_UNAVAILABLE_MESSAGE = 'This session does not exist or was archived.';
@@ -26,7 +32,12 @@ export class DevserverHandler {
   }
 
   isValidHost() {
-    return !!this.shortId;
+    if (!this.shortId) return false;
+    const baseDomain = resolvePreviewBaseDomain().toLowerCase();
+    const expectedSubdomain = this.serviceName
+      ? `session-${this.shortId}-${this.serviceName}`
+      : `session-${this.shortId}`;
+    return this.host.toLowerCase() === `${expectedSubdomain}.${baseDomain}`;
   }
 
   async getSession() {

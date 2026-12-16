@@ -1,3 +1,10 @@
+function keyEventFromNestedControl(event) {
+  const target = event.target;
+  if (!target || typeof target.closest !== 'function') return false;
+  const control = target.closest('button, a, input, textarea, select');
+  return Boolean(control) && control !== event.currentTarget;
+}
+
 /**
  * Shared dashboard card shell for sessions, loops, and similar list rows.
  *
@@ -33,6 +40,14 @@ export default function SessionCardLayout({
 }) {
   const interactive = typeof onClick === 'function';
 
+  const handleKeyDown = (event) => {
+    if (!interactive) return;
+    if (keyEventFromNestedControl(event)) return;
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    onClick(event);
+  };
+
   const actionButtons =
     actions.length > 0 ? (
       <div
@@ -52,6 +67,7 @@ export default function SessionCardLayout({
               type="button"
               onClick={action.onClick}
               title={action.title}
+              aria-label={action.title}
               disabled={action.disabled}
               className={
                 action.className ??
@@ -68,6 +84,9 @@ export default function SessionCardLayout({
   return (
     <div
       onClick={onClick}
+      onKeyDown={interactive ? handleKeyDown : undefined}
+      role={interactive ? 'button' : undefined}
+      tabIndex={interactive ? 0 : undefined}
       className={`w-full min-w-0 bg-nav border border-line rounded-lg p-3 sm:p-4 border-l-2 transition-colors ${accentClassName} ${
         interactive ? 'cursor-pointer hover:border-strong active:bg-control/50' : ''
       } ${dimmed ? 'opacity-50' : ''} ${className}`}

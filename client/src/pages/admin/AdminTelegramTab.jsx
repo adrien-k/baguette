@@ -18,11 +18,14 @@ import {
   ConfigRemoveButton,
   TestConnectionButton,
 } from '../../components/ConfigActionButtons.jsx';
-import {
-  DANGER_BUTTON_CLASS,
-  GHOST_BUTTON_CLASS,
-  PRIMARY_BUTTON_SIZED,
-} from '../../utils/buttonStyles.js';
+import { GHOST_BUTTON_CLASS, PRIMARY_BUTTON_SIZED } from '../../utils/buttonStyles.js';
+import ConfirmModal from '../../components/ConfirmModal.jsx';
+
+function telegramBotSubmitLabel(saving, isEditing) {
+  if (saving) return 'Saving…';
+  if (isEditing) return 'Save';
+  return 'Add bot';
+}
 import { TEXT_MUTED, TEXT_PRIMARY } from '../../utils/ui.js';
 
 const BOTFATHER_COMMANDS = [
@@ -143,7 +146,7 @@ function AdminTelegramBotModal({ initial, onClose, onSaved }) {
             Cancel
           </button>
           <button type="submit" disabled={saving} className={PRIMARY_BUTTON_SIZED}>
-            {saving ? 'Saving…' : isEditing ? 'Save' : 'Add bot'}
+            {telegramBotSubmitLabel(saving, isEditing)}
           </button>
         </ModalActions>
       </form>
@@ -235,6 +238,104 @@ export default function AdminTelegramTab() {
     }
   };
 
+  function telegramBotList() {
+    if (loading && telegramBots.length === 0) {
+      return <p className="text-sm text-faint">Loading Telegram bots…</p>;
+    }
+    if (telegramBots.length === 0) {
+      return (
+        <ConfigListEmpty>
+          No Telegram bot configured yet. Add one to enable Telegram sessions for your users.
+        </ConfigListEmpty>
+      );
+    }
+    return (
+      <ConfigList>
+        {telegramBots.map((bot) => {
+          const testResult = testResults[bot.id];
+          const botUsername = bot.config?.bot_username;
+          const isBusy = togglingId === bot.id || testingId === bot.id || deletingId === bot.id;
+
+          return (
+            <ConfigListItem
+              key={bot.id}
+              data-testid="admin-telegram-bot-card"
+              dimmed={!bot.enabled}
+              leading={
+                <Toggle
+                  checked={Boolean(bot.enabled)}
+                  disabled={isBusy}
+                  onChange={(next) => handleToggleEnabled(bot, next)}
+                  title={bot.enabled ? 'Disable Telegram bot' : 'Enable Telegram bot'}
+                  aria-label={`Enable ${bot.name}`}
+                />
+              }
+              actions={
+                <>
+                  <TestConnectionButton
+                    size="sm"
+                    label="Test"
+                    testing={testingId === bot.id}
+                    disabled={isBusy}
+                    onClick={() => handleTest(bot)}
+                  />
+                  <ConfigEditButton
+                    title={`Edit ${bot.name}`}
+                    onClick={() => {
+                      setEditingBot(bot);
+                      setModalOpen(true);
+                    }}
+                  />
+                  <ConfigRemoveButton
+                    title={`Delete ${bot.name}`}
+                    disabled={deletingId !== null}
+                    onClick={() => setConfirmRemove(bot)}
+                  />
+                </>
+              }
+              footer={
+                testResult ? (
+                  <div
+                    className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs ${
+                      testResult.ok
+                        ? 'border-success/40 text-success'
+                        : 'border-danger/40 text-danger'
+                    }`}
+                  >
+                    {testResult.ok ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden />
+                    ) : (
+                      <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden />
+                    )}
+                    <span>{testResult.message}</span>
+                  </div>
+                ) : null
+              }
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <TelegramIcon className="w-4 h-4 text-accent shrink-0" />
+                <span className="font-medium text-sm text-heading truncate">{bot.name}</span>
+                {botUsername ? (
+                  <span className="text-xs text-faint font-mono truncate">@{botUsername}</span>
+                ) : null}
+                {!bot.enabled ? (
+                  <span className="shrink-0 rounded bg-line px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-secondary">
+                    Off
+                  </span>
+                ) : null}
+              </div>
+              {bot.token_masked ? (
+                <div className="text-xs text-faint font-mono truncate mt-0.5">
+                  {bot.token_masked}
+                </div>
+              ) : null}
+            </ConfigListItem>
+          );
+        })}
+      </ConfigList>
+    );
+  }
+
   return (
     <div>
       <SettingsTabHeader title="Telegram">
@@ -317,100 +418,7 @@ export default function AdminTelegramTab() {
             </ConfigAddButton>
           }
         >
-          {loading && telegramBots.length === 0 ? (
-            <p className="text-sm text-faint">Loading Telegram bots…</p>
-          ) : telegramBots.length === 0 ? (
-            <ConfigListEmpty>
-              No Telegram bot configured yet. Add one to enable Telegram sessions for your users.
-            </ConfigListEmpty>
-          ) : (
-            <ConfigList>
-              {telegramBots.map((bot) => {
-                const testResult = testResults[bot.id];
-                const botUsername = bot.config?.bot_username;
-                const isBusy =
-                  togglingId === bot.id || testingId === bot.id || deletingId === bot.id;
-
-                return (
-                  <ConfigListItem
-                    key={bot.id}
-                    data-testid="admin-telegram-bot-card"
-                    dimmed={!bot.enabled}
-                    leading={
-                      <Toggle
-                        checked={Boolean(bot.enabled)}
-                        disabled={isBusy}
-                        onChange={(next) => handleToggleEnabled(bot, next)}
-                        title={bot.enabled ? 'Disable Telegram bot' : 'Enable Telegram bot'}
-                        aria-label={`Enable ${bot.name}`}
-                      />
-                    }
-                    actions={
-                      <>
-                        <TestConnectionButton
-                          size="sm"
-                          label="Test"
-                          testing={testingId === bot.id}
-                          disabled={isBusy}
-                          onClick={() => handleTest(bot)}
-                        />
-                        <ConfigEditButton
-                          title={`Edit ${bot.name}`}
-                          onClick={() => {
-                            setEditingBot(bot);
-                            setModalOpen(true);
-                          }}
-                        />
-                        <ConfigRemoveButton
-                          title={`Delete ${bot.name}`}
-                          disabled={deletingId !== null}
-                          onClick={() => setConfirmRemove(bot)}
-                        />
-                      </>
-                    }
-                    footer={
-                      testResult ? (
-                        <div
-                          className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs ${
-                            testResult.ok
-                              ? 'border-success/40 text-success'
-                              : 'border-danger/40 text-danger'
-                          }`}
-                        >
-                          {testResult.ok ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden />
-                          ) : (
-                            <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden />
-                          )}
-                          <span>{testResult.message}</span>
-                        </div>
-                      ) : null
-                    }
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <TelegramIcon className="w-4 h-4 text-accent shrink-0" />
-                      <span className="font-medium text-sm text-heading truncate">{bot.name}</span>
-                      {botUsername ? (
-                        <span className="text-xs text-faint font-mono truncate">
-                          @{botUsername}
-                        </span>
-                      ) : null}
-                      {!bot.enabled ? (
-                        <span className="shrink-0 rounded bg-line px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-secondary">
-                          Off
-                        </span>
-                      ) : null}
-                    </div>
-                    {bot.token_masked ? (
-                      <div className="text-xs text-faint font-mono truncate mt-0.5">
-                        {bot.token_masked}
-                      </div>
-                    ) : null}
-                  </ConfigListItem>
-                );
-              })}
-            </ConfigList>
-          )}
+          {telegramBotList()}
         </SettingsSection>
       </div>
 
@@ -426,35 +434,19 @@ export default function AdminTelegramTab() {
       ) : null}
 
       {confirmRemove ? (
-        <Modal maxWidth="max-w-md" padding="p-5">
-          <ModalHeader
-            title="Remove Telegram bot?"
-            onClose={() => !deletingId && setConfirmRemove(null)}
-            disabled={deletingId !== null}
-          />
+        <ConfirmModal
+          title="Remove Telegram bot?"
+          confirmLabel={deletingId !== null ? 'Removing…' : 'Remove'}
+          variant="danger"
+          loading={deletingId !== null}
+          onConfirm={() => void handleDeleteConfirm()}
+          onCancel={() => setConfirmRemove(null)}
+        >
           <p className={`${TEXT_MUTED} text-sm mb-4`}>
             Remove <strong className={TEXT_PRIMARY}>{confirmRemove.name}</strong>? Baguette will
             stop polling this bot and agents will no longer be able to send messages through it.
           </p>
-          <ModalActions className="flex justify-end gap-2 mt-4">
-            <button
-              type="button"
-              onClick={() => setConfirmRemove(null)}
-              disabled={deletingId !== null}
-              className={GHOST_BUTTON_CLASS}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleDeleteConfirm()}
-              disabled={deletingId !== null}
-              className={DANGER_BUTTON_CLASS}
-            >
-              {deletingId !== null ? 'Removing…' : 'Remove'}
-            </button>
-          </ModalActions>
-        </Modal>
+        </ConfirmModal>
       ) : null}
     </div>
   );

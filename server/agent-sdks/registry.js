@@ -12,6 +12,11 @@
  *
  * Plugin members (all optional except key/label/servicePath):
  * - `register(app, { servicePath })` — mount the Feathers service + registerAgentSdk
+ * - `registerServices?(app, deps)` — mount extra Feathers services owned by the plugin
+ *   (Codex registers `codex-login`)
+ * - `ensureDefaultConfig?(db, userId)` — ensure a default agent_configs row (mock)
+ * - `isBenignUnhandledRejection?(reason)` — process-level rejection filter (Claude query close)
+ * - `supportsUnboundModelListing` — Settings can list models before a config row exists
  * - `listModels(config, { refresh, user })` — agent-configs `listModels`
  * - `clearModelsCache(config)` — drop the cached provider catalog after create/patch
  * - `requiresApiKey` — false only when model catalogs work with an empty api_key (mock)
@@ -61,6 +66,7 @@ export function sdkPluginPublicMeta(plugin) {
     servicePath,
     service_path: servicePath,
     supportsModelParams: plugin.supportsModelParams === true,
+    supportsUnboundModelListing: plugin.supportsUnboundModelListing === true,
     requiresModelParamsOnTurn: plugin.requiresModelParamsOnTurn === true,
     usesAgentPricingTable: plugin.usesAgentPricingTable === true,
     appliesUserModelPrefs: plugin.appliesUserModelPrefs === true,
@@ -133,6 +139,62 @@ export function servicePathForSdk(sdkKey) {
  * @param {import('feathers').Application} app
  * @param {{ key: string, label: string, servicePath: string }} plugin
  */
+/**
+ * Call `ensureDefaultConfig` on one registered plugin.
+ * Returns null when the SDK is unknown or the plugin does not implement the hook
+ * (same as `ensureMockAgentConfig` when the mock agent is disabled: callers that
+ * need an id treat a null result as "no config").
+ * @param {string} sdk
+ * @param {object} db
+ * @param {number|string} userId
+ */
+export async function ensureSdkDefaultConfig(sdk, db, userId) {
+  const plugin = getSdkPlugin(sdk);
+  if (typeof plugin?.ensureDefaultConfig !== 'function') return null;
+  return plugin.ensureDefaultConfig(db, userId);
+}
+
+/**
+ * Call every registered plugin's `ensureDefaultConfig` hook.
+ * Plugins without the hook are skipped. Return values are ignored; the mock
+ * hook still inserts at most one config when the mock agent is enabled.
+ * @param {object} db
+ * @param {number|string} userId
+ */
+export async function ensureDefaultAgentConfigs(db, userId) {
+  for (const plugin of listSdkPlugins()) {
+    if (typeof plugin.ensureDefaultConfig !== 'function') continue;
+    await plugin.ensureDefaultConfig(db, userId);
+  }
+}
+
+/**
+ * True when any registered plugin treats this unhandled rejection as benign.
+ * Plugins must already be registered (`registerAllSdkPlugins`).
+ * @param {unknown} reason
+ */
+export function isBenignSdkUnhandledRejection(reason) {
+  for (const plugin of listSdkPlugins()) {
+    if (typeof plugin.isBenignUnhandledRejection !== 'function') continue;
+    if (plugin.isBenignUnhandledRejection(reason)) return true;
+  }
+  return false;
+}
+
+/**
+ * Mount extra Feathers services owned by registered plugins (`registerServices`).
+ * Does not register plugins itself — call `registerAllSdkPlugins()` first
+ * (the manifest's `registerSdkServices` does that).
+ * @param {import('feathers').Application} app
+ * @param {object} [deps]
+ */
+export function registerSdkServices(app, deps) {
+  for (const plugin of listSdkPlugins()) {
+    if (typeof plugin.registerServices !== 'function') continue;
+    plugin.registerServices(app, deps);
+  }
+}
+
 export function registerAgentSdk(app, plugin) {
   if (!app.services?.['agent-configs']) return;
   const full = getSdkPlugin(plugin.key) ?? plugin;

@@ -1,6 +1,18 @@
 import { diffLines } from 'diff';
 import { DIFF_LINE_WRAP_CLASS, DIFF_SCROLL_WRAP_CLASS } from '../../utils/diffLineWrap.js';
 
+function diffPartPrefix(part: { added?: boolean; removed?: boolean }) {
+  if (part.added) return '+';
+  if (part.removed) return '-';
+  return ' ';
+}
+
+function diffPartClass(part: { added?: boolean; removed?: boolean }) {
+  if (part.added) return 'bg-success/12 text-success';
+  if (part.removed) return 'bg-danger/12 text-danger';
+  return 'text-faint';
+}
+
 function EditDiffPreview({
   oldString,
   newString,
@@ -149,12 +161,8 @@ export default function EditDiffView({
           className={`text-xs font-mono max-h-96 rounded bg-page/50 ${DIFF_SCROLL_WRAP_CLASS} ${DIFF_LINE_WRAP_CLASS}`}
         >
           {diffLines(oldString ?? '', newString ?? '').flatMap((part, i) => {
-            const prefix = part.added ? '+' : part.removed ? '-' : ' ';
-            const cls = part.added
-              ? 'bg-success/12 text-success'
-              : part.removed
-                ? 'bg-danger/12 text-danger'
-                : 'text-faint';
+            const prefix = diffPartPrefix(part);
+            const cls = diffPartClass(part);
             const lines = part.value.split('\n');
             if (lines[lines.length - 1] === '') lines.pop();
             return lines.map((line, li) => (

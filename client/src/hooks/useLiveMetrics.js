@@ -1,36 +1,30 @@
-import { useState, useEffect, useCallback } from 'react';
-import { apiFetch } from '../api.js';
+import { useCallback, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { systemService } from '../feathers.js';
+import { liveMetricsKeys } from '../queries/keys.js';
 import { useAgentActivityRefresh } from './useAgentActivityRefresh.js';
 
 /**
  * @param {{ intervalMs?: number | null, onError?: (err: unknown) => void }} options
  */
 export function useLiveMetrics({ intervalMs = null, onError } = {}) {
-  const [info, setInfo] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(
-    async (isRefresh = false) => {
-      try {
-        const data = await apiFetch('/api/settings/system-information');
-        setInfo(data);
-      } catch (err) {
-        onError?.(err);
-      } finally {
-        if (!isRefresh) setLoading(false);
-      }
-    },
-    [onError]
-  );
+  const query = useQuery({
+    queryKey: liveMetricsKeys.all,
+    retry: false,
+    refetchInterval: intervalMs || false,
+    queryFn: () => systemService.systemInformation(),
+  });
 
   useEffect(() => {
-    load();
-    if (!intervalMs) return undefined;
-    const id = setInterval(() => load(true), intervalMs);
-    return () => clearInterval(id);
-  }, [load, intervalMs]);
+    if (!query.error) return;
+    onError?.(query.error);
+  }, [onError, query.error, query.errorUpdatedAt]);
 
-  useAgentActivityRefresh(load);
+  const { refetch } = query;
+  const reload = useCallback(() => {
+    void refetch();
+  }, [refetch]);
+  useAgentActivityRefresh(reload);
 
-  return { info, loading, reload: () => load(true) };
+  return { info: query.data ?? null, loading: query.isPending, reload };
 }

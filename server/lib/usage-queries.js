@@ -230,3 +230,91 @@ export async function fetchUsageAgentConfigs(db, { days, userId }) {
     usage_rows: Number(r.usage_rows ?? 0),
   }));
 }
+
+function applyJoinedUsageFilters(query, filters, column) {
+  if (filters.userId != null) query.where(`${column}.user_id`, filters.userId);
+  if (filters.repo === '__global__') query.where(`${column}.repo_full_name`, '');
+  else if (filters.repo) query.where(`${column}.repo_full_name`, filters.repo);
+  if (filters.agentConfigId === '__none__') query.whereNull(`${column}.agent_config_id`);
+  else if (filters.agentConfigId != null) {
+    query.where(`${column}.agent_config_id`, filters.agentConfigId);
+  }
+  if (
+    filters.agentType === 'reviewer' ||
+    filters.agentType === 'builder' ||
+    filters.agentType === 'subagent'
+  ) {
+    query.where(`${column}.agent_type`, filters.agentType);
+  }
+  if (filters.model === UNKNOWN_MODEL_FILTER) {
+    query.where(function unknownModel() {
+      this.whereNull(`${column}.model`).orWhere(`${column}.model`, '');
+    });
+  } else if (filters.model) {
+    query.where(`${column}.model`, filters.model);
+  }
+  return query;
+}
+
+/** Highest-cost sessions in the usage window. */
+export async function fetchTopSessionsUsage(db, filters) {
+  const rows = await usageQuery(db, filters)
+    .select('session_id')
+    .sum('cost_usd as cost_usd')
+    .sum('total_tokens as total_tokens')
+    .groupBy('session_id')
+    .orderBy('cost_usd', 'desc')
+    .limit(20);
+
+  const ids = rows.map((row) => row.session_id).filter((id) => id != null);
+  const sessions = ids.length
+    ? await db('sessions')
+        .whereIn('id', ids)
+        .select('id', 'label', 'repo_full_name', 'user_id', 'loop_id')
+    : [];
+  const byId = new Map(sessions.map((session) => [session.id, session]));
+  const mapped = rows.map((row) => {
+    const session = byId.get(row.session_id) ?? null;
+    return {
+      session_id: row.session_id,
+      label: session?.label ?? null,
+      repo_full_name: session?.repo_full_name ?? null,
+      user_id: session?.user_id ?? null,
+      loop_id: session?.loop_id ?? null,
+      cost_usd: parseFloat(row.cost_usd) || 0,
+      total_tokens: Number(row.total_tokens ?? 0),
+    };
+  });
+  return attachUsernames(db, mapped);
+}
+
+/** Spend grouped by the loop that spawned the session. */
+export async function fetchUsageByLoop(db, filters) {
+  const since = new Date(Date.now() - filters.days * MS_PER_DAY).toISOString();
+  const query = db('usage as u')
+    .innerJoin('sessions as s', 's.id', 'u.session_id')
+    .innerJoin('loops as l', 'l.id', 's.loop_id')
+    .where('u.created_at', '>=', since);
+  applyJoinedUsageFilters(query, filters, 'u');
+
+  const rows = await query
+    .select('l.id as loop_id')
+    .max('l.name as name')
+    .max('l.user_id as user_id')
+    .max('l.max_budget_usd as max_budget_usd')
+    .max('l.budget_period as budget_period')
+    .sum('u.cost_usd as cost_usd')
+    .sum('u.total_tokens as total_tokens')
+    .groupBy('l.id')
+    .orderBy('cost_usd', 'desc');
+
+  return rows.map((row) => ({
+    loop_id: row.loop_id,
+    name: row.name || null,
+    user_id: row.user_id ?? null,
+    max_budget_usd: row.max_budget_usd == null ? null : Number(row.max_budget_usd),
+    budget_period: row.budget_period || 'total',
+    cost_usd: parseFloat(row.cost_usd) || 0,
+    total_tokens: Number(row.total_tokens ?? 0),
+  }));
+}

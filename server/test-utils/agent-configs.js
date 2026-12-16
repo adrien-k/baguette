@@ -65,8 +65,10 @@ export async function ensureTestPiConfig(db, userId, apiKey = 'pi-test-key') {
 
 /** Mock config when ENABLE_MOCK_AGENT is set (tests / e2e). */
 export async function ensureTestMockConfig(db, userId) {
-  const { ensureMockAgentConfig } = await import('../agent-sdks/mock/mock-agent-config.js');
-  const id = await ensureMockAgentConfig(db, userId);
+  const { registerAllSdkPlugins } = await import('../agent-sdks/index.js');
+  const { ensureSdkDefaultConfig } = await import('../agent-sdks/registry.js');
+  registerAllSdkPlugins();
+  const id = await ensureSdkDefaultConfig('mock', db, userId);
   if (!id) {
     return insertTestAgentConfig(db, userId, {
       sdk: 'mock',

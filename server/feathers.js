@@ -5,6 +5,11 @@ import { touchUserLastIp } from './lib/user-last-ip.js';
 import { requirePublicService } from './services/feathers/public-services.js';
 import logger from './logger.js';
 import { isApprovedUser } from '../shared/user-status.js';
+import {
+  clearSessionCookie,
+  readSessionCookieValue,
+  verifyActiveUserSession,
+} from './lib/session-cookie.js';
 
 function isNotFoundError(err) {
   return Number(err?.code) === 404 || err?.name === 'NotFound' || err?.className === 'not-found';
@@ -31,14 +36,20 @@ export function createFeathersApp() {
  */
 export function cookieAuthMiddleware(feathersApp) {
   return async (req, res, next) => {
-    const userId = req.signedCookies?.userId;
+    const rawCookie = readSessionCookieValue(req.cookies);
     req.feathers = req.feathers || {};
     req.feathers.clientIp = getClientIp(req);
-    if (!userId) return next();
+    if (!rawCookie) return next();
     try {
-      const user = await feathersApp.service('users').get(userId, {});
+      const session = await verifyActiveUserSession(db, rawCookie);
+      if (!session) {
+        clearSessionCookie(res);
+        return next();
+      }
+      req.sessionId = session.sessionId;
+      const user = await feathersApp.service('users').get(session.userId, {});
       if (!user) {
-        res.clearCookie('userId');
+        clearSessionCookie(res);
         return next();
       }
       if (!isApprovedUser(user)) {
@@ -57,7 +68,7 @@ export function cookieAuthMiddleware(feathersApp) {
       // instance. Transient failures stay on req.identityLookupError so requireAuth
       // can keep the cookie and surface a 500 instead of signing the operator out.
       if (isNotFoundError(err)) {
-        res.clearCookie('userId');
+        clearSessionCookie(res);
         return next();
       }
       req.identityLookupError = err;

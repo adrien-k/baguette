@@ -8,6 +8,14 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import { sign } from 'cookie-signature';
 import { createTestDb } from '../../test-utils/db.js';
+import {
+  SESSION_COOKIE_NAME,
+  createUserSession,
+  isSecureCookieHost,
+  signSessionCookie,
+  verifySessionCookie,
+} from '../../lib/session-cookie.js';
+import { clearConsumedWebAuthnChallenges } from '../../lib/webauthn.js';
 
 const COOKIE_SECRET = 'test-cookie-secret';
 const GITHUB_TOKEN_URL = 'https://github.com/login/oauth/access_token';
@@ -96,6 +104,7 @@ let baseUrl;
 beforeEach(async () => {
   vi.clearAllMocks();
   vi.unstubAllEnvs();
+  clearConsumedWebAuthnChallenges();
   githubConfigMock.configured = true;
   githubConfigMock.client_id = 'client-id';
   githubConfigMock.client_secret = 'client-secret';
@@ -169,12 +178,25 @@ function post(path, { body, cookie } = {}) {
   });
 }
 
-const signedUserCookie = (userId) => `userId=s%3A${sign(String(userId), COOKIE_SECRET)}`;
+const signedUserCookie = async (userId) => {
+  const { cookieValue } = await createUserSession(db, userId);
+  return `baguette_session=${encodeURIComponent(cookieValue)}`;
+};
+const signedOAuthStateCookie = (state) =>
+  `github_oauth_state=s%3A${encodeURIComponent(sign(String(state), COOKIE_SECRET))}`;
+
+function extractSetCookieValue(res, name) {
+  const cookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
+  const raw = cookies.find((c) => c.startsWith(`${name}=`)) ?? res.headers.get('set-cookie') ?? '';
+  const match = raw.match(new RegExp(`${name}=([^;]+)`));
+  return match ? `${name}=${match[1]}` : null;
+}
 
 function userIdFromSetCookie(setCookieHeader) {
   expect(setCookieHeader).toBeTruthy();
-  const match = setCookieHeader.match(/userId=s%3A[^;]+/);
+  const match = setCookieHeader.match(new RegExp(`${SESSION_COOKIE_NAME}=([^;]+)`));
   expect(match).toBeTruthy();
+  expect(verifySessionCookie(decodeURIComponent(match[1]))).toBeTruthy();
   return match[0];
 }
 
@@ -201,6 +223,7 @@ function testUsersService() {
         avatar_url: data.avatar_url ?? null,
         email: data.email ?? null,
         admin: data.admin ? 1 : 0,
+        owner: data.owner ? 1 : 0,
         onboarding_completed: data.onboarding_completed ? 1 : 0,
       };
       if (data.status !== undefined) insert.status = data.status;
@@ -256,12 +279,31 @@ describe('GET /auth/github', () => {
     expect(res.status).toBe(503);
   });
 
+  it('sets a signed github_oauth_state cookie and includes matching state in redirect URL', async () => {
+    const res = await get('/auth/github');
+    expect(res.status).toBe(302);
+
+    const location = new URL(res.headers.get('location'));
+    const state = location.searchParams.get('state');
+    expect(state).toMatch(/^[0-9a-f]{32}$/);
+
+    const setCookieHeader = res.headers.get('set-cookie') ?? '';
+    expect(setCookieHeader).toContain('github_oauth_state=s%3A');
+    expect(setCookieHeader).toContain('HttpOnly');
+    expect(setCookieHeader).toContain('SameSite=Lax');
+
+    const stateCookie = extractSetCookieValue(res, 'github_oauth_state');
+    expect(stateCookie).toBe(signedOAuthStateCookie(state));
+  });
+
   it('stores a local redirectTo and ignores an external one', async () => {
     const local = await get('/auth/github?redirectTo=%2Fsessions%2F1');
     expect(local.headers.get('set-cookie')).toContain('auth_redirect=%2Fsessions%2F1');
 
     const external = await get('/auth/github?redirectTo=https%3A%2F%2Fevil.example.com');
-    expect(external.headers.get('set-cookie')).toBeNull();
+    const externalCookies = external.headers.get('set-cookie') ?? '';
+    expect(externalCookies).not.toContain('auth_redirect=');
+    expect(externalCookies).toContain('github_oauth_state=');
   });
 });
 
@@ -292,10 +334,10 @@ describe('GET /auth/github/callback', () => {
     });
 
     const res = await get('/auth/github/callback?installation_id=42&setup_action=install', {
-      cookie: `${signedUserCookie(userId)}; auth_redirect=%2Fsettings`,
+      cookie: `${await signedUserCookie(userId)}; auth_redirect=%2Fsettings`,
     });
 
-    expect(cacheScopeForUser).toHaveBeenCalledWith({ id: String(userId) });
+    expect(cacheScopeForUser).toHaveBeenCalledWith({ id: userId });
     expect(clearReposCache).toHaveBeenCalledWith(`u${userId}`);
     expect(clearInstallationsCache).toHaveBeenCalledWith(`u${userId}`);
     // No code to exchange means the stored token may predate the App, so mint a fresh one.
@@ -325,8 +367,9 @@ describe('GET /auth/github/callback', () => {
       );
 
     try {
-      const res = await get('/auth/github/callback?code=abc123', {
-        cookie: signedUserCookie(userId),
+      const state = 'test-oauth-state-123';
+      const res = await get(`/auth/github/callback?code=abc123&state=${state}`, {
+        cookie: `${await signedUserCookie(userId)}; ${signedOAuthStateCookie(state)}`,
       });
 
       expect(res.headers.get('location')).not.toBe('/auth/github');
@@ -347,17 +390,215 @@ describe('GET /auth/github/callback', () => {
     const res = await get('/auth/github/callback');
     expect(res.status).toBe(400);
   });
+
+  it('returns 403 without calling GitHub API when state cookie is missing', async () => {
+    const realFetch = globalThis.fetch;
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((url, opts) =>
+        String(url).startsWith('https://')
+          ? Promise.reject(new Error(`Unexpected outbound fetch: ${url}`))
+          : realFetch(url, opts)
+      );
+
+    try {
+      const res = await get('/auth/github/callback?code=abc&state=some-state');
+      expect(res.status).toBe(403);
+      expect(await res.text()).toContain('Invalid or missing OAuth state');
+      expect(fetchSpy).toHaveBeenCalledTimes(1); // only the local test request
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('returns 403 and clears cookie when state query does not match state cookie', async () => {
+    const realFetch = globalThis.fetch;
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((url, opts) =>
+        String(url).startsWith('https://')
+          ? Promise.reject(new Error(`Unexpected outbound fetch: ${url}`))
+          : realFetch(url, opts)
+      );
+
+    try {
+      const res = await get('/auth/github/callback?code=abc&state=wrong', {
+        cookie: signedOAuthStateCookie('expected-state'),
+      });
+      expect(res.status).toBe(403);
+      expect(res.headers.get('set-cookie')).toContain('github_oauth_state=;');
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('succeeds with valid state cookie + matching state, creates first user as owner, and clears state cookie', async () => {
+    const state = 'valid-state-abc';
+    const realFetch = globalThis.fetch;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((url, opts) => {
+      if (String(url).startsWith(GITHUB_TOKEN_URL)) {
+        return Promise.resolve({ json: async () => ({ access_token: 'gh-tok-1' }) });
+      }
+      if (String(url) === 'https://api.github.com/user') {
+        return Promise.resolve({
+          json: async () => ({
+            id: 777,
+            login: 'firstuser',
+            avatar_url: 'https://avatars.example/1',
+            email: 'first@example.com',
+          }),
+        });
+      }
+      return realFetch(url, opts);
+    });
+
+    try {
+      const res = await get(`/auth/github/callback?code=abc&state=${state}`, {
+        cookie: signedOAuthStateCookie(state),
+      });
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe('/');
+
+      const cookies = res.headers.getSetCookie();
+      expect(cookies.some((c) => c.startsWith('github_oauth_state=;'))).toBe(true);
+      expect(
+        cookies.some(
+          (c) =>
+            c.startsWith(`${SESSION_COOKIE_NAME}=`) && !c.startsWith(`${SESSION_COOKIE_NAME}=;`)
+        )
+      ).toBe(true);
+
+      const created = await db('users').where({ github_id: 777 }).first();
+      expect(created).toBeTruthy();
+      expect(created.status).toBe('approved');
+      expect(created.admin).toBe(1);
+      expect(created.owner).toBe(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('does not allow a pending or revoked user to link a GitHub account to their unapproved row', async () => {
+    const [pendingId] = await db('users').insert({
+      github_id: null,
+      username: 'pending-invite',
+      status: 'pending',
+    });
+    const [revokedId] = await db('users').insert({
+      github_id: null,
+      username: 'revoked-user',
+      status: 'revoked',
+    });
+
+    const realFetch = globalThis.fetch;
+    let ghIdCounter = 800;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((url, opts) => {
+      if (String(url).startsWith(GITHUB_TOKEN_URL)) {
+        return Promise.resolve({ json: async () => ({ access_token: 'gh-tok-2' }) });
+      }
+      if (String(url) === 'https://api.github.com/user') {
+        ghIdCounter += 1;
+        return Promise.resolve({
+          json: async () => ({
+            id: ghIdCounter,
+            login: `ghuser-${ghIdCounter}`,
+            avatar_url: null,
+            email: null,
+          }),
+        });
+      }
+      return realFetch(url, opts);
+    });
+
+    try {
+      for (const [unapprovedId, state] of [
+        [pendingId, 'state-pending'],
+        [revokedId, 'state-revoked'],
+      ]) {
+        const res = await get(`/auth/github/callback?code=abc&state=${state}`, {
+          cookie: `${await signedUserCookie(unapprovedId)}; ${signedOAuthStateCookie(state)}`,
+        });
+        expect(res.status).toBe(302);
+
+        const row = await db('users').where({ id: unapprovedId }).first();
+        expect(row.github_id).toBeNull();
+      }
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('retries as non-first pending user on SQLite unique owner constraint collision', async () => {
+    const state = 'race-state';
+    const realFetch = globalThis.fetch;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((url, opts) => {
+      if (String(url).startsWith(GITHUB_TOKEN_URL)) {
+        return Promise.resolve({ json: async () => ({ access_token: 'gh-tok-race' }) });
+      }
+      if (String(url) === 'https://api.github.com/user') {
+        return Promise.resolve({
+          json: async () => ({
+            id: 999,
+            login: 'racer',
+            avatar_url: null,
+            email: null,
+          }),
+        });
+      }
+      return realFetch(url, opts);
+    });
+
+    const realTransaction = db.transaction.bind(db);
+    let firstCall = true;
+    const trxSpy = vi.spyOn(dbFacade, 'transaction').mockImplementation(async (fn) => {
+      if (firstCall) {
+        firstCall = false;
+        const err = new Error('UNIQUE constraint failed: users_single_owner_idx');
+        err.code = 'SQLITE_CONSTRAINT_UNIQUE';
+        throw err;
+      }
+      return realTransaction(fn);
+    });
+
+    try {
+      const res = await get(`/auth/github/callback?code=abc&state=${state}`, {
+        cookie: signedOAuthStateCookie(state),
+      });
+      expect(res.status).toBe(302);
+      expect(trxSpy).toHaveBeenCalledTimes(2);
+
+      const created = await db('users').where({ github_id: 999 }).first();
+      expect(created).toBeTruthy();
+      expect(created.status).toBe('pending');
+      expect(created.admin).toBe(0);
+      expect(created.owner).toBe(0);
+    } finally {
+      trxSpy.mockRestore();
+      fetchSpy.mockRestore();
+    }
+  });
 });
 
 describe('GET /auth/proxy', () => {
+  it('returns 400 for missing or invalid service parameters', async () => {
+    const missing = await get('/auth/proxy');
+    expect(missing.status).toBe(400);
+
+    for (const invalid of ['evil.other', 'sess', 'session-ab', 'session-abcd.evil.com']) {
+      const res = await get(`/auth/proxy?service=${encodeURIComponent(invalid)}`);
+      expect(res.status).toBe(400);
+    }
+  });
+
   it('sends unauthenticated users to login with a return URL', async () => {
-    const res = await get('/auth/proxy?service=my-session&redirectTo=%2Fpreview');
+    const res = await get('/auth/proxy?service=session-abcd&redirectTo=%2Fpreview');
 
     expect(res.status).toBe(302);
     const location = new URL(res.headers.get('location'));
     expect(location.origin + location.pathname).toBe('http://localhost:5173/login');
     expect(location.searchParams.get('redirectTo')).toBe(
-      '/auth/proxy?service=my-session&redirectTo=%2Fpreview'
+      '/auth/proxy?service=session-abcd&redirectTo=%2Fpreview'
     );
   });
 
@@ -368,19 +609,22 @@ describe('GET /auth/proxy', () => {
       status: 'approved',
     });
 
-    const safe = await get('/auth/proxy?service=sess&redirectTo=%2Ffoo%3Fq%3D1', {
-      cookie: signedUserCookie(userId),
+    const safe = await get('/auth/proxy?service=session-abcd&redirectTo=%2Ffoo%3Fq%3D1', {
+      cookie: await signedUserCookie(userId),
     });
     expect(safe.status).toBe(302);
     expect(safe.headers.get('location')).toBe(
-      'http://sess.localhost:3000/_baguette/auth?sign=proxy-token&redirectTo=%2Ffoo%3Fq%3D1'
+      'http://session-abcd.localhost:3000/_baguette/auth?sign=proxy-token&redirectTo=%2Ffoo%3Fq%3D1'
     );
 
-    const external = await get('/auth/proxy?service=sess&redirectTo=https%3A%2F%2Fevil.example', {
-      cookie: signedUserCookie(userId),
-    });
+    const external = await get(
+      '/auth/proxy?service=session-abcd&redirectTo=https%3A%2F%2Fevil.example',
+      {
+        cookie: await signedUserCookie(userId),
+      }
+    );
     expect(external.headers.get('location')).toBe(
-      'http://sess.localhost:3000/_baguette/auth?sign=proxy-token'
+      'http://session-abcd.localhost:3000/_baguette/auth?sign=proxy-token'
     );
   });
 
@@ -391,7 +635,9 @@ describe('GET /auth/proxy', () => {
       status: 'pending',
     });
 
-    const res = await get('/auth/proxy?service=sess', { cookie: signedUserCookie(pendingId) });
+    const res = await get('/auth/proxy?service=session-abcd', {
+      cookie: await signedUserCookie(pendingId),
+    });
 
     expect(res.status).toBe(403);
     expect(await res.text()).toContain('pending approval');
@@ -404,18 +650,22 @@ describe('GET /auth/proxy', () => {
       status: 'revoked',
     });
 
-    const res = await get('/auth/proxy?service=sess', { cookie: signedUserCookie(revokedId) });
+    const res = await get('/auth/proxy?service=session-abcd', {
+      cookie: await signedUserCookie(revokedId),
+    });
 
     expect(res.status).toBe(403);
     expect(await res.text()).toContain('access revoked');
   });
 
   it('sends a stale cookie (deleted user) to login and clears the cookie', async () => {
-    const res = await get('/auth/proxy?service=sess', { cookie: signedUserCookie(99999) });
+    const res = await get('/auth/proxy?service=session-abcd', {
+      cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(signSessionCookie({ userId: 99999, sessionId: 'deleted-sess', maxAgeMs: 60_000 }))}`,
+    });
 
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toContain('http://localhost:5173/login');
-    expect(res.headers.get('set-cookie')).toContain('userId=;');
+    expect(res.headers.get('set-cookie')).toContain(`${SESSION_COOKIE_NAME}=;`);
   });
 });
 
@@ -488,7 +738,7 @@ describe('GET /auth/me', () => {
       admin: 1,
     });
 
-    const res = await get('/auth/me', { cookie: signedUserCookie(userId) });
+    const res = await get('/auth/me', { cookie: await signedUserCookie(userId) });
 
     const body = await res.json();
     expect(body.user).toMatchObject({
@@ -521,7 +771,7 @@ describe('GET /auth/me', () => {
       admin: 0,
     });
 
-    const res = await get('/auth/me', { cookie: signedUserCookie(pendingId) });
+    const res = await get('/auth/me', { cookie: await signedUserCookie(pendingId) });
 
     const body = await res.json();
     expect(body.user).toMatchObject({
@@ -539,7 +789,7 @@ describe('GET /auth/me', () => {
       status: 'revoked',
     });
 
-    const res = await get('/auth/me', { cookie: signedUserCookie(revokedId) });
+    const res = await get('/auth/me', { cookie: await signedUserCookie(revokedId) });
 
     const body = await res.json();
     expect(body.user).toMatchObject({
@@ -564,10 +814,10 @@ describe('GET /auth/me', () => {
       admin: 0,
     });
 
-    const firstRes = await get('/auth/me', { cookie: signedUserCookie(firstId) });
+    const firstRes = await get('/auth/me', { cookie: await signedUserCookie(firstId) });
     expect((await firstRes.json()).user.is_first_user).toBe(true);
 
-    const laterRes = await get('/auth/me', { cookie: signedUserCookie(laterId) });
+    const laterRes = await get('/auth/me', { cookie: await signedUserCookie(laterId) });
     expect((await laterRes.json()).user.is_first_user).toBe(false);
   });
 
@@ -597,7 +847,7 @@ describe('GET /auth/github/manifest', () => {
     });
 
     const { res, body } = await getJson('/auth/github/manifest', {
-      cookie: signedUserCookie(userId),
+      cookie: await signedUserCookie(userId),
     });
 
     expect(res.status).toBe(200);
@@ -605,7 +855,8 @@ describe('GET /auth/github/manifest', () => {
     expect(body.manifest.redirect_url).toBe('http://localhost:5173/auth/github/manifest/callback');
     expect(body.manifest.url).toMatch(/github_manifest_state=[0-9a-f]+/);
     expect(body.manifest.request_oauth_on_install).toBe(true);
-    expect(body.manifest.hook_attributes).toBeUndefined();
+    expect(body.manifest).not.toHaveProperty('hook_attributes');
+    expect(body.manifest).not.toHaveProperty('default_events');
     expect(res.headers.get('set-cookie')).toMatch(/github_manifest_state=[0-9a-f]+/);
   });
 
@@ -618,7 +869,7 @@ describe('GET /auth/github/manifest', () => {
     });
 
     const { body } = await getJson('/auth/github/manifest?org=acme-corp', {
-      cookie: signedUserCookie(userId),
+      cookie: await signedUserCookie(userId),
     });
 
     expect(body.github_form_url).toBe(
@@ -639,7 +890,7 @@ describe('GET /auth/github/manifest', () => {
       admin: 0,
     });
 
-    const res = await get('/auth/github/manifest', { cookie: signedUserCookie(userId) });
+    const res = await get('/auth/github/manifest', { cookie: await signedUserCookie(userId) });
     expect(res.status).toBe(403);
   });
 });
@@ -649,14 +900,14 @@ describe('GET /auth/github/manifest/callback', () => {
 
   async function startManifest(userId) {
     const res = await fetch(`${baseUrl}/auth/github/manifest`, {
-      headers: { cookie: signedUserCookie(userId) },
+      headers: { cookie: await signedUserCookie(userId) },
     });
     const body = await res.json();
     const state = new URL(body.manifest.url).searchParams.get('github_manifest_state');
     expect(state).toMatch(/^[0-9a-f]+$/);
     return {
       state,
-      cookie: `${signedUserCookie(userId)}; github_manifest_state=${state}`,
+      cookie: `${await signedUserCookie(userId)}; github_manifest_state=${state}`,
       externalUrl: body.manifest.url,
     };
   }
@@ -729,7 +980,7 @@ describe('GET /auth/github/manifest/callback', () => {
       admin: 0,
     });
     const forbidden = await get('/auth/github/manifest/callback?code=abc', {
-      cookie: signedUserCookie(userId),
+      cookie: await signedUserCookie(userId),
     });
     expect(forbidden.status).toBe(403);
   });
@@ -748,7 +999,7 @@ describe('GET /auth/github/manifest/callback', () => {
     });
 
     const res = await get('/auth/github/manifest/callback?code=forged', {
-      cookie: signedUserCookie(userId),
+      cookie: await signedUserCookie(userId),
     });
     expect(res.status).toBe(403);
 
@@ -892,7 +1143,7 @@ describe('POST /auth/passkey/register/options and /auth/passkey/register/verify'
       status: 'approved',
       admin: 1,
     });
-    const sessionCookie = signedUserCookie(userId);
+    const sessionCookie = await signedUserCookie(userId);
 
     const optionsRes = await post('/auth/passkey/register/options', {
       body: { username: 'ada' },
@@ -927,7 +1178,7 @@ describe('POST /auth/passkey/register/options and /auth/passkey/register/verify'
 
     const res = await post('/auth/passkey/register/verify', {
       body: { id: 'cred-id-b64', response: {} },
-      cookie: signedUserCookie(userId),
+      cookie: await signedUserCookie(userId),
     });
     expect(res.status).toBe(400);
   });
@@ -999,7 +1250,7 @@ describe('GET /auth/invite/:token and passkey accept', () => {
 
   it('returns 400 when already signed in', async () => {
     const { id, token } = await seedInvite();
-    const res = await get(`/auth/invite/${token}`, { cookie: signedUserCookie(id) });
+    const res = await get(`/auth/invite/${token}`, { cookie: await signedUserCookie(id) });
     expect(res.status).toBe(400);
   });
 
@@ -1083,8 +1334,9 @@ describe('GET /auth/github/callback GitHub account linking', () => {
 
     const fetchSpy = mockGithubOAuth();
     try {
-      const res = await get('/auth/github/callback?code=oauth-code', {
-        cookie: signedUserCookie(bootstrapId),
+      const state = 'link-state-1';
+      const res = await get(`/auth/github/callback?code=oauth-code&state=${state}`, {
+        cookie: `${await signedUserCookie(bootstrapId)}; ${signedOAuthStateCookie(state)}`,
       });
       expect(res.status).toBe(302);
 
@@ -1112,12 +1364,92 @@ describe('GET /auth/github/callback GitHub account linking', () => {
 
     const fetchSpy = mockGithubOAuth();
     try {
-      const res = await get('/auth/github/callback?code=oauth-code', {
-        cookie: signedUserCookie(bootstrapId),
+      const state = 'link-state-2';
+      const res = await get(`/auth/github/callback?code=oauth-code&state=${state}`, {
+        cookie: `${await signedUserCookie(bootstrapId)}; ${signedOAuthStateCookie(state)}`,
       });
       expect(res.status).toBe(409);
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+});
+
+describe('SEC-004 session expiration, logout revocation, and isSecureCookieHost', () => {
+  it('rejects an expired userId session cookie with 401 on protected routes', async () => {
+    const [userId] = await db('users').insert({
+      github_id: null,
+      username: 'expired-user',
+      status: 'approved',
+    });
+    const expiredCookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(
+      signSessionCookie({ userId, sessionId: 'expired-sess', maxAgeMs: -1000 })
+    )}`;
+
+    const res = await post('/auth/passkey/register/options', { cookie: expiredCookie });
+    expect(res.status).toBe(401);
+
+    const meRes = await get('/auth/me', { cookie: expiredCookie });
+    expect((await meRes.json()).user).toBeNull();
+  });
+
+  it('rejects a captured userId cookie after POST /auth/logout while keeping a second session valid', async () => {
+    const [userId] = await db('users').insert({
+      github_id: null,
+      username: 'multi-session',
+      status: 'approved',
+    });
+
+    const cookieA = await signedUserCookie(userId);
+    const cookieB = await signedUserCookie(userId);
+
+    const logoutRes = await post('/auth/logout', { cookie: cookieA });
+    expect(logoutRes.status).toBe(200);
+    expect(logoutRes.headers.get('set-cookie')).toContain(`${SESSION_COOKIE_NAME}=;`);
+
+    // Cookie A is immediately rejected after logout
+    const regAfterLogoutA = await post('/auth/passkey/register/options', { cookie: cookieA });
+    expect(regAfterLogoutA.status).toBe(401);
+
+    // Cookie B (second session for the same user) remains valid
+    const meB = await get('/auth/me', { cookie: cookieB });
+    expect((await meB.json()).user?.id).toBe(userId);
+  });
+
+  it('detects https:// PUBLIC_HOST for Secure cookie attribute', () => {
+    expect(isSecureCookieHost('https://baguette.example.com')).toBe(true);
+    expect(isSecureCookieHost('http://localhost:5173')).toBe(false);
+    expect(isSecureCookieHost('')).toBe(false);
+  });
+});
+
+describe('SEC-005 passkey and invite verification rate limiting', () => {
+  it('returns 429 on rapid requests to GET /auth/invite/:token, POST /auth/invite/:token/verify, and POST /auth/passkey/verify', async () => {
+    const testIp = '198.51.100.77';
+    for (let i = 0; i < 30; i += 1) {
+      const res = await fetch(`${baseUrl}/auth/invite/unknown-token`, {
+        headers: { 'x-forwarded-for': testIp },
+      });
+      expect(res.status).toBe(404);
+    }
+
+    const limitedLookup = await fetch(`${baseUrl}/auth/invite/unknown-token`, {
+      headers: { 'x-forwarded-for': testIp },
+    });
+    expect(limitedLookup.status).toBe(429);
+
+    const limitedInviteVerify = await fetch(`${baseUrl}/auth/invite/unknown-token/verify`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': testIp },
+      body: JSON.stringify({}),
+    });
+    expect(limitedInviteVerify.status).toBe(429);
+
+    const limitedPasskeyVerify = await fetch(`${baseUrl}/auth/passkey/verify`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': testIp },
+      body: JSON.stringify({}),
+    });
+    expect(limitedPasskeyVerify.status).toBe(429);
   });
 });

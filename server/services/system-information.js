@@ -7,18 +7,18 @@ import { getContainerUptimeSeconds, getRunningGitSha } from './deployment-info.j
 
 const MS_PER_24H = 24 * 60 * 60 * 1000;
 
-function diskStatsForPath(targetPath) {
-  const stat = fs.statfsSync(targetPath);
+async function diskStatsForPath(targetPath) {
+  const stat = await fs.promises.statfs(targetPath);
   const bsize = Number(stat.bsize);
   return {
     path: targetPath,
-    totalBytes: bsize * Number(stat.blocks),
-    freeBytes: bsize * Number(stat.bfree),
-    availableBytes: bsize * Number(stat.bavail),
+    total_bytes: bsize * Number(stat.blocks),
+    free_bytes: bsize * Number(stat.bfree),
+    available_bytes: bsize * Number(stat.bavail),
   };
 }
 
-function hostResourceSnapshot() {
+async function hostResourceSnapshot() {
   const cpus = os.cpus();
   const totalMem = os.totalmem();
   const freeMem = os.freemem();
@@ -27,28 +27,28 @@ function hostResourceSnapshot() {
     cpu: {
       count: cpus.length,
       model: cpus[0]?.model ?? 'Unknown',
-      speedMhz: cpus[0]?.speed ?? null,
+      speed_mhz: cpus[0]?.speed ?? null,
     },
-    loadAvg: os.loadavg(),
+    load_avg: os.loadavg(),
     memory: {
-      totalBytes: totalMem,
-      freeBytes: freeMem,
-      usedBytes: totalMem - freeMem,
+      total_bytes: totalMem,
+      free_bytes: freeMem,
+      used_bytes: totalMem - freeMem,
     },
-    disk: diskStatsForPath(DATA_DIR),
+    disk: await diskStatsForPath(DATA_DIR),
   };
 }
 
 /** Full host and deployment details for the System settings page. */
-export function getSystemInfo() {
+export async function getSystemInfo() {
   return {
     hostname: os.hostname(),
     platform: os.platform(),
     arch: os.arch(),
-    uptimeSeconds: os.uptime(),
-    ...hostResourceSnapshot(),
-    gitSha: getRunningGitSha(),
-    containerUptimeSeconds: getContainerUptimeSeconds(),
+    uptime_seconds: os.uptime(),
+    ...(await hostResourceSnapshot()),
+    git_sha: getRunningGitSha(),
+    container_uptime_seconds: getContainerUptimeSeconds(),
   };
 }
 
@@ -131,21 +131,21 @@ async function runningSessionCounts(userId) {
 /** Lightweight CPU, memory, disk, and usage snapshot for the navbar (polled often). */
 export async function getNavbarSystemInformation(userId) {
   const since = new Date(Date.now() - MS_PER_24H).toISOString();
-  const [last24hCostUsd, sessionCounts] = await Promise.all([
+  const [last24hCostUsd, sessionCounts, { cpu, load_avg, memory, disk }] = await Promise.all([
     usageCostUsdSince(userId, since),
     runningSessionCounts(userId),
+    hostResourceSnapshot(),
   ]);
-  const { cpu, loadAvg, memory, disk } = hostResourceSnapshot();
   return {
     cpu: { count: cpu.count },
-    loadAvg,
+    load_avg,
     memory: {
-      totalBytes: memory.totalBytes,
-      usedBytes: memory.usedBytes,
+      total_bytes: memory.total_bytes,
+      used_bytes: memory.used_bytes,
     },
     disk: {
-      totalBytes: disk.totalBytes,
-      availableBytes: disk.availableBytes,
+      total_bytes: disk.total_bytes,
+      available_bytes: disk.available_bytes,
     },
     usage: {
       last_24h_cost_usd: last24hCostUsd,

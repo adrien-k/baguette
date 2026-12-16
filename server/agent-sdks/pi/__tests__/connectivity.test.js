@@ -61,6 +61,54 @@ describe('runPiConnectivityTest', () => {
     );
   });
 
+  it('does not treat a 401 as success just because the static catalog has models', async () => {
+    const err = new Error('unauthorized');
+    err.status = 401;
+    vi.mocked(probePiProviderModelCatalog).mockRejectedValue(err);
+    const { createPiModelRuntime } = await import('../models.js');
+    vi.mocked(createPiModelRuntime).mockResolvedValueOnce({
+      getProvider: () => undefined,
+      refresh: vi.fn(async () => {}),
+      getAvailableSnapshot: vi.fn(() => [{ id: 'glm-5.3-flash', provider: 'opencode-go' }]),
+    });
+
+    const result = await runPiConnectivityTest({
+      sdk: 'pi',
+      api_key: 'oc-bad',
+      api_key_env_var: 'OPENCODE_GO_API_KEY',
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.checks).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'auth', ok: false })])
+    );
+  });
+
+  it('falls back to snapshot models when the provider has no HTTP probe endpoint', async () => {
+    const err = new Error('Cannot verify credentials for provider "opencode-go"');
+    err.status = 0;
+    vi.mocked(probePiProviderModelCatalog).mockRejectedValue(err);
+    const { createPiModelRuntime } = await import('../models.js');
+    vi.mocked(createPiModelRuntime).mockResolvedValueOnce({
+      getProvider: () => undefined,
+      refresh: vi.fn(async () => {}),
+      getAvailableSnapshot: vi.fn(() => [{ id: 'glm-5.3-flash', provider: 'opencode-go' }]),
+    });
+
+    const result = await runPiConnectivityTest({
+      sdk: 'pi',
+      api_key: 'oc-key',
+      api_key_env_var: 'OPENCODE_GO_API_KEY',
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.checks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'models', ok: true, detail: '1 model(s) available' }),
+      ])
+    );
+  });
+
   it('reports success when the probe returns models', async () => {
     vi.mocked(probePiProviderModelCatalog).mockResolvedValue({ modelCount: 1 });
 

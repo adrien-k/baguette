@@ -11,8 +11,9 @@ export const SESSION_USER_EVENTS = [
   'app:error',
   'turn:start',
   'turn:complete',
-  // GitPush MCP tool → Push approval modal (payload keys: sessionId, branch,
-  // forceMode, reason, autoPushOff).
+  'budget:alert',
+  // GitPush MCP tool → Push approval modal (payload keys: session_id, branch,
+  // force_mode, reason, auto_push_off, agent_request).
   'push:request',
   'push:start',
   'push:complete',
@@ -68,10 +69,16 @@ function channelsForOwnedOrShared(app, record) {
   return channelForUserId(app, record?.user_id);
 }
 
-async function channelsForSessionId(app, sessionId) {
-  const session = await loadSessionForPublish(db, sessionId);
-  if (!session) return null;
-  return channelsForOwnedOrShared(app, session);
+const MAX_SESSION_CACHE = 500;
+
+function setSessionCacheEntry(cache, key, entry) {
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= MAX_SESSION_CACHE) {
+    const oldestKey = cache.keys().next().value;
+    cache.delete(oldestKey);
+  }
+  cache.set(key, entry);
 }
 
 /**
@@ -79,6 +86,53 @@ async function channelsForSessionId(app, sessionId) {
  * Call after all other services are registered and before app.setup(server).
  */
 export function registerFeathersRealtime(app) {
+  const sessionCache = new Map();
+
+  async function channelsForSessionId(sessionId) {
+    if (!sessionId) return null;
+    const key = String(sessionId);
+    const cached = sessionCache.get(key);
+    if (cached) {
+      sessionCache.delete(key);
+      sessionCache.set(key, cached);
+      return channelsForOwnedOrShared(app, cached);
+    }
+    const session = await loadSessionForPublish(db, sessionId);
+    if (!session) return null;
+    setSessionCacheEntry(sessionCache, key, {
+      id: session.id,
+      user_id: session.user_id,
+      is_shared: session.is_shared,
+    });
+    return channelsForOwnedOrShared(app, session);
+  }
+
+  function syncSessionCacheOnCrud(event, data) {
+    if (data?.id == null) return;
+    const key = String(data.id);
+    if (event === 'removed') {
+      sessionCache.delete(key);
+      return;
+    }
+    if (data.user_id != null && data.is_shared !== undefined) {
+      setSessionCacheEntry(sessionCache, key, {
+        id: data.id,
+        user_id: data.user_id,
+        is_shared: data.is_shared ? 1 : 0,
+      });
+      return;
+    }
+    const existing = sessionCache.get(key);
+    if (existing && data.is_shared !== undefined) {
+      setSessionCacheEntry(sessionCache, key, {
+        ...existing,
+        is_shared: data.is_shared ? 1 : 0,
+      });
+      return;
+    }
+    sessionCache.delete(key);
+  }
+
   app.use('sse', new AbortableSseService(), { methods: ['find'] });
   app.service('sse').hooks({
     before: {
@@ -102,29 +156,28 @@ export function registerFeathersRealtime(app) {
 
   for (const event of CRUD_EVENTS) {
     app.service('sessions').publish(event, (data) => {
+      syncSessionCacheOnCrud(event, data);
       const channel = channelsForOwnedOrShared(app, data);
       if (!channel) return null;
       return channel.send(sessionPublishPayload(data));
     });
 
-    app
-      .service('messages')
-      .publish(event, async (data) => channelsForSessionId(app, data?.session_id));
+    app.service('messages').publish(event, async (data) => channelsForSessionId(data?.session_id));
 
     app.service('agents').publish(event, async (data) => {
       if (!data?.session_id) return null;
-      return channelsForSessionId(app, data.session_id);
+      return channelsForSessionId(data.session_id);
     });
 
     app.service('tasks').publish(event, async (data) => {
       if (!data?.session_id) return null;
-      return channelsForSessionId(app, data.session_id);
+      return channelsForSessionId(data.session_id);
     });
 
     app.service('repos').publish(event, () => app.channel('authenticated'));
 
     app.service('queued-messages').publish(event, async (data) => {
-      if (data?.session_id) return channelsForSessionId(app, data.session_id);
+      if (data?.session_id) return channelsForSessionId(data.session_id);
       return channelForUserId(app, data?.user_id);
     });
 
@@ -137,34 +190,34 @@ export function registerFeathersRealtime(app) {
 
     app.service('session-issues').publish(event, async (data) => {
       if (!data?.session_id) return null;
-      return channelsForSessionId(app, data.session_id);
+      return channelsForSessionId(data.session_id);
     });
 
     app.service('session-todos').publish(event, async (data) => {
       if (!data?.session_id) return null;
-      return channelsForSessionId(app, data.session_id);
+      return channelsForSessionId(data.session_id);
     });
 
     app.service('session-plans').publish(event, async (data) => {
       if (!data?.session_id) return null;
-      return channelsForSessionId(app, data.session_id);
+      return channelsForSessionId(data.session_id);
     });
 
     app.service('session-images').publish(event, async (data) => {
       if (!data?.session_id) return null;
-      return channelsForSessionId(app, data.session_id);
+      return channelsForSessionId(data.session_id);
     });
 
     app.service('session-files').publish(event, async (data) => {
       if (!data?.session_id) return null;
-      return channelsForSessionId(app, data.session_id);
+      return channelsForSessionId(data.session_id);
     });
   }
 
   for (const event of SESSION_USER_EVENTS) {
     app.service('sessions').publish(event, async (data) => {
       const sessionId = data?.session_id ?? data?.sessionId;
-      if (sessionId != null) return channelsForSessionId(app, sessionId);
+      if (sessionId != null) return channelsForSessionId(sessionId);
       return channelsForOwnedOrShared(app, data);
     });
   }
@@ -175,7 +228,7 @@ export function registerFeathersRealtime(app) {
 
   app.service('tasks').publish('log', async (data) => {
     if (!data?.session_id) return null;
-    return channelsForSessionId(app, data.session_id);
+    return channelsForSessionId(data.session_id);
   });
 
   if (app.services.integrations) {
@@ -211,7 +264,7 @@ export function registerFeathersRealtime(app) {
       app.service('agent-observers').publish(event, async (data) => {
         const sessionId = data?.observer_session_id;
         if (sessionId == null) return null;
-        return channelsForSessionId(app, sessionId);
+        return channelsForSessionId(sessionId);
       });
     }
   }

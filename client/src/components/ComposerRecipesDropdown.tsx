@@ -2,7 +2,7 @@ import { BookOpen, CircleCheck, GitPullRequest, MessageSquare, Sparkles } from '
 import type { LucideIcon } from 'lucide-react';
 import { BUILTIN_CHAT_RECIPE_IDS } from '@baguette/shared/session-chat-recipes.js';
 import LightChipDropdown from './LightChipDropdown.jsx';
-import { DROPDOWN_PANEL_CLASS } from '../utils/dropdownPanel.js';
+import { DROPDOWN_PANEL_CLASS } from '../utils/ui.js';
 
 const RECIPES_PANEL_CLASS = `min-w-[17rem] max-w-[min(100vw-2rem,22rem)] max-h-[min(24rem,70vh)] overflow-y-auto ${DROPDOWN_PANEL_CLASS} py-1`;
 

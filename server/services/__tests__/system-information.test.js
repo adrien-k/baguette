@@ -32,20 +32,20 @@ vi.mock('../../db.js', () => {
 import { getNavbarSystemInformation, getSystemInfo } from '../system-information.js';
 
 describe('getSystemInfo', () => {
-  it('returns host, deployment, and disk stats', () => {
-    const info = getSystemInfo();
+  it('returns host, deployment, and disk stats', async () => {
+    const info = await getSystemInfo();
 
     expect(info.hostname).toBeTypeOf('string');
     expect(info.cpu.count).toBeGreaterThan(0);
     expect(info.cpu.model).toBeTypeOf('string');
-    expect(info.memory.totalBytes).toBeGreaterThan(0);
-    expect(info.memory.usedBytes).toBeGreaterThanOrEqual(0);
-    expect(info.memory.freeBytes).toBeGreaterThanOrEqual(0);
+    expect(info.memory.total_bytes).toBeGreaterThan(0);
+    expect(info.memory.used_bytes).toBeGreaterThanOrEqual(0);
+    expect(info.memory.free_bytes).toBeGreaterThanOrEqual(0);
     expect(info.disk.path).toBeTypeOf('string');
-    expect(info.disk.totalBytes).toBeGreaterThan(0);
-    expect(info.disk.availableBytes).toBeLessThanOrEqual(info.disk.totalBytes);
-    expect(info.gitSha === null || typeof info.gitSha === 'string').toBe(true);
-    expect(info.containerUptimeSeconds === null || info.containerUptimeSeconds >= 0).toBe(true);
+    expect(info.disk.total_bytes).toBeGreaterThan(0);
+    expect(info.disk.available_bytes).toBeLessThanOrEqual(info.disk.total_bytes);
+    expect(info.git_sha === null || typeof info.git_sha === 'string').toBe(true);
+    expect(info.container_uptime_seconds === null || info.container_uptime_seconds >= 0).toBe(true);
   });
 });
 
@@ -55,16 +55,16 @@ describe('getNavbarSystemInformation', () => {
 
     expect(info.cpu.count).toBeGreaterThan(0);
     expect(info.cpu.model).toBeUndefined();
-    expect(info.loadAvg).toBeInstanceOf(Array);
-    expect(info.memory.totalBytes).toBeGreaterThan(0);
-    expect(info.memory.usedBytes).toBeGreaterThanOrEqual(0);
-    expect(info.memory.freeBytes).toBeUndefined();
-    expect(info.disk.totalBytes).toBeGreaterThan(0);
+    expect(info.load_avg).toBeInstanceOf(Array);
+    expect(info.memory.total_bytes).toBeGreaterThan(0);
+    expect(info.memory.used_bytes).toBeGreaterThanOrEqual(0);
+    expect(info.memory.free_bytes).toBeUndefined();
+    expect(info.disk.total_bytes).toBeGreaterThan(0);
     expect(info.disk.path).toBeUndefined();
     expect(info.usage.last_24h_cost_usd).toBe(1.25);
     expect(info.sessions.running_agents).toBe(2);
     expect(info.sessions.running_reviewers).toBe(2);
-    expect(info.gitSha).toBeUndefined();
+    expect(info.git_sha).toBeUndefined();
     expect(info.hostname).toBeUndefined();
   });
 });

@@ -5,6 +5,7 @@ import { usersService } from '../../feathers.js';
 import { apiFetch } from '../../api.js';
 import { toastError } from '../../utils/toastError.jsx';
 import { SettingsSection, SettingsTabHeader } from '../../components/SettingsSection.jsx';
+import { LoadingState } from '../../components/Spinner.jsx';
 import { ConfigList, ConfigListEmpty, ConfigListItem } from '../../components/ConfigList.jsx';
 import { ConfigAddButton, ConfigRemoveButton } from '../../components/ConfigActionButtons.jsx';
 
@@ -81,7 +82,7 @@ export default function AccountSettingsTab({ settings, refreshAuth }) {
 
   let listContent;
   if (loading) {
-    listContent = <p className="text-faint text-sm">Loading…</p>;
+    listContent = <LoadingState size="sm" className="py-2" />;
   } else if (passkeys.length === 0) {
     listContent = <ConfigListEmpty>No passkeys registered.</ConfigListEmpty>;
   } else {

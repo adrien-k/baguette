@@ -14,7 +14,15 @@ function makeFakeApp({
   sdkContextWipedHint = 0,
   getAgentSdk = () => 'fake',
   sessionMessages = [],
+  budgetState = null,
 } = {}) {
+  const budget = budgetState ?? {
+    sessionLimit: null,
+    userDailyLimit: null,
+    userMonthlyLimit: null,
+    alertPct: 80,
+    spent: 0,
+  };
   const services = new Map();
   const messagesCreated = [];
   const messagesPatched = [];
@@ -24,10 +32,14 @@ function makeFakeApp({
   const emitted = [];
 
   const mockDb = (table) => {
-    const state = { conds: null };
+    const state = { conds: null, summed: false };
     const builder = {
       where(conds) {
-        state.conds = conds;
+        if (conds && typeof conds === 'object') state.conds = conds;
+        return builder;
+      },
+      sum() {
+        state.summed = true;
         return builder;
       },
       whereNot() {
@@ -58,8 +70,17 @@ function makeFakeApp({
         return Promise.resolve([]).then(resolve, reject);
       },
       first: async () => {
+        if (table === 'usage' && state.summed) {
+          return { spent: budget.spent ?? 0 };
+        }
         if (table === 'users') {
-          return { id: state.conds?.id ?? 10, owner: 1 };
+          return {
+            id: state.conds?.id ?? 10,
+            owner: 1,
+            budget_alert_pct: budget.alertPct ?? 80,
+            daily_budget_usd: budget.userDailyLimit ?? null,
+            monthly_budget_usd: budget.userMonthlyLimit ?? null,
+          };
         }
         if (table === 'sessions') {
           return {
@@ -67,6 +88,8 @@ function makeFakeApp({
             user_id: 10,
             status: 'running',
             session_path: null,
+            loop_id: budget.loopId ?? null,
+            max_budget_usd: budget.sessionLimit ?? null,
           };
         }
         if (table === 'agents') {
@@ -145,7 +168,16 @@ function makeFakeApp({
     services: {},
   };
 
-  return { app, messagesCreated, messagesPatched, agentsPatched, dbUpdates, usageCreated, emitted };
+  return {
+    app,
+    messagesCreated,
+    messagesPatched,
+    agentsPatched,
+    dbUpdates,
+    usageCreated,
+    emitted,
+    budget,
+  };
 }
 
 describe('GenericAgentService', () => {
@@ -226,6 +258,95 @@ describe('GenericAgentService', () => {
     );
     expect(usageCreated.length).toBe(1);
     expect(usageCreated[0].total_tokens).toBe(15);
+  });
+
+  function userTurn(id) {
+    return {
+      id,
+      session_id: 1,
+      agent_id: 2,
+      turn_id: id,
+      type: 'user',
+      agent_sdk: 'fake',
+      agent_config_id: 5,
+      model: 'fake-model',
+      message_json: JSON.stringify({
+        type: 'user',
+        subtype: 'human',
+        message: { role: 'user', content: 'Say hello' },
+      }),
+    };
+  }
+
+  it('stops before the driver when a USD budget is spent and resumes after the cap is raised', async () => {
+    const budget = {
+      sessionLimit: 1,
+      userDailyLimit: null,
+      userMonthlyLimit: null,
+      alertPct: 80,
+      spent: 5,
+    };
+    const { app, agentsPatched, emitted } = makeFakeApp({ budgetState: budget });
+    const createDriver = vi.fn(() => fakeDriver);
+    const service = new GenericAgentService({
+      key: 'fake',
+      label: 'Fake',
+      servicePath: 'fake-agent',
+      createDriver,
+    });
+    service.setup(app);
+
+    await service.handleMessageCreated(userTurn(60));
+    await vi.waitFor(() => {
+      expect(agentsPatched.some((patch) => patch.patch.status === 'failed')).toBe(true);
+    });
+    expect(createDriver).not.toHaveBeenCalled();
+    expect(fakeDriver.start).not.toHaveBeenCalled();
+    expect(fakeDriver.prompt).not.toHaveBeenCalled();
+    expect(emitted.some((event) => event.event === 'budget:alert')).toBe(true);
+    expect(emitted.find((event) => event.event === 'budget:alert').payload).toEqual(
+      expect.objectContaining({
+        session_id: 1,
+        level: 'exceeded',
+        code: 'budget_exceeded',
+        session_spent_usd: 5,
+        session_limit_usd: 1,
+      })
+    );
+
+    budget.sessionLimit = 20;
+    await service.handleMessageCreated(userTurn(61));
+    await vi.waitFor(() => {
+      expect(fakeDriver.prompt).toHaveBeenCalledTimes(1);
+    });
+    expect(createDriver).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops before the driver when the user daily cap is spent', async () => {
+    const { app, agentsPatched } = makeFakeApp({
+      budgetState: {
+        sessionLimit: null,
+        userDailyLimit: 2,
+        userMonthlyLimit: null,
+        spent: 3,
+      },
+    });
+    const createDriver = vi.fn(() => fakeDriver);
+    const service = new GenericAgentService({
+      key: 'fake',
+      label: 'Fake',
+      servicePath: 'fake-agent',
+      createDriver,
+    });
+    service.setup(app);
+
+    await service.handleMessageCreated(userTurn(62));
+    await vi.waitFor(() => {
+      expect(agentsPatched.some((patch) => patch.patch.status === 'failed')).toBe(true);
+    });
+    expect(createDriver).not.toHaveBeenCalled();
+    expect(fakeDriver.start).not.toHaveBeenCalled();
+    expect(fakeDriver.prompt).not.toHaveBeenCalled();
   });
 
   it('delegates completeText to driver and returns empty string if unsupported', async () => {

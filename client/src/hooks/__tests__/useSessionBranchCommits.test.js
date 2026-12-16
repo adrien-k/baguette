@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 
 const mocks = vi.hoisted(() => {
   const deferred = () => {
@@ -56,6 +56,7 @@ vi.mock('../../feathers.js', () => ({ sessionsService: mocks.sessions }));
 vi.mock('../../utils/toastError.jsx', () => ({ toastFeathersError: vi.fn() }));
 
 import { toastFeathersError } from '../../utils/toastError.jsx';
+import { createTestQueryClient, makeQueryClientWrapper } from '../../queries/testUtils.jsx';
 import { useSessionBranchCommits } from '../useSessionBranchCommits.js';
 
 const SESSION = { id: 5 };
@@ -66,6 +67,7 @@ function renderCommits({ session, enabled }) {
     ({ sessionArg, enabledArg }) => useSessionBranchCommits(sessionArg, enabledArg),
     {
       initialProps: { sessionArg: session, enabledArg: enabled },
+      wrapper: makeQueryClientWrapper(createTestQueryClient()),
     }
   );
 }
@@ -95,7 +97,7 @@ describe('useSessionBranchCommits', () => {
     await act(async () => {
       mocks.sessions.branchCommits.queue[0].resolve({ commits: [{ sha: 'abc' }] });
     });
-    expect(result.current.commits).toEqual([{ sha: 'abc' }]);
+    await waitFor(() => expect(result.current.commits).toEqual([{ sha: 'abc' }]));
     expect(result.current.loading).toBe(false);
   });
 
@@ -113,7 +115,7 @@ describe('useSessionBranchCommits', () => {
     await act(async () => {
       mocks.sessions.branchCommits.queue[0].resolve({ commits: [{ sha: '5.1' }] });
     });
-    expect(result.current.commits).toEqual([{ sha: '5.1' }]);
+    await waitFor(() => expect(result.current.commits).toEqual([{ sha: '5.1' }]));
 
     rerender({ sessionArg: { id: 9 }, enabledArg: true });
     expect(result.current.commits).toBeUndefined();
@@ -131,7 +133,7 @@ describe('useSessionBranchCommits', () => {
     await act(async () => {
       mocks.sessions.branchCommits.queue[1].resolve({ commits: [{ sha: '9.1' }] });
     });
-    expect(result.current.commits).toEqual([{ sha: '9.1' }]);
+    await waitFor(() => expect(result.current.commits).toEqual([{ sha: '9.1' }]));
     expect(result.current.loading).toBe(false);
   });
 
@@ -141,6 +143,7 @@ describe('useSessionBranchCommits', () => {
     await act(async () => {
       mocks.sessions.branchCommits.queue[0].resolve({ commits: [] });
     });
+    await waitFor(() => expect(result.current.commits).toEqual([]));
     expect(mocks.sessions.branchCommits).toHaveBeenCalledTimes(1);
 
     await act(async () => {
@@ -168,7 +171,9 @@ describe('useSessionBranchCommits', () => {
     await act(async () => {
       mocks.sessions.branchCommits.queue[0].reject(new Error('boom'));
     });
-    expect(toastFeathersError).toHaveBeenCalledWith('Failed to load commits', expect.anything());
+    await waitFor(() =>
+      expect(toastFeathersError).toHaveBeenCalledWith('Failed to load commits', expect.anything())
+    );
     expect(result.current.commits).toEqual([]);
     expect(result.current.loading).toBe(false);
   });

@@ -73,8 +73,9 @@ export default function ChatWorkSummary({
   const autoExpanded = inProgress || awaitingApproval;
   const [userOverride, setUserOverride] = useState<'collapsed' | 'expanded' | null>(null);
   const prevActiveRef = useRef(autoExpanded);
-  const expanded =
-    userOverride === 'expanded' ? true : userOverride === 'collapsed' ? false : autoExpanded;
+  let expanded = autoExpanded;
+  if (userOverride === 'expanded') expanded = true;
+  else if (userOverride === 'collapsed') expanded = false;
 
   useEffect(() => {
     const wasActive = prevActiveRef.current;

@@ -26,3 +26,24 @@ export function applyIssueEventToRows(rows, issue, event) {
   }
   return sortIssuesBySeverity(rows.map((i) => (i.id === issue.id ? issue : i)));
 }
+
+/**
+ * Closed-issue list (review panel). Closed patches append; anything that is
+ * no longer closed, and removals, drop the row.
+ *
+ * @param {object[]} rows
+ * @param {object} issue
+ * @param {'created'|'patched'|'updated'|'removed'} event
+ */
+export function applyClosedIssueEvent(rows, issue, event) {
+  if (!Array.isArray(rows) || !issue?.id) return rows;
+  if (event === 'removed' || issue.status !== 'closed') {
+    const next = rows.filter((row) => row.id !== issue.id);
+    return next.length === rows.length ? rows : next;
+  }
+  const exists = rows.some((row) => row.id === issue.id);
+  if (!exists) return sortIssuesBySeverity([...rows, issue]);
+  return sortIssuesBySeverity(
+    rows.map((row) => (row.id === issue.id ? { ...row, ...issue } : row))
+  );
+}

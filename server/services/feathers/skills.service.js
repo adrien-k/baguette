@@ -2,7 +2,7 @@ import { KnexService } from '@feathersjs/knex';
 import { BadRequest, NotFound } from 'feathers/errors';
 import { resolveDataDirRelativePath } from '../../config.js';
 import { listSkillEntries, readSkillByLabel } from '../skill-resolution.js';
-import { requireUser, scopeByUser, only } from './hooks.js';
+import { requireUser, scopeByUser, only, requireOwnRecord } from './hooks.js';
 
 const LABEL_MAX = 120;
 const DESCRIPTION_MAX = 2000;
@@ -107,16 +107,15 @@ async function assertUniqueLabel(context) {
   return context;
 }
 
+const requireOwnedSkill = requireOwnRecord({
+  table: 'skills',
+  notFoundMessage: 'Skill not found',
+  allowInternal: false,
+});
+
 async function requireOwnSkill(context) {
-  const userId = context.params.user?.id;
-  if (userId == null) throw new BadRequest('Not authenticated');
-  const row = await context.app
-    .get('db')('skills')
-    .where({ id: context.id, user_id: userId })
-    .first();
-  if (!row) throw new NotFound('Skill not found');
-  delete context.params.knex;
-  return context;
+  if (context.params.user?.id == null) throw new BadRequest('Not authenticated');
+  return requireOwnedSkill(context);
 }
 
 export function registerSkillsService(app, path = 'skills') {

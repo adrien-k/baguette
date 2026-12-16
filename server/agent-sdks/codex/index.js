@@ -6,6 +6,7 @@ import { registerGenericAgentService } from '../generic-agent-service.ts';
 import { toolListToCodexMcpTools } from './adapt-tools.js';
 import { createCodexDriver } from './driver.ts';
 import { CODEX_AGENT_SDK_KEY, CODEX_AGENT_SDK_LABEL, CODEX_AGENT_SERVICE_PATH } from './meta.js';
+import { registerCodexLoginService } from './codex-login.service.js';
 
 /**
  * Codex agent SDK plugin (contract: `agent-sdks/registry.js`).
@@ -17,6 +18,7 @@ export const codexAgentSdkPlugin = {
   servicePath: CODEX_AGENT_SERVICE_PATH,
 
   supportsModelParams: true,
+  supportsUnboundModelListing: true,
   requiresModelParamsOnTurn: false,
   usesAgentPricingTable: true,
   storedSessionIdColumn: 'codex_session_id',
@@ -34,6 +36,10 @@ export const codexAgentSdkPlugin = {
 
 The server runs [\`@agentclientprotocol/codex-acp\`](https://github.com/agentclientprotocol/codex-acp) (\`codex-acp\` on \`PATH\`, or \`CODEX_ACP_BIN\` in Extra env). Alternatively paste an OpenAI API key — it is passed to the adapter as \`CODEX_API_KEY\`. Set \`CODEX_PATH\` in Extra env to point at a specific \`codex\` binary, or \`CODEX_HOME\` to override the per-user auth directory.`,
     },
+  },
+
+  registerServices(app) {
+    registerCodexLoginService(app);
   },
 
   register(app, { servicePath } = {}) {

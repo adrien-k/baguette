@@ -1,11 +1,11 @@
-import {
-  CLAUDE_AGENT_SDK_KEY,
-  CLAUDE_AGENT_SDK_LABEL,
-  CLAUDE_AGENT_SERVICE_PATH,
-} from '../agent-sdks/claude/meta.js';
-import { CURSOR_AGENT_SDK_KEY } from '../agent-sdks/cursor/meta.js';
 import { registerAgentSdk } from '../agent-sdks/registry.js';
 import { registerAgentConfigsService } from '../services/feathers/agent-configs.service.js';
+
+/** Mirrors plugin meta keys without importing an SDK folder from outside `agent-sdks/`. */
+const CLAUDE_AGENT_SDK_KEY = 'claude';
+const CLAUDE_AGENT_SDK_LABEL = 'Claude';
+const CLAUDE_AGENT_SERVICE_PATH = 'claude-agent';
+const CURSOR_AGENT_SDK_KEY = 'cursor';
 
 /** Mount `agent-configs` when the test app does not already have it (SDK registry + dispatch). */
 export function mountAgentConfigs(app) {

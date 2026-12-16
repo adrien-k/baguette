@@ -46,11 +46,13 @@ function browserTimezone() {
 /** Recurrence a brand-new loop starts from, or the stored one when editing. */
 export function scheduleFromLoop(loop) {
   const scheduleType = loop?.schedule_type ?? 'interval';
-  let timeOfDay;
+  let timeOfDay = '09:00';
   if (scheduleType === 'interval') {
-    timeOfDay = loop ? (loop.time_of_day ? loop.time_of_day.slice(0, 5) : '') : '00:00';
-  } else {
-    timeOfDay = loop?.time_of_day ? loop.time_of_day.slice(0, 5) : '09:00';
+    if (!loop) timeOfDay = '00:00';
+    else if (loop.time_of_day) timeOfDay = loop.time_of_day.slice(0, 5);
+    else timeOfDay = '';
+  } else if (loop?.time_of_day) {
+    timeOfDay = loop.time_of_day.slice(0, 5);
   }
   return {
     schedule_type: scheduleType,

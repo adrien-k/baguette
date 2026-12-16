@@ -19,6 +19,36 @@ export const sessionKeys = {
   detail: (id) => ['sessions', 'detail', idPart(id)],
   /** Live issue/task counts overlay for one session detail. */
   counts: (id) => ['sessions', 'counts', idPart(id)],
+  /** Branch or single-commit diff text. `refreshNonce` forces a new fetch. */
+  diff: (id, commit = 'all', file = '', refreshNonce = 0) => [
+    'sessions',
+    'diff',
+    idPart(id),
+    commit || 'all',
+    file ?? '',
+    refreshNonce,
+  ],
+  /** Changed files vs base, or vs one commit when `commitSha` is set. */
+  changedFiles: (id, commitSha = null) => {
+    const key = ['sessions', 'changed-files', idPart(id)];
+    if (commitSha) key.push(String(commitSha));
+    return key;
+  },
+  /** Commits on the session branch vs its base. */
+  branchCommits: (id) => ['sessions', 'branch-commits', idPart(id)],
+  /** Unpushed commit count for the push badge. */
+  commitsToPush: (id) => ['sessions', 'commits-to-push', idPart(id)],
+  /** `.baguette.yaml` tasks for the session task panel. */
+  configCommands: (id) => ['sessions', 'config-commands', idPart(id)],
+  /** Composer recipes (built-in + repo custom) for one agent type. */
+  chatRecipes: (id, agentType = 'builder') => [
+    'sessions',
+    'chat-recipes',
+    idPart(id),
+    agentType ?? 'builder',
+  ],
+  /** Standalone description-page projection. */
+  description: (id) => ['sessions', 'description', idPart(id)],
 };
 
 export const messageKeys = {
@@ -29,6 +59,10 @@ export const messageKeys = {
 
 export const repoKeys = {
   all: ['repos'],
+  /** User-visible repo list (`repos.find`). */
+  list: () => ['repos', 'list'],
+  /** Every repo registered on the instance (settings admin list). */
+  allRegistered: () => ['repos', 'all-registered'],
 };
 
 export const taskKeys = {
@@ -62,6 +96,46 @@ export const agentModelPresetKeys = {
 export const sessionIssueKeys = {
   all: ['session-issues'],
   session: (sessionId) => ['session-issues', idPart(sessionId)],
+  /** Closed-issue rows loaded when the review section is expanded. */
+  closed: (sessionId) => ['session-issues', idPart(sessionId), 'closed'],
+  /** `$limit: 0` total for closed issues. */
+  closedCount: (sessionId) => ['session-issues', idPart(sessionId), 'closed-count'],
+};
+
+/** Agents belonging to one session (full rows, not the session-detail summary). */
+export const agentKeys = {
+  all: ['agents'],
+  list: (sessionId) => ['agents', 'list', idPart(sessionId)],
+};
+
+/** Account agent configurations (SDK connections). */
+export const agentConfigKeys = {
+  all: ['agent-configs'],
+  list: () => ['agent-configs', 'list'],
+};
+
+/** Composer queue for one session, oldest first. */
+export const queuedMessageKeys = {
+  all: ['queued-messages'],
+  session: (sessionId) => ['queued-messages', idPart(sessionId)],
+};
+
+/** SDK plugin metadata from `agent-configs.getSdkMetas`. */
+export const sdkMetaKeys = {
+  all: ['sdk-metas'],
+  list: () => ['sdk-metas', 'list'],
+};
+
+/** Host system-information snapshot for the navbar. */
+export const liveMetricsKeys = {
+  all: ['live-metrics'],
+};
+
+/** Usage-service active agent rows. */
+export const activeAgentKeys = {
+  all: ['active-agents'],
+  /** @param {number|string|null} userId */
+  list: (userId = null) => ['active-agents', 'list', idPart(userId)],
 };
 
 export const sessionPlanKeys = {
@@ -91,6 +165,17 @@ export const sessionUsageKeys = {
   session: (sessionId) => ['session-usage', idPart(sessionId)],
 };
 
+/** Usage-service drilldowns and spend-budget snapshots. */
+export const usageKeys = {
+  all: ['usage'],
+  /** @param {{ session_id?: number|string|null, user_id?: number|string|null, loop_id?: number|string|null }} filter */
+  budgetStatus: (filter) => ['usage', 'budget-status', filter ?? {}],
+  /** @param {object} filter usage page filters */
+  topSessions: (filter) => ['usage', 'top-sessions', filter ?? {}],
+  /** @param {object} filter usage page filters */
+  byLoop: (filter) => ['usage', 'by-loop', filter ?? {}],
+};
+
 export const subscriptionLimitsKeys = {
   all: ['subscription-limits'],
   provider: (agentSdk, agentConfigId) => [
@@ -102,6 +187,14 @@ export const subscriptionLimitsKeys = {
 
 export const systemInfoKeys = {
   all: ['system-info'],
+};
+
+/** Admin storage breakdown and retention on `/system`. */
+export const systemMaintenanceKeys = {
+  all: ['system-maintenance'],
+  retention: () => ['system-maintenance', 'retention'],
+  /** @param {number} [refreshNonce] bumps when the admin asks for a fresh scan */
+  breakdown: (refreshNonce = 0) => ['system-maintenance', 'breakdown', refreshNonce],
 };
 
 export const usageModelPricingKeys = {

@@ -1,64 +1,32 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { agentConfigsService } from '../feathers.js';
+import { sdkMetaKeys } from '../queries/keys.js';
 import { isMockAgentSdkEnabled } from '@baguette/shared/mock-agent-sdk.js';
 
-/** @typedef {{ key: string, label: string, supportsModelParams?: boolean, usesAgentPricingTable?: boolean, appliesUserModelPrefs?: boolean, requiresModelParamsOnTurn?: boolean, credentialSchema?: object | null }} SdkMeta */
+/** @typedef {{ key: string, label: string, supportsModelParams?: boolean, supportsUnboundModelListing?: boolean, usesAgentPricingTable?: boolean, appliesUserModelPrefs?: boolean, requiresModelParamsOnTurn?: boolean, credentialSchema?: object | null }} SdkMeta */
 
-/** @type {SdkMeta[] | null} */
-let cached = null;
-/** @type {Promise<SdkMeta[]> | null} */
-let inflight = null;
-
-function loadSdkMetas() {
-  if (cached) return Promise.resolve(cached);
-  if (!inflight) {
-    inflight = agentConfigsService
-      .getSdkMetas()
-      .then((rows) => {
-        const list = Array.isArray(rows) ? rows : [];
-        cached = list;
-        return list;
-      })
-      .finally(() => {
-        inflight = null;
-      });
-  }
-  return inflight;
-}
+const EMPTY_METAS = [];
 
 /**
  * JSON-serializable SDK plugin metas from `agent-configs.getSdkMetas()`.
  * Mock is omitted from `pickerMetas` unless `isMockAgentSdkEnabled()`.
  */
 export function useSdkMetas() {
-  const [metas, setMetas] = useState(cached ?? []);
-  const [loading, setLoading] = useState(!cached);
-  const [error, setError] = useState(null);
+  const query = useQuery({
+    queryKey: sdkMetaKeys.list(),
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      const rows = await agentConfigsService.getSdkMetas();
+      return Array.isArray(rows) ? rows : EMPTY_METAS;
+    },
+  });
 
-  useEffect(() => {
-    let cancelled = false;
-    loadSdkMetas()
-      .then((list) => {
-        if (cancelled) return;
-        setMetas(list);
-        setError(null);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setMetas([]);
-        setError(err);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const byKey = useMemo(() => Object.fromEntries(metas.map((m) => [m.key, m])), [metas]);
+  const metas = query.data ?? EMPTY_METAS;
+  const byKey = useMemo(() => Object.fromEntries(metas.map((meta) => [meta.key, meta])), [metas]);
   const pickerMetas = useMemo(
-    () => metas.filter((m) => m.key !== 'mock' || isMockAgentSdkEnabled()),
+    () => metas.filter((meta) => meta.key !== 'mock' || isMockAgentSdkEnabled()),
     [metas]
   );
   const getMeta = useCallback((key) => (key ? (byKey[key] ?? null) : null), [byKey]);
@@ -66,8 +34,8 @@ export function useSdkMetas() {
   return {
     metas,
     pickerMetas,
-    loading,
-    error,
+    loading: query.isPending,
+    error: query.error ?? null,
     getMeta,
   };
 }

@@ -1,4 +1,5 @@
 import { AlertTriangle, ArrowUpToLine } from 'lucide-react';
+import { Spinner } from '../Spinner.jsx';
 import { useGetSession } from '../../hooks/useGetSession.js';
 import { useGetRepos } from '../../hooks/useGetRepos.js';
 import { parseAgentFixedPushBranches } from '../../../../shared/agent-fixed-push-branches.js';
@@ -11,6 +12,12 @@ import {
   resolveGitPushBranches,
 } from './gitPushCardHelpers.js';
 import { useGitPushApprovalOutcome } from './useGitPushApprovalOutcome.js';
+
+function gitPushBorderClass(failed: boolean, isError: boolean, force: 'lease' | 'force' | null) {
+  if (failed || isError) return 'border-danger/60';
+  if (force) return 'border-warning/50';
+  return 'border-info/50';
+}
 
 const FORCE_LABEL: Record<string, string> = {
   lease: '--force-with-lease',
@@ -143,9 +150,7 @@ export default function GitPushToolBlock({
 
   return (
     <div
-      className={`bg-inset/50 rounded-lg border overflow-hidden ${
-        failed || isError ? 'border-danger/60' : force ? 'border-warning/50' : 'border-info/50'
-      }`}
+      className={`bg-inset/50 rounded-lg border overflow-hidden ${gitPushBorderClass(failed, isError, force)}`}
     >
       <div className="flex items-center gap-2 px-3 sm:px-4 py-2 min-w-0">
         <ArrowUpToLine className="w-3.5 h-3.5 text-accent shrink-0" />
@@ -170,9 +175,7 @@ export default function GitPushToolBlock({
             pushed
           </span>
         )}
-        {showPushSpinner && (
-          <div className="w-3.5 h-3.5 border border-strong border-t-zinc-400 rounded-full animate-spin shrink-0" />
-        )}
+        {showPushSpinner && <Spinner size="sm" />}
       </div>
       <div className="px-3 sm:px-4 py-3 border-t border-line text-xs space-y-2">
         <div className="flex flex-wrap items-center gap-2 min-w-0 font-mono">

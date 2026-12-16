@@ -27,13 +27,13 @@
     "access": "public"
   },
   "scripts": {
-    "dev": "concurrently \"VITE_SERVER_ENABLED=true npm run dev:server\" \"npm run dev:client\"",
+    "dev": "concurrently \"VITE_SERVER_ENABLED=true \\\"$npm_execpath\\\" run dev:server\" \"\\\"$npm_execpath\\\" run dev:client\"",
     "dev:server": "NODE_ENV=development node --experimental-strip-types --watch server/index.js",
     "dev:client": "vite --config client/vite.config.js",
     "build": "vite build --config client/vite.config.js",
     "build:server": "node scripts/build-server.mjs",
-    "build:all": "npm run build && npm run build:server",
-    "build:client": "npm run build",
+    "build:all": "\"$npm_execpath\" run build && \"$npm_execpath\" run build:server",
+    "build:client": "\"$npm_execpath\" run build",
     "preview:client": "vite preview --config client/vite.config.js",
     "gen-icons": "node client/scripts/gen-icons.mjs",
     "start": "NODE_ENV=production node scripts/start-server.mjs",
@@ -53,7 +53,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "fix": "\"$npm_execpath\" run lint:fix && \"$npm_execpath\" run format",
-    "prepublishOnly": "npm run build:all",
+    "prepublishOnly": "\"$npm_execpath\" run build:all",
     "prepare": "husky || true"
   },
   "lint-staged": {
@@ -69,22 +69,45 @@
     "unrs-resolver@1.12.2": true
   },
   "overrides": {
-    "@hono/node-server": "^2.1.6",
+    "@earendil-works/pi-coding-agent": {
+      "undici": "^8.12.2"
+    },
     "@emoji-mart/react": {
       "react": "$react",
       "react-dom": "$react-dom"
     },
+    "@hono/node-server": "^2.1.6",
+    "@modelcontextprotocol/sdk@<1.32.0": "^1.32.0",
+    "@vitest/mocker@>=2.1.0-beta.7 <4.1.12": "^4.1.12",
+    "body-parser@<1.20.9": "^1.20.9",
+    "body-parser@>=2.0.0 <2.4.0": "^2.4.0",
+    "brace-expansion@<1.1.21": "^1.1.21",
+    "brace-expansion@>=2.0.0 <2.1.7": "^2.1.7",
+    "brace-expansion@>=4.0.0 <5.0.12": "^5.0.12",
+    "dompurify@<=3.4.16": "^3.4.17",
+    "fast-copy@>=4.0.0 <4.1.0": "^4.1.0",
     "fast-uri": "^3.1.9",
-    "glob": "^13.0.7",
+    "fast-uri@>=3.0.0 <3.1.9": "^3.1.9",
+    "glob": "^14.0.2",
     "hono": "^4.13.16",
+    "hono@<4.13.16": "^4.13.16",
     "ip-address": "^10.7.4",
-    "@earendil-works/pi-coding-agent": {
-      "undici": "^8.12.2"
-    },
+    "ip-address@<=10.7.3": "^10.7.4",
+    "js-yaml@>=4.0.0 <4.3.2": "^4.3.2",
+    "js-yaml@>=5.0.0 <=5.4.0": "^5.4.1",
+    "katex@>=0.11.0 <0.18.2": "^0.18.2",
+    "lodash-es@>=4.0.0 <=4.17.23": "^4.18.1",
     "minimatch": "^11.0.1",
+    "minimatch@>=7.0.0 <11.0.1": "^11.0.1",
+    "proxy-addr@>=1.1.0 <2.0.8": "^2.0.8",
     "qs": "^6.17.1",
+    "qs@6.16.0": "6.17.1",
+    "serialize-javascript@<7.1.3": "^7.1.3",
     "undici": "^8.12.2",
-    "zod": "$zod"
+    "undici@>=8.0.0 <8.12.2": "^8.12.2",
+    "vitest@>=2.1.0 <4.1.11": "^4.1.11",
+    "zod": "$zod",
+    "zod@<4.6.6": "^4.6.6"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^2.8.0",
@@ -100,19 +123,20 @@
     "@simplewebauthn/server": "^14.0.3",
     "better-sqlite3": "13.0.3",
     "cookie": "^2.0.1",
-    "cookie-parser": "latest",
-    "cookie-signature": "latest",
-    "dotenv": "latest",
-    "ejs": "latest",
+    "cookie-parser": "^1.4.7",
+    "cookie-signature": "^1.2.2",
+    "dotenv": "^18.0.10",
+    "ejs": "^7.0.2",
     "express": "^4.22.3",
     "feathers": "6.0.0-pre.11",
     "geoip-country": "^5.0.202610310241",
     "js-yaml": "^5.5.0",
-    "knex": "latest",
+    "knex": "^3.3.0",
     "pino": "^10.3.1",
     "pino-pretty": "^13.1.3",
     "typebox": "1.3.27",
-    "ws": "latest"
+    "ws": "^8.23.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
@@ -121,7 +145,7 @@
     "@playwright/test": "^1.55.0",
     "@resvg/resvg-js": "^2.6.2",
     "@simplewebauthn/browser": "^14.0.0",
-    "@tailwindcss/vite": "latest",
+    "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.107.1",
     "@tanstack/react-query-devtools": "^5.107.1",
     "@testing-library/react": "^16.3.3",
@@ -130,7 +154,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.1.4",
     "ansi-to-html": "^0.7.2",
-    "concurrently": "latest",
+    "concurrently": "^10.0.7",
     "diff": "^9.0.0",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
@@ -154,14 +178,13 @@
     "react-hot-toast": "^2.6.0",
     "react-markdown": "^10.1.0",
     "react-qr-code": "^2.2.0",
-    "react-router-dom": "latest",
+    "react-router-dom": "^7.18.6",
     "remark-gfm": "^4.0.1",
-    "tailwindcss": "latest",
+    "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.71.0",
-    "vite": "latest",
+    "vite": "^8.3.8",
     "vite-plugin-pwa": "^1.3.0",
-    "vitest": "^4.1.12",
-    "zod": "^4.6.7"
+    "vitest": "^4.1.12"
   }
 }

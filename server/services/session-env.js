@@ -10,6 +10,7 @@ import {
   resolveConfigSessionBlock,
 } from './baguette-config.js';
 import { getPreviewHost, getServicePreviewHost } from './preview.js';
+import { decrypt } from '../lib/encrypt.js';
 
 const SERVER_ONLY_ENV_KEYS = [
   'NODE_ENV',
@@ -19,6 +20,10 @@ const SERVER_ONLY_ENV_KEYS = [
   'AUTH_GITHUB_APP_SLUG',
   'DATA_DIR',
   'PUBLIC_HOST',
+  'BOOTSTRAP_PASSWORD',
+  'SLACK_BOT_TOKEN',
+  'SLACK_APP_TOKEN',
+  'DEV_USER_GH_KEY',
 ];
 
 export function stripServerEnv(env) {
@@ -27,13 +32,26 @@ export function stripServerEnv(env) {
   return result;
 }
 
+function decryptSecretValue(valueEncrypted) {
+  if (!valueEncrypted) return '';
+  try {
+    return decrypt(valueEncrypted);
+  } catch {
+    return '';
+  }
+}
+
 export async function loadSecretsForUser(db, userId) {
-  const globalRows = await db('secrets').whereNull('user_id').select('key', 'value');
-  const secrets = Object.fromEntries(globalRows.map((r) => [r.key, r.value]));
+  const globalRows = await db('secrets').whereNull('user_id').select('key', 'value_encrypted');
+  const secrets = Object.fromEntries(
+    globalRows.map((r) => [r.key, decryptSecretValue(r.value_encrypted)])
+  );
   if (userId) {
-    const personalRows = await db('secrets').where({ user_id: userId }).select('key', 'value');
+    const personalRows = await db('secrets')
+      .where({ user_id: userId })
+      .select('key', 'value_encrypted');
     for (const row of personalRows) {
-      secrets[row.key] = row.value;
+      secrets[row.key] = decryptSecretValue(row.value_encrypted);
     }
   }
   return secrets;

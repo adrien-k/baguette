@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Spinner } from '../Spinner.jsx';
 import { mcpServersService } from '../../feathers.js';
 import { GHOST_BUTTON_CLASS } from '../../utils/buttonStyles.js';
 import { parseMcpJsonResult } from '../../utils/parseMcpJsonResult.ts';
@@ -82,9 +83,7 @@ export default function ConfigureMcpServerBlock({
             error
           </span>
         )}
-        {running ? (
-          <div className="w-3.5 h-3.5 border border-strong border-t-zinc-400 rounded-full animate-spin shrink-0" />
-        ) : null}
+        {running ? <Spinner size="sm" /> : null}
       </div>
       <div className="px-3 sm:px-4 py-3 border-t border-line text-xs space-y-2">
         <div className="flex flex-wrap items-baseline gap-2 min-w-0">

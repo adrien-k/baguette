@@ -1,13 +1,23 @@
 import { useMemo, useState } from 'react';
 import { BookOpen, ChevronDown } from 'lucide-react';
 import AnchoredMenu from './AnchoredMenu.jsx';
-import { DROPDOWN_PANEL_CLASS } from '../utils/dropdownPanel.js';
-import { INPUT_CLASS } from '../utils/ui.js';
+import { DROPDOWN_PANEL_CLASS, INPUT_CLASS } from '../utils/ui.js';
+
+function skillPreloadSummary(count, selected) {
+  if (count === 0) return <span className="text-faint">Select skills to preload</span>;
+  if (count === 1) return <span className="text-fg">{selected[0]}</span>;
+  return (
+    <span className="text-fg">
+      <span className="font-medium">{count}</span>
+      <span className="text-secondary"> skills selected</span>
+    </span>
+  );
+}
 
 /**
  * Multi-select dropdown for preloading skills onto a session or loop.
  */
-export default function SkillPreloadSelect({ skills, value, onChange, disabled = false }) {
+export default function SkillPreloadSelect({ skills, value, onChange, disabled = false, id }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState('');
 
@@ -48,6 +58,7 @@ export default function SkillPreloadSelect({ skills, value, onChange, disabled =
       reference={({ ref, referenceProps }) => (
         <button
           type="button"
+          id={id}
           ref={ref}
           disabled={panelDisabled}
           aria-expanded={open}
@@ -72,18 +83,7 @@ export default function SkillPreloadSelect({ skills, value, onChange, disabled =
               <BookOpen className="h-4 w-4" aria-hidden />
             )}
           </span>
-          <span className="min-w-0 flex-1 truncate">
-            {count === 0 ? (
-              <span className="text-faint">Select skills to preload</span>
-            ) : count === 1 ? (
-              <span className="text-fg">{selected[0]}</span>
-            ) : (
-              <span className="text-fg">
-                <span className="font-medium">{count}</span>
-                <span className="text-secondary"> skills selected</span>
-              </span>
-            )}
-          </span>
+          <span className="min-w-0 flex-1 truncate">{skillPreloadSummary(count, selected)}</span>
           <ChevronDown
             className={`h-4 w-4 shrink-0 text-faint transition-transform ${open ? 'rotate-180' : ''}`}
             aria-hidden

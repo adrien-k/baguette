@@ -6,34 +6,18 @@
  */
 import logger from '../../logger.js';
 import { applyCreateSessionApproval } from '../create-session-approval.js';
+import { createPendingPromptStore } from '../messaging/pending-prompt-store.js';
+import {
+  describeCreateSessionOutcome,
+  formatCreateSessionApprovalText,
+} from '../messaging/turn-approval-extractors.js';
 import { postBlocks, postEphemeral, updateMessage } from './slack.js';
 
 const ACTION_PREFIX = 'cs';
-const MAX_PENDING_APPROVALS = 500;
-const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
-
-let nextFallbackPromptId = 1;
-
-/** @type {Map<string, object>} */
-const pendingApprovals = new Map();
+const pendingApprovals = createPendingPromptStore({ idPrefix: 'cs' });
 
 export function resetSlackCreateSessionApprovalStateForTests() {
-  pendingApprovals.clear();
-  nextFallbackPromptId = 1;
-}
-
-function prunePendingApprovals() {
-  const now = Date.now();
-  for (const [key, entry] of pendingApprovals) {
-    if (now - entry.createdAt > APPROVAL_TTL_MS) {
-      pendingApprovals.delete(key);
-    }
-  }
-  while (pendingApprovals.size >= MAX_PENDING_APPROVALS) {
-    const oldest = pendingApprovals.keys().next().value;
-    if (oldest === undefined) break;
-    pendingApprovals.delete(oldest);
-  }
+  pendingApprovals.reset();
 }
 
 export function parseCreateSessionActionId(actionId) {
@@ -43,45 +27,9 @@ export function parseCreateSessionActionId(actionId) {
   return { promptId: match[1], decision: match[2] };
 }
 
-function truncatePrompt(text, maxLen = 240) {
-  const cleaned = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
-  if (!cleaned) return '';
-  if (cleaned.length <= maxLen) return cleaned;
-  return `${cleaned.slice(0, maxLen - 3).trimEnd()}...`;
-}
-
-function formatCreateSessionApprovalText(data, sessionUrl) {
-  const lines = ['*CreateSession approval requested*', ''];
-  if (data.is_global) {
-    lines.push('• Type: Global session');
-  } else {
-    const repo = data.repo_full_name || 'unknown repo';
-    const base = data.base_branch ? ` (base: ${data.base_branch})` : '';
-    lines.push(`• Repo: ${repo}${base}`);
-  }
-  if (data.branch_name) {
-    lines.push(`• Branch: ${data.branch_name}`);
-  }
-  if (data.agent_sdk || data.model) {
-    const modelStr = [data.agent_sdk, data.model].filter(Boolean).join(' / ');
-    lines.push(`• Model: ${modelStr}`);
-  }
-  const promptPreview = truncatePrompt(data.initial_prompt);
-  if (promptPreview) {
-    lines.push(`• Prompt: ${promptPreview}`);
-  }
-  if (sessionUrl) {
-    lines.push('', sessionUrl);
-  }
-  return lines.join('\n');
-}
-
 function buildApprovalBlocks(promptId, text) {
   return [
-    {
-      type: 'section',
-      text: { type: 'mrkdwn', text },
-    },
+    { type: 'section', text: { type: 'mrkdwn', text } },
     {
       type: 'actions',
       elements: [
@@ -110,11 +58,13 @@ export async function sendCreateSessionApprovalToSlack(
   { sessionId, userId, toolCallRowId, data, sessionUrl } = {}
 ) {
   if (!data?.request_id || !target?.slackApp?.bot_token || !target.channel) return false;
-  prunePendingApprovals();
 
-  const promptId = toolCallRowId != null ? String(toolCallRowId) : `cs${nextFallbackPromptId++}`;
-  const text = formatCreateSessionApprovalText(data, sessionUrl);
-
+  const promptId = pendingApprovals.allocateId(toolCallRowId);
+  const text = formatCreateSessionApprovalText(
+    data,
+    sessionUrl,
+    '*CreateSession approval requested*'
+  );
   pendingApprovals.set(promptId, {
     promptId,
     sessionId,
@@ -122,6 +72,7 @@ export async function sendCreateSessionApprovalToSlack(
     requestId: data.request_id,
     baseText: text,
     resolved: false,
+    resolving: false,
     createdAt: Date.now(),
   });
 
@@ -131,7 +82,6 @@ export async function sendCreateSessionApprovalToSlack(
     text,
     blocks: buildApprovalBlocks(promptId, text),
   });
-
   return true;
 }
 
@@ -198,13 +148,19 @@ export async function handleCreateSessionBlockAction(app, slackApp, payload, act
     return { action: 'ignored', reason: 'unauthorized_user' };
   }
 
-  entry.resolving = true;
   let result;
   try {
-    result = await applyCreateSessionApproval(app, session, {
-      requestId: entry.requestId,
-      decision,
-    });
+    const locked = await pendingApprovals.resolveOnce(promptId, () =>
+      applyCreateSessionApproval(app, session, {
+        requestId: entry.requestId,
+        decision,
+      })
+    );
+    if (!locked.ok) {
+      await ephemeral('This approval request is already being processed.');
+      return { action: 'ignored', reason: 'in_progress' };
+    }
+    result = locked.result;
   } catch (err) {
     const errorMessage = err?.message || 'Unknown error';
     if (channel && messageTs && slackApp.bot_token) {
@@ -221,28 +177,15 @@ export async function handleCreateSessionBlockAction(app, slackApp, payload, act
       request_id: entry.requestId,
       error: errorMessage,
     };
-  } finally {
-    entry.resolving = false;
   }
 
-  entry.resolved = true;
-
-  let statusLine = '✓ Approved';
-  if (result.approval_outcome === 'created') {
-    statusLine =
-      result.session_id != null ? `✓ Approved (Session #${result.session_id})` : '✓ Approved';
-  } else if (result.approval_outcome === 'canceled') {
-    statusLine = '✗ Rejected';
-  } else {
-    statusLine = `⚠️ Failed: ${result.error_message || 'Unknown error'}`;
-  }
-
+  const described = describeCreateSessionOutcome(result);
   if (channel && messageTs && slackApp.bot_token) {
     await updateResolvedApprovalMessage(slackApp.bot_token, {
       channel,
       ts: messageTs,
       baseText: entry.baseText,
-      statusLine,
+      statusLine: described.statusLine,
     });
   }
 

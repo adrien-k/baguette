@@ -7,6 +7,7 @@ import { toastError } from '../utils/toastError.jsx';
 import { SettingsSection } from './SettingsSection.jsx';
 import MaskedSecretInput from './MaskedSecretInput.jsx';
 import TextInput from './TextInput.jsx';
+import { LoadingState } from './Spinner.jsx';
 import Toggle from './Toggle.jsx';
 import Modal, { ModalActions, ModalHeader } from './Modal.jsx';
 import ConnectionCheckResult from './ConnectionCheckResult.jsx';
@@ -18,11 +19,8 @@ import {
   ConfigRemoveButton,
   TestConnectionButton,
 } from './ConfigActionButtons.jsx';
-import {
-  DANGER_BUTTON_CLASS,
-  GHOST_BUTTON_CLASS,
-  PRIMARY_BUTTON_SIZED,
-} from '../utils/buttonStyles.js';
+import { GHOST_BUTTON_CLASS, PRIMARY_BUTTON_SIZED } from '../utils/buttonStyles.js';
+import ConfirmModal from './ConfirmModal.jsx';
 import { INPUT_CLASS, TEXT_MUTED, TEXT_PRIMARY } from '../utils/ui.js';
 
 function rowsFromHeaders(headers) {
@@ -669,7 +667,7 @@ export default function McpServersSection() {
       description="HTTP and SSE servers your agents can call. Pi sessions use HTTP only and skip SSE. The enable switch is the default for new sessions. Override it from More options or the session Details tab. OAuth tokens are used instead of a bearer token when both are set."
       headerAside={<ConfigAddButton onClick={() => setAdding(true)}>Add server</ConfigAddButton>}
     >
-      {loading ? <p className="text-sm text-faint">Loading…</p> : null}
+      {loading ? <LoadingState size="sm" className="py-2" /> : null}
       {!loading && servers.length === 0 ? (
         <ConfigListEmpty>No MCP servers yet.</ConfigListEmpty>
       ) : null}
@@ -780,35 +778,19 @@ export default function McpServersSection() {
         />
       ) : null}
       {confirmRemove ? (
-        <Modal maxWidth="max-w-md" padding="p-5">
-          <ModalHeader
-            title="Remove MCP server?"
-            onClose={() => !busyId && setConfirmRemove(null)}
-            disabled={busyId !== null}
-          />
+        <ConfirmModal
+          title="Remove MCP server?"
+          confirmLabel={busyId === confirmRemove.id ? 'Removing…' : 'Remove'}
+          variant="danger"
+          loading={busyId !== null}
+          onConfirm={() => void handleDeleteConfirm()}
+          onCancel={() => setConfirmRemove(null)}
+        >
           <p className={`${TEXT_MUTED} text-sm mb-4`}>
             Remove <strong className={TEXT_PRIMARY}>{confirmRemove.name}</strong>? Existing sessions
             will no longer be able to call tools from this server.
           </p>
-          <ModalActions className="flex justify-end gap-2 mt-4">
-            <button
-              type="button"
-              onClick={() => setConfirmRemove(null)}
-              disabled={busyId !== null}
-              className={GHOST_BUTTON_CLASS}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleDeleteConfirm()}
-              disabled={busyId !== null}
-              className={DANGER_BUTTON_CLASS}
-            >
-              {busyId === confirmRemove.id ? 'Removing…' : 'Remove'}
-            </button>
-          </ModalActions>
-        </Modal>
+        </ConfirmModal>
       ) : null}
     </SettingsSection>
   );

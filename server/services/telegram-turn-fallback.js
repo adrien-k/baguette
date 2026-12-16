@@ -10,7 +10,6 @@
  *   failure notice, or interactive approval cards (see `shared/telegram-interactive-approvals.js`).
  */
 import logger from '../logger.js';
-import { PUBLIC_HOST } from '../config.js';
 import {
   closeForumTopic,
   editForumTopic,
@@ -20,7 +19,6 @@ import {
 } from './telegram.js';
 import { markdownToPlainText } from './telegram-format.js';
 import { lastPersistedAgentError, normalizeAgentErrorMessage } from './agent-error-message.js';
-import { baguetteMcpShortName } from '../../shared/baguette-mcp-tool-names.js';
 import {
   resetTelegramAskUserStateForTests,
   sendAskUserQuestionsToTelegram,
@@ -30,9 +28,14 @@ import {
   sendCreateSessionApprovalToTelegram,
 } from './telegram-create-session-approval.js';
 import {
+  extractAskUserQuestionsPayload,
   extractPendingMcpToolApproval,
   extractPendingSessionActionApproval,
-} from '../../shared/telegram-interactive-approvals.js';
+  integrationSessionUrl,
+  isPrimaryBuilder,
+  loadTurnMessages,
+  parseJsonObject,
+} from './messaging/turn-approval-extractors.js';
 import {
   resetTelegramGitPushApprovalStateForTests,
   sendGitPushApprovalToTelegram,
@@ -88,32 +91,6 @@ export function resetTelegramDeliveryStateForTests() {
   resetTelegramSessionActionApprovalStateForTests();
 }
 
-function integrationSessionUrl(integrationId, sessionId) {
-  const host = PUBLIC_HOST.replace(/\/+$/, '');
-  return `${host}/integrations/${integrationId}/sessions/${sessionId}`;
-}
-
-function parseJsonObject(value) {
-  if (!value) return null;
-  if (typeof value === 'object' && !Array.isArray(value)) return value;
-  if (typeof value !== 'string') return null;
-  try {
-    const parsed = JSON.parse(value);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed;
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-function isPrimaryBuilder(agentRow) {
-  if (!agentRow?.id || !agentRow.session_id || !agentRow.is_primary) return false;
-  if (agentRow.agent_type && agentRow.agent_type !== 'builder') return false;
-  return true;
-}
-
 async function resolveTelegramTarget(app, session, { allowArchived = false } = {}) {
   if (!session?.integration_id || (!allowArchived && session.archived_at)) return null;
 
@@ -151,15 +128,6 @@ async function resolveTelegramTarget(app, session, { allowArchived = false } = {
     messageThreadId: context?.message_thread_id ?? undefined,
     baseUrl: integration.config?.api_base_url ?? undefined,
   };
-}
-
-function isAskUserQuestionsToolName(name) {
-  if (typeof name !== 'string' || !name) return false;
-  const trimmed = name.trim();
-  if (trimmed === 'AskUserQuestions' || trimmed === 'mcp_baguette_AskUserQuestions') {
-    return true;
-  }
-  return baguetteMcpShortName(trimmed) === 'AskUserQuestions';
 }
 
 function extractTextFromBlocks(blocks) {
@@ -201,36 +169,6 @@ function extractLastAssistantEntry(messages) {
     if (text) return { row, text };
   }
   return null;
-}
-
-function extractAskUserQuestionsPayload(messages) {
-  if (!Array.isArray(messages)) return null;
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const row = messages[i];
-    const parsed = parseJsonObject(row?.message_json);
-    if (!parsed) continue;
-    const isToolCall = row?.type === 'tool_call' || parsed.type === 'tool_call';
-    if (!isToolCall) continue;
-    if (parsed.kind !== 'ask_user' && !isAskUserQuestionsToolName(parsed.name)) continue;
-
-    const questions = parsed.args?.questions ?? parsed.result?.data?.questions;
-    if (Array.isArray(questions) && questions.length > 0) {
-      return { rowId: row?.id ?? null, questions };
-    }
-  }
-  return null;
-}
-
-function extractCreateSessionApprovalPayload(messages) {
-  return extractPendingMcpToolApproval(messages, 'CreateSession');
-}
-
-async function loadTurnMessages(db, sessionId, agentId, turnId) {
-  let query = db('session_messages').where({ session_id: sessionId, agent_id: agentId });
-  if (turnId != null) {
-    query = query.where({ turn_id: turnId });
-  }
-  return query.orderBy('id', 'asc');
 }
 
 function fireTypingAction(target) {
@@ -389,7 +327,7 @@ export async function handleTelegramTurnTerminal(
       });
       if (sentInteractive) return;
     }
-    const createSessionPayload = extractCreateSessionApprovalPayload(messages);
+    const createSessionPayload = extractPendingMcpToolApproval(messages, 'CreateSession');
     if (createSessionPayload) {
       const sentApproval = await sendCreateSessionApprovalToTelegram(target, {
         sessionId: session.id,

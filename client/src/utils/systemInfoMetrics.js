@@ -7,7 +7,8 @@ export function formatBytes(bytes) {
     n /= 1024;
     i += 1;
   }
-  const digits = i === 0 ? 0 : n >= 100 ? 0 : 1;
+  let digits = 0;
+  if (i !== 0 && n < 100) digits = 1;
   return `${n.toFixed(digits)} ${units[i]}`;
 }
 
@@ -24,20 +25,20 @@ export function formatUptime(seconds) {
 }
 
 export function memoryUsedPercent(memory) {
-  if (!memory?.totalBytes) return null;
-  return Math.min(100, Math.round((memory.usedBytes / memory.totalBytes) * 100));
+  if (!memory?.total_bytes) return null;
+  return Math.min(100, Math.round((memory.used_bytes / memory.total_bytes) * 100));
 }
 
 export function diskUsedPercent(disk) {
-  if (!disk?.totalBytes) return null;
-  const used = disk.totalBytes - disk.availableBytes;
-  return Math.min(100, Math.round((used / disk.totalBytes) * 100));
+  if (!disk?.total_bytes) return null;
+  const used = disk.total_bytes - disk.available_bytes;
+  return Math.min(100, Math.round((used / disk.total_bytes) * 100));
 }
 
 /** 1-minute load average as % of CPU capacity (can exceed 100%). */
 export function cpuLoadPercent(info) {
   const cores = info?.cpu?.count;
-  const load1 = info?.loadAvg?.[0];
+  const load1 = info?.load_avg?.[0];
   if (!cores || load1 == null) return null;
   return Math.round((load1 / cores) * 100);
 }

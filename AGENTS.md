@@ -18,15 +18,15 @@ Each line is `{ "at": "<iso>", "event": … }`. Use the latest file for the fail
 Always run format (must pass):
 
 ```
-pnpm run fix
+npm run fix
 ```
 
-Run the test suite **only when the change touches the backend** — for example under `server/`, `server/migrations/`, or `shared/` when server code depends on it. Client-only work (e.g. `client/`, styling, copy) does not require `pnpm test` before commit.
+Run the test suite **only when the change touches the backend** — for example under `server/`, `server/migrations/`, or `shared/` when server code depends on it. Client-only work (e.g. `client/`, styling, copy) does not require `npm test` before commit.
 
 When backend code changed:
 
 ```
-pnpm test
+npm test
 ```
 
 ## API routes: prefer Feathers services over Express routes
@@ -36,7 +36,7 @@ New API endpoints should be implemented as **Feathers services** in `server/serv
 - Add custom actions (beyond CRUD) as **custom methods** on the service class and declare them in `app.use(path, service, { methods: [...] })`.
 - Register the service in `server/services/feathers/index.js` via `registerFeathersServices`.
 - Export the client-side service from `client/src/feathers.js`. Call custom methods directly (`service.listModels(...)`); do not call `.methods(...)` on the client — in Feathers 6 that is itself an HTTP custom-method request.
-- Use `apiFetch` only for non-Feathers endpoints (e.g. `server/routes/settings.js`, auth routes).
+- Use `apiFetch` only for non-Feathers endpoints (e.g. auth routes).
 
 ### Agent SDKs are self-contained plugins
 

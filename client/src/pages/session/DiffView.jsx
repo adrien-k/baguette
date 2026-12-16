@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Spinner } from '../../components/Spinner.jsx';
 import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 
 const FINE_POINTER_HOVER_QUERY = '(hover: hover) and (pointer: fine)';
 
 /** Comment button hidden until line hover (desktop) or tap (touch). */
 const DIFF_LINE_COMMENT_BTN_VISIBILITY =
-  'opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover/diffline:opacity-100';
+  'opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover/diffline:opacity-100 focus-visible:opacity-100';
 import {
   GitMerge,
   AlertCircle,
@@ -201,6 +202,51 @@ function lineRefsEqual(a, b) {
   if (!a || !b) return false;
   return (
     a.path === b.path && Number(a.line) === Number(b.line) && (a.side ?? null) === (b.side ?? null)
+  );
+}
+
+function diffSideCell({
+  isChange,
+  line,
+  changeRowClass,
+  changeKind,
+  side,
+  highlighted,
+  onLineTap,
+  onLineReference,
+  sendRef,
+}) {
+  if (isChange && line) {
+    return (
+      <DiffCodeRow
+        rowClass={changeRowClass}
+        onOpenComposer={onLineReference ? () => sendRef(line, side, changeKind) : undefined}
+        highlighted={highlighted}
+        onLineTap={onLineTap}
+      >
+        <span className={NUM_CLS}>{line.num}</span>
+        <span className={DIFF_LINE_CONTENT_CLS}>{line.content || ' '}</span>
+      </DiffCodeRow>
+    );
+  }
+  if (isChange) {
+    return (
+      <div className={DIFF_EMPTY_SIDE}>
+        <span className={NUM_CLS}></span>
+        <span className="px-2 flex-1"> </span>
+      </div>
+    );
+  }
+  return (
+    <DiffCodeRow
+      rowClass={DIFF_CONTEXT_ROW}
+      onOpenComposer={onLineReference ? () => sendRef(line, side) : undefined}
+      highlighted={highlighted}
+      onLineTap={onLineTap}
+    >
+      <span className={NUM_CLS}>{line?.num}</span>
+      <span className={DIFF_LINE_CONTENT_CLS}>{line?.content || ' '}</span>
+    </DiffCodeRow>
   );
 }
 
@@ -403,68 +449,28 @@ function SideBySideDiff({
           tapLineToReveal && leftRef && onRevealLine ? () => onRevealLine(leftRef) : undefined;
         const rightOnLineTap =
           tapLineToReveal && rightRef && onRevealLine ? () => onRevealLine(rightRef) : undefined;
-        const leftCell =
-          row.type === 'change' ? (
-            row.left ? (
-              <DiffCodeRow
-                rowClass={DIFF_REMOVED_ROW}
-                onOpenComposer={
-                  onLineReference ? () => sendRef(row.left, 'before', 'removed') : undefined
-                }
-                highlighted={leftHighlighted}
-                onLineTap={leftOnLineTap}
-              >
-                <span className={NUM_CLS}>{row.left.num}</span>
-                <span className={DIFF_LINE_CONTENT_CLS}>{row.left.content || ' '}</span>
-              </DiffCodeRow>
-            ) : (
-              <div className={DIFF_EMPTY_SIDE}>
-                <span className={NUM_CLS}></span>
-                <span className="px-2 flex-1"> </span>
-              </div>
-            )
-          ) : (
-            <DiffCodeRow
-              rowClass={DIFF_CONTEXT_ROW}
-              onOpenComposer={onLineReference ? () => sendRef(row.left, 'before') : undefined}
-              highlighted={leftHighlighted}
-              onLineTap={leftOnLineTap}
-            >
-              <span className={NUM_CLS}>{row.left?.num}</span>
-              <span className={DIFF_LINE_CONTENT_CLS}>{row.left?.content || ' '}</span>
-            </DiffCodeRow>
-          );
-        const rightCell =
-          row.type === 'change' ? (
-            row.right ? (
-              <DiffCodeRow
-                rowClass={DIFF_ADDED_ROW}
-                onOpenComposer={
-                  onLineReference ? () => sendRef(row.right, 'after', 'added') : undefined
-                }
-                highlighted={rightHighlighted}
-                onLineTap={rightOnLineTap}
-              >
-                <span className={NUM_CLS}>{row.right.num}</span>
-                <span className={DIFF_LINE_CONTENT_CLS}>{row.right.content || ' '}</span>
-              </DiffCodeRow>
-            ) : (
-              <div className={DIFF_EMPTY_SIDE}>
-                <span className={NUM_CLS}></span>
-                <span className="px-2 flex-1"> </span>
-              </div>
-            )
-          ) : (
-            <DiffCodeRow
-              rowClass={DIFF_CONTEXT_ROW}
-              onOpenComposer={onLineReference ? () => sendRef(row.right, 'after') : undefined}
-              highlighted={rightHighlighted}
-              onLineTap={rightOnLineTap}
-            >
-              <span className={NUM_CLS}>{row.right?.num}</span>
-              <span className={DIFF_LINE_CONTENT_CLS}>{row.right?.content || ' '}</span>
-            </DiffCodeRow>
-          );
+        const leftCell = diffSideCell({
+          isChange: row.type === 'change',
+          line: row.left,
+          changeRowClass: DIFF_REMOVED_ROW,
+          changeKind: 'removed',
+          side: 'before',
+          highlighted: leftHighlighted,
+          onLineTap: leftOnLineTap,
+          onLineReference,
+          sendRef,
+        });
+        const rightCell = diffSideCell({
+          isChange: row.type === 'change',
+          line: row.right,
+          changeRowClass: DIFF_ADDED_ROW,
+          changeKind: 'added',
+          side: 'after',
+          highlighted: rightHighlighted,
+          onLineTap: rightOnLineTap,
+          onLineReference,
+          sendRef,
+        });
         return (
           <div key={i}>
             <div className="flex min-w-0 divide-x divide-line">
@@ -812,7 +818,7 @@ export default function DiffView({
         <div className={`${DIFF_CONTENT_MAX_WIDTH_CLASS} min-h-full`}>
           {loading && (
             <div className="flex items-center justify-center h-full">
-              <div className="w-5 h-5 border-2 border-strong border-t-secondary rounded-full animate-spin" />
+              <Spinner label="Loading diff" />
             </div>
           )}
           {!loading && error && (

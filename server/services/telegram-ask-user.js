@@ -6,64 +6,23 @@
  */
 import logger from '../logger.js';
 import {
-  answerCallbackQuery,
-  editMessageReplyMarkup,
-  editMessageText,
-  sendMessage,
-} from './telegram.js';
+  applyAskUserChoice,
+  dispatchAskUserAnswer,
+  initAskUserQuestionState,
+  normalizeAskUserQuestions,
+  parseAskUserChoice,
+} from './messaging/ask-user-state.js';
+import { createPendingPromptStore } from './messaging/pending-prompt-store.js';
+import { answerCallbackQuery, editMessageReplyMarkup, sendMessage } from './telegram.js';
+import { updateResolvedApprovalMessage } from './telegram-approval-factory.js';
+
+export { normalizeAskUserQuestions };
 
 const CALLBACK_PREFIX = 'auq';
-const MAX_PENDING_PROMPTS = 500;
-const PROMPT_TTL_MS = 24 * 60 * 60 * 1000;
-
-let nextFallbackPromptId = 1;
-
-/** @type {Map<string, object>} */
-const pendingPrompts = new Map();
+const pendingPrompts = createPendingPromptStore({ idPrefix: 'p' });
 
 export function resetTelegramAskUserStateForTests() {
-  pendingPrompts.clear();
-  nextFallbackPromptId = 1;
-}
-
-function prunePendingPrompts() {
-  const now = Date.now();
-  for (const [key, entry] of pendingPrompts) {
-    if (now - entry.createdAt > PROMPT_TTL_MS) {
-      pendingPrompts.delete(key);
-    }
-  }
-  while (pendingPrompts.size >= MAX_PENDING_PROMPTS) {
-    const oldest = pendingPrompts.keys().next().value;
-    if (oldest === undefined) break;
-    pendingPrompts.delete(oldest);
-  }
-}
-
-export function normalizeAskUserQuestions(questions) {
-  if (!Array.isArray(questions)) return [];
-  const normalized = [];
-  for (const q of questions) {
-    if (!q || typeof q.question !== 'string' || !q.question.trim()) continue;
-    const options = Array.isArray(q.options)
-      ? q.options
-          .filter((opt) => opt && typeof opt.label === 'string' && opt.label.trim())
-          .map((opt) => ({
-            label: opt.label.trim(),
-            description:
-              typeof opt.description === 'string' && opt.description.trim()
-                ? opt.description.trim()
-                : '',
-          }))
-      : [];
-    normalized.push({
-      question: q.question.trim(),
-      header: typeof q.header === 'string' && q.header.trim() ? q.header.trim() : '',
-      multiSelect: Boolean(q.multiSelect),
-      options,
-    });
-  }
-  return normalized;
+  pendingPrompts.reset();
 }
 
 function buildCallbackData(promptId, qIdx, action) {
@@ -71,29 +30,18 @@ function buildCallbackData(promptId, qIdx, action) {
 }
 
 export function parseAskUserCallbackData(data) {
-  if (typeof data !== 'string') return null;
-  const match = /^auq:([^:]+):(\d+):(\d+|done)$/.exec(data.trim());
-  if (!match) return null;
-  const promptId = match[1];
-  const qIdx = Number(match[2]);
-  const action = match[3] === 'done' ? 'done' : Number(match[3]);
-  if (!Number.isInteger(qIdx) || qIdx < 0) return null;
-  if (action !== 'done' && (!Number.isInteger(action) || action < 0)) return null;
-  return { promptId, qIdx, action };
+  return parseAskUserChoice(data);
 }
 
 function buildQuestionKeyboard(promptId, qIdx, question, state) {
   if (!question.options.length) return undefined;
   const rows = question.options.map((opt, optIdx) => {
-    const label = question.multiSelect
-      ? `${state.selected.has(optIdx) ? '☑️' : '☐'} ${opt.label}`
-      : opt.label;
-    return [
-      {
-        text: label.slice(0, 64),
-        callback_data: buildCallbackData(promptId, qIdx, optIdx),
-      },
-    ];
+    let label = opt.label;
+    if (question.multiSelect) {
+      const mark = state.selected.has(optIdx) ? '☑️' : '☐';
+      label = `${mark} ${opt.label}`;
+    }
+    return [{ text: label.slice(0, 64), callback_data: buildCallbackData(promptId, qIdx, optIdx) }];
   });
   if (question.multiSelect) {
     const count = state.selected.size;
@@ -109,9 +57,7 @@ function buildQuestionKeyboard(promptId, qIdx, question, state) {
 
 function formatQuestionText(question, { includeFooterUrl } = {}) {
   const lines = [];
-  if (question.header && question.header !== question.question) {
-    lines.push(`[${question.header}]`);
-  }
+  if (question.header && question.header !== question.question) lines.push(`[${question.header}]`);
   lines.push(question.question);
   if (question.multiSelect && question.options.length > 0) {
     lines.push('(Select all that apply, then tap Done)');
@@ -123,9 +69,7 @@ function formatQuestionText(question, { includeFooterUrl } = {}) {
   } else {
     lines.push('Reply in chat to answer.');
   }
-  if (includeFooterUrl) {
-    lines.push('', includeFooterUrl);
-  }
+  if (includeFooterUrl) lines.push('', includeFooterUrl);
   return lines.join('\n');
 }
 
@@ -140,16 +84,12 @@ export async function sendAskUserQuestionsToTelegram(
   const normalized = normalizeAskUserQuestions(questions);
   if (normalized.length === 0) return false;
 
-  prunePendingPrompts();
-  const promptId = toolCallRowId != null ? String(toolCallRowId) : `p${nextFallbackPromptId++}`;
-
+  const promptId = pendingPrompts.allocateId(toolCallRowId);
   const states = normalized.map((q) => ({
-    selected: q.multiSelect ? new Set() : null,
-    confirmed: q.options.length === 0,
+    ...initAskUserQuestionState(q),
     messageId: null,
     baseText: '',
   }));
-
   const entry = {
     promptId,
     sessionId,
@@ -167,40 +107,17 @@ export async function sendAskUserQuestionsToTelegram(
     const state = states[qIdx];
     const isLast = qIdx === normalized.length - 1;
     const text = formatQuestionText(q, { includeFooterUrl: isLast ? sessionUrl : null });
-    const replyMarkup = buildQuestionKeyboard(promptId, qIdx, q, state);
     const sent = await sendMessage(target.token, {
       chatId: target.chatId,
       text,
       messageThreadId: target.messageThreadId,
-      replyMarkup,
+      replyMarkup: buildQuestionKeyboard(promptId, qIdx, q, state),
       baseUrl: target.baseUrl,
     });
     state.baseText = text;
     state.messageId = sent?.message_id ?? null;
   }
-
   return true;
-}
-
-async function updateAnsweredMessage(token, { chatId, messageId, state, selectedText, baseUrl }) {
-  if (messageId == null) return;
-  const updatedText = `${state.baseText}\n\n✓ Selected: ${selectedText}`;
-  try {
-    await editMessageText(token, {
-      chatId,
-      messageId,
-      text: updatedText,
-      replyMarkup: { inline_keyboard: [] },
-      baseUrl,
-    });
-  } catch {
-    await editMessageReplyMarkup(token, {
-      chatId,
-      messageId,
-      replyMarkup: { inline_keyboard: [] },
-      baseUrl,
-    }).catch(() => {});
-  }
 }
 
 /**
@@ -247,23 +164,21 @@ export async function handleAskUserCallbackQuery(app, integration, callbackQuery
     await answerCb('Invalid question option.');
     return { action: 'ignored', reason: 'invalid_question_index' };
   }
-
   if (state.confirmed) {
     await answerCb('This question has already been answered.');
     return { action: 'ignored', reason: 'already_confirmed' };
   }
 
-  if (question.multiSelect && action !== 'done') {
-    const option = question.options[action];
-    if (!option) {
-      await answerCb('Invalid option.');
-      return { action: 'ignored', reason: 'invalid_option_index' };
-    }
-    if (state.selected.has(action)) {
-      state.selected.delete(action);
-    } else {
-      state.selected.add(action);
-    }
+  const outcome = applyAskUserChoice(question, state, action);
+  if (outcome.type === 'invalid_option') {
+    await answerCb('Invalid option.');
+    return { action: 'ignored', reason: 'invalid_option_index' };
+  }
+  if (outcome.type === 'incomplete') {
+    await answerCb('Please select at least one option.', true);
+    return { action: 'ask_user_incomplete', session_id: entry.sessionId, question_index: qIdx };
+  }
+  if (outcome.type === 'toggled') {
     if (chatId != null && messageId != null) {
       await editMessageReplyMarkup(integration.token, {
         chatId,
@@ -277,88 +192,26 @@ export async function handleAskUserCallbackQuery(app, integration, callbackQuery
         );
       });
     }
-    await answerCb(
-      state.selected.has(action) ? `Selected: ${option.label}` : `Removed: ${option.label}`
-    );
+    const verb = outcome.selectedNow ? 'Selected' : 'Removed';
+    await answerCb(`${verb}: ${outcome.label}`);
     return { action: 'ask_user_toggled', session_id: entry.sessionId, question_index: qIdx };
   }
 
-  let selectedText = '';
-  if (question.multiSelect && action === 'done') {
-    if (state.selected.size === 0) {
-      await answerCb('Please select at least one option.', true);
-      return { action: 'ask_user_incomplete', session_id: entry.sessionId, question_index: qIdx };
-    }
-    const labels = [...state.selected]
-      .sort((a, b) => a - b)
-      .map((idx) => question.options[idx]?.label)
-      .filter(Boolean);
-    selectedText = labels.join(', ');
-    state.confirmed = true;
-    await answerCb('Confirmed');
-  } else {
-    const option = question.options[action];
-    if (!option) {
-      await answerCb('Invalid option.');
-      return { action: 'ignored', reason: 'invalid_option_index' };
-    }
-    state.selected = action;
-    state.confirmed = true;
-    selectedText = option.label;
-    await answerCb(`Selected: ${option.label}`);
-  }
-
+  await answerCb(question.multiSelect ? 'Confirmed' : `Selected: ${outcome.selectedText}`);
   if (chatId != null && messageId != null) {
-    await updateAnsweredMessage(integration.token, {
+    await updateResolvedApprovalMessage(integration.token, {
       chatId,
       messageId,
-      state,
-      selectedText,
+      baseText: state.baseText,
+      statusLine: `✓ Selected: ${outcome.selectedText}`,
       baseUrl,
     });
   }
 
-  const allConfirmed = entry.states.every((s) => s.confirmed);
-  if (!allConfirmed) {
+  if (!entry.states.every((s) => s.confirmed)) {
     return { action: 'ask_user_partial', session_id: entry.sessionId, question_index: qIdx };
   }
 
-  entry.answered = true;
-  const answers = entry.questions.map((q2, idx) => {
-    const s = entry.states[idx];
-    let value = '';
-    if (q2.options.length === 0) {
-      value = '(replied in chat)';
-    } else if (q2.multiSelect) {
-      value = [...s.selected]
-        .sort((a, b) => a - b)
-        .map((optIdx) => q2.options[optIdx]?.label)
-        .filter(Boolean)
-        .join(', ');
-    } else {
-      value = q2.options[s.selected]?.label ?? '';
-    }
-    return { question: q2.question, value };
-  });
-
-  const content = answers
-    .map((ans, idx) => `${entry.questions[idx].header || ans.question}: ${ans.value}`)
-    .join('\n');
-
-  await app.service('sessions').createDefaultBuilderMessage(
-    {
-      id: entry.sessionId,
-      agent_id: entry.agentId,
-      content,
-      subtype: 'ask_user_answer',
-      answers,
-    },
-    { user: owner }
-  );
-
-  return {
-    action: 'ask_user_answered',
-    session_id: entry.sessionId,
-    answers,
-  };
+  const answers = await dispatchAskUserAnswer(app, entry, owner);
+  return { action: 'ask_user_answered', session_id: entry.sessionId, answers };
 }

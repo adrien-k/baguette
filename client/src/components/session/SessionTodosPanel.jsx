@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
+import { LoadingState } from '../Spinner.jsx';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { sessionTodosService } from '../../feathers.js';
 import { toastError } from '../../utils/toastError.jsx';
@@ -51,6 +52,7 @@ export default function SessionTodosPanel({
   const [newContent, setNewContent] = useState('');
   const [busyId, setBusyId] = useState(null);
   const [creating, setCreating] = useState(false);
+  const newContentId = useId();
 
   const fromHook = useGetSessionTodos(sessionId, {
     enabled: sessionId != null && todosOverride == null,
@@ -160,7 +162,7 @@ export default function SessionTodosPanel({
   };
 
   if (loading) {
-    return <p className="text-sm text-faint">Loading…</p>;
+    return <LoadingState size="sm" className="py-2" />;
   }
 
   const isEmpty = openOnly
@@ -197,9 +199,10 @@ export default function SessionTodosPanel({
                   placeholder="Short summary"
                 />
               </label>
-              <label className="block">
+              <label htmlFor={newContentId} className="block">
                 <span className="text-[11px] text-faint mb-1 block">Content</span>
                 <ComposerTextarea
+                  id={newContentId}
                   value={newContent}
                   onChange={(e) => setNewContent(e.target.value)}
                   onSubmit={() => {

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { LoadingState } from './Spinner.jsx';
 import { reposService } from '../feathers.js';
 import { toastError } from '../utils/toastError.jsx';
 import SearchableSelect from './SearchableSelect/index.jsx';
@@ -8,6 +9,12 @@ import { sortRemoteReposForPicker } from '../utils/remoteRepoPickerSort.js';
 function installHref() {
   const back = window.location.pathname + window.location.search;
   return `/auth/github/install?redirectTo=${encodeURIComponent(back)}`;
+}
+
+function repoVisibilityHint(alreadyAdded, isPrivate) {
+  if (alreadyAdded) return 'Already added';
+  if (isPrivate) return 'private';
+  return null;
 }
 
 export default function RepoSearchInput({ value, onSelect, addedNames, trailing }) {
@@ -91,7 +98,7 @@ export default function RepoSearchInput({ value, onSelect, addedNames, trailing 
   return (
     <div className="flex-1">
       <div className="flex items-center gap-1.5 mb-2 flex-wrap">
-        {loadingOrgs && <span className="text-xs text-faint">Loading…</span>}
+        {loadingOrgs && <LoadingState size="xs" label="Loading…" className="py-0 text-xs" />}
         {!loadingOrgs &&
           orgs.map((org) => (
             <button
@@ -131,7 +138,7 @@ export default function RepoSearchInput({ value, onSelect, addedNames, trailing 
                     {r.full_name}
                   </span>
                   <span className="text-xs text-faint shrink-0">
-                    {alreadyAdded ? 'Already added' : r.private ? 'private' : null}
+                    {repoVisibilityHint(alreadyAdded, r.private)}
                   </span>
                 </div>
               );
@@ -145,6 +152,7 @@ export default function RepoSearchInput({ value, onSelect, addedNames, trailing 
             onClick={handleRefresh}
             disabled={loadingOrgs}
             title="Clear cache and reload"
+            aria-label="Clear cache and reload"
             className="inline-flex items-center justify-center text-faint hover:text-secondary text-sm leading-none px-1 py-2.5 disabled:opacity-40"
           >
             ↺

@@ -6,6 +6,19 @@ function timeoutCheck(timeoutMs) {
   return `Timed out after ${Math.round(timeoutMs / 1000)}s`;
 }
 
+function cursorModelsCheckOk(sdkModels, modelIds) {
+  if (!sdkModels) return null;
+  if (modelIds.length > 0) return true;
+  return null;
+}
+
+function cursorModelsCheckDetail(sdkModels, modelIds) {
+  if (!sdkModels) return undefined;
+  if (modelIds.length === 0) return 'No models returned for this key.';
+  const plural = modelIds.length === 1 ? '' : 's';
+  return `${modelIds.length} model${plural} available`;
+}
+
 function withTimeout(promise, timeoutMs) {
   return Promise.race([
     promise,
@@ -61,12 +74,8 @@ export async function runCursorConnectivityTest(config) {
   checks.push({
     id: 'models',
     label: 'Models endpoint',
-    ok: sdkModels ? (modelIds.length > 0 ? true : null) : null,
-    detail: !sdkModels
-      ? undefined
-      : modelIds.length === 0
-        ? 'No models returned for this key.'
-        : `${modelIds.length} model${modelIds.length === 1 ? '' : 's'} available`,
+    ok: cursorModelsCheckOk(sdkModels, modelIds),
+    detail: cursorModelsCheckDetail(sdkModels, modelIds),
   });
 
   const required = checks.filter((c) => c.ok !== null);

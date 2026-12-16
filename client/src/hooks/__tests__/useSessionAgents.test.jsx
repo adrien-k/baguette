@@ -18,6 +18,7 @@ vi.mock('../../utils/toastError.jsx', () => ({
   toastFeathersError: vi.fn(),
 }));
 
+import { createTestQueryClient, makeQueryClientWrapper } from '../../queries/testUtils.jsx';
 import { useSessionAgents } from '../useSessionAgents.js';
 
 function row(id, fields = {}) {
@@ -49,7 +50,9 @@ describe('useSessionAgents', () => {
       return { total: 101, data: page1 };
     });
 
-    const { result } = renderHook(() => useSessionAgents(7));
+    const { result } = renderHook(() => useSessionAgents(7), {
+      wrapper: makeQueryClientWrapper(createTestQueryClient()),
+    });
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     expect(result.current.agents).toHaveLength(101);

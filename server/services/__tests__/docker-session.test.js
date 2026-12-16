@@ -17,6 +17,16 @@ import {
 } from '../docker-session.js';
 
 describe('docker-session helpers', () => {
+  const origAllowPrivileged = process.env.ALLOW_PRIVILEGED_DOCKER_CONFIG;
+
+  afterEach(() => {
+    if (origAllowPrivileged === undefined) {
+      delete process.env.ALLOW_PRIVILEGED_DOCKER_CONFIG;
+    } else {
+      process.env.ALLOW_PRIVILEGED_DOCKER_CONFIG = origAllowPrivileged;
+    }
+  });
+
   it('sessionVolumeName includes short id', () => {
     expect(sessionVolumeName('a3de4')).toBe('baguette_session_a3de4');
   });
@@ -59,7 +69,8 @@ describe('docker-session helpers', () => {
     expect(c.command).toEqual(['redis-server', '--appendonly', 'yes']);
   });
 
-  it('normalizeDockerRunOptions maps volumes, security_opt, and cap_add', () => {
+  it('normalizeDockerRunOptions maps volumes, security_opt, and cap_add when opted in', () => {
+    process.env.ALLOW_PRIVILEGED_DOCKER_CONFIG = 'true';
     expect(
       normalizeDockerRunOptions({
         volumes: ['/host:/mnt:ro', 'named-vol:/data'],
@@ -78,7 +89,17 @@ describe('docker-session helpers', () => {
     ]);
   });
 
-  it('normalizeDockerContainer accepts kebab-case run option keys', () => {
+  it('normalizeDockerContainer accepts safe kebab-case run option keys', () => {
+    const c = normalizeDockerContainer({
+      image: 'redis:7',
+      'shm-size': '1gb',
+      'env-file': '/path/to/extra.env',
+    });
+    expect(c.runOptions).toEqual(['--shm-size', '1gb', '--env-file', '/path/to/extra.env']);
+  });
+
+  it('normalizeDockerContainer accepts privileged kebab-case run option keys when opted in', () => {
+    process.env.ALLOW_PRIVILEGED_DOCKER_CONFIG = 'true';
     const c = normalizeDockerContainer({
       image: 'redis:7',
       'cap-add': 'SYS_PTRACE',
@@ -92,8 +113,90 @@ describe('docker-session helpers', () => {
     ]);
   });
 
-  it('normalizeDockerRunOptions supports boolean flags', () => {
+  it('normalizeDockerRunOptions supports boolean flags when opted in', () => {
+    process.env.ALLOW_PRIVILEGED_DOCKER_CONFIG = 'true';
     expect(normalizeDockerRunOptions({ privileged: true })).toEqual(['--privileged']);
+  });
+
+  it('normalizeDockerRunOptions blocks high-risk privileged options by default', () => {
+    delete process.env.ALLOW_PRIVILEGED_DOCKER_CONFIG;
+    expect(() => normalizeDockerContainer({ image: 'redis:7', privileged: true })).toThrow(
+      /privileged.*ALLOW_PRIVILEGED_DOCKER_CONFIG=true/
+    );
+    expect(() => normalizeDockerContainer({ image: 'redis:7', cap_add: ['SYS_ADMIN'] })).toThrow(
+      /cap_add.*ALLOW_PRIVILEGED_DOCKER_CONFIG=true/
+    );
+    expect(() =>
+      normalizeDockerContainer({ image: 'redis:7', security_opt: ['seccomp=unconfined'] })
+    ).toThrow(/security_opt.*ALLOW_PRIVILEGED_DOCKER_CONFIG=true/);
+    expect(() => normalizeDockerContainer({ image: 'redis:7', volumes: ['/:/host'] })).toThrow(
+      /volumes.*ALLOW_PRIVILEGED_DOCKER_CONFIG=true/
+    );
+    expect(() =>
+      normalizeDockerContainer({ image: 'redis:7', mount: 'type=bind,src=/,dst=/host' })
+    ).toThrow(/mount.*ALLOW_PRIVILEGED_DOCKER_CONFIG=true/);
+    expect(() => normalizeDockerContainer({ image: 'redis:7', devices: ['/dev/kvm'] })).toThrow(
+      /devices.*ALLOW_PRIVILEGED_DOCKER_CONFIG=true/
+    );
+    expect(() => normalizeDockerContainer({ image: 'redis:7', pid: 'host' })).toThrow(
+      /pid.*ALLOW_PRIVILEGED_DOCKER_CONFIG=true/
+    );
+    expect(() => normalizeDockerRunOptions({ network: 'host' })).toThrow(/managed by Baguette/);
+  });
+
+  it('normalizeDockerRunOptions blocks root user by default but allows non-root user', () => {
+    delete process.env.ALLOW_PRIVILEGED_DOCKER_CONFIG;
+    for (const rootUser of ['0', 0, 'root', '0:0', '0:1000', 'root:root']) {
+      expect(() => normalizeDockerContainer({ image: 'redis:7', user: rootUser })).toThrow(
+        /user.*ALLOW_PRIVILEGED_DOCKER_CONFIG=true/
+      );
+    }
+    expect(normalizeDockerContainer({ image: 'redis:7', user: '1000:1000' }).runOptions).toEqual([
+      '--user',
+      '1000:1000',
+    ]);
+  });
+
+  it('normalizeDockerContainer allows privileged options when ALLOW_PRIVILEGED_DOCKER_CONFIG=true', () => {
+    process.env.ALLOW_PRIVILEGED_DOCKER_CONFIG = 'true';
+    const c = normalizeDockerContainer({
+      image: 'redis:7',
+      privileged: true,
+      cap_add: ['SYS_ADMIN'],
+      security_opt: ['seccomp=unconfined'],
+      volumes: ['/:/host'],
+      mount: 'type=bind,src=/,dst=/host',
+      devices: ['/dev/kvm'],
+      pid: 'host',
+      user: '0',
+    });
+    expect(c.runOptions).toEqual([
+      '--privileged',
+      '--cap-add',
+      'SYS_ADMIN',
+      '--security-opt',
+      'seccomp=unconfined',
+      '-v',
+      '/:/host',
+      '--mount',
+      'type=bind,src=/,dst=/host',
+      '--device',
+      '/dev/kvm',
+      '--pid',
+      'host',
+      '--user',
+      '0',
+    ]);
+  });
+
+  it('normalizeDockerContainer allows privileged: false without opt-in', () => {
+    delete process.env.ALLOW_PRIVILEGED_DOCKER_CONFIG;
+    const c = normalizeDockerContainer({
+      image: 'redis:7',
+      privileged: false,
+      memory: '512m',
+    });
+    expect(c.runOptions).toEqual(['--memory', '512m']);
   });
 
   it('normalizeDockerRunOptions maps shm_size', () => {

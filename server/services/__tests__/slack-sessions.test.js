@@ -30,7 +30,37 @@ import {
 } from './slack-test-helpers.js';
 
 const db = createTestDb();
-const testApp = () => slackTestApp(db);
+
+const sessionPatch = vi.fn(async (id, data) => {
+  await db('sessions').where({ id }).update(data);
+  return db('sessions').where({ id }).first();
+});
+
+async function setThreadSession(integrationId, channelId, threadTs, sessionId) {
+  const now = new Date().toISOString();
+  await db('integration_threads')
+    .insert({
+      integration_id: integrationId,
+      session_id: sessionId,
+      external_chat_id: channelId,
+      external_thread_id: threadTs,
+      created_at: now,
+      updated_at: now,
+    })
+    .onConflict(['integration_id', 'external_chat_id', 'external_thread_id'])
+    .merge({ session_id: sessionId, updated_at: now });
+}
+
+const testApp = () =>
+  slackTestApp(db, {
+    sessions: { patch: sessionPatch },
+    integrations: {
+      async find() {
+        return [];
+      },
+      setThreadSession,
+    },
+  });
 
 async function setup() {
   const userId = await insertUser(db);
@@ -53,7 +83,10 @@ function stubCreateSession({ error = null } = {}) {
   return calls;
 }
 
-beforeEach(() => sessionTool.create.mockReset());
+beforeEach(() => {
+  sessionTool.create.mockReset();
+  sessionPatch.mockClear();
+});
 
 const THREAD = { channelId: 'C1', threadTs: '9.9' };
 
@@ -106,6 +139,16 @@ describe('ensureSlackThreadSession', () => {
     expect(created).toBe(true);
     expect(session.integration_id).toBe(appId);
     expect(session.user_id).toBe(userId);
+    expect(sessionPatch).toHaveBeenCalledWith(
+      session.id,
+      expect.objectContaining({ integration_id: appId }),
+      { provider: undefined }
+    );
+    expect(JSON.parse(session.integration_context_json)).toMatchObject({
+      type: 'slack',
+      channel_id: 'C1',
+      thread_ts: '9.9',
+    });
     expect(calls).toHaveLength(1);
     expect(calls[0].args).toEqual({ is_global: true, initial_prompt: 'first message' });
     expect(calls[0].context.resolveBuilderModel).toBeTypeOf('function');
@@ -200,6 +243,16 @@ describe('allowed people', () => {
     const theirs = await insertGlobalSession(db, other, appId);
     await setAllowedSlackIds(db, mine, ['U2']);
     expect(await isSlackUserAllowed(db, theirs, 'U2')).toBe(false);
+  });
+
+  it('replaces the allow-list through the slack service when given an app', async () => {
+    const { userId, appId } = await setup();
+    const sessionId = await insertGlobalSession(db, userId, appId);
+    const app = testApp();
+    const spy = vi.spyOn(app.service('admin/slack'), 'replaceSessionAllowedUsers');
+    await setAllowedSlackIds(app, sessionId, ['U9', 'U9']);
+    expect(spy).toHaveBeenCalledWith(sessionId, ['U9', 'U9']);
+    expect(await allowedSlackIds(db, sessionId)).toEqual(['U9']);
   });
 });
 

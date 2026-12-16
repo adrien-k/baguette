@@ -10,6 +10,7 @@ import {
   localStateFromConfigDefault,
 } from '../../utils/agentConfigDefaultModel.js';
 import { TEXT_FAINT } from '../../utils/ui.js';
+import { useSdkMetas } from '../../hooks/useSdkMetas.js';
 
 export default function AgentConfigDefaultModelPicker({
   config,
@@ -22,6 +23,7 @@ export default function AgentConfigDefaultModelPicker({
   reloadKey = 0,
 }) {
   const { cursorModelPrefs, setCursorModelPref } = useCursorModelPrefs();
+  const { getMeta } = useSdkMetas();
   const [models, setModels] = useState([]);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -110,7 +112,9 @@ export default function AgentConfigDefaultModelPicker({
   };
 
   const busy = disabled || modelsLoading || savingModel;
-  const canLoad = agentConfigId != null || (sdk && sdk !== 'mock');
+  const sdkMeta = sdk ? getMeta(sdk) : null;
+  const knownUnsupported = sdkMeta != null && sdkMeta.supportsUnboundModelListing !== true;
+  const canLoad = agentConfigId != null || (Boolean(sdk) && !knownUnsupported);
 
   return (
     <div className="space-y-2">
@@ -129,7 +133,7 @@ export default function AgentConfigDefaultModelPicker({
             className="min-w-0 flex-1"
           />
         ) : (
-          <p className={`text-xs ${TEXT_FAINT} min-w-0 flex-1`}>Mock SDK has no model list.</p>
+          <p className={`text-xs ${TEXT_FAINT} min-w-0 flex-1`}>This SDK has no model list.</p>
         )}
         <button
           type="button"

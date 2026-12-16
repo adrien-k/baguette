@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
 import { AlertTriangle, ArrowUpToLine } from 'lucide-react';
 import SearchableSelect from './SearchableSelect/index.jsx';
 import { useGetBranches } from '../hooks/useGetBranches.js';
@@ -8,6 +8,12 @@ import Modal, { ModalActions, ModalHeader } from './Modal.jsx';
 import { GHOST_BUTTON_CLASS } from '../utils/buttonStyles.js';
 import { gitPushApprovalTriggers } from './chat/gitPushCardHelpers.js';
 import { isTerminalPrStatus } from '../../../shared/pr-status.js';
+
+function pushConfirmLabel(isPureForce, forceMode) {
+  if (isPureForce) return 'Force Push';
+  if (forceMode === 'lease') return 'Force Push';
+  return 'Push';
+}
 import {
   HAIRLINE,
   INPUT_CLASS,
@@ -40,6 +46,10 @@ export default function PushConfirmModal({
   onConfirm,
   onCancel,
 }) {
+  const branchFieldId = useId();
+  const branchLabelId = useId();
+  const forceModeId = useId();
+  const forceModeLabelId = useId();
   const [forceMode, setForceMode] = useState(initialForceMode || '');
   const [branch, setBranch] = useState(initialBranch || '');
   const effectiveBranch = agentRequest ? initialBranch || '' : branch;
@@ -103,8 +113,8 @@ export default function PushConfirmModal({
       })
       .then((res) => {
         if (cancelled) return;
-        setLocalSha(res.localSha ?? null);
-        setRemoteSha(res.remoteSha ?? null);
+        setLocalSha(res.local_sha ?? null);
+        setRemoteSha(res.remote_sha ?? null);
       })
       .catch(() => {
         if (!cancelled) {
@@ -128,7 +138,7 @@ export default function PushConfirmModal({
       syncPr = true;
     }
     onConfirm({
-      forceMode: agentRequest ? initialForceMode || null : forceMode || null,
+      force_mode: agentRequest ? initialForceMode || null : forceMode || null,
       branch: agentRequest ? initialBranch || null : branch || null,
       sourceBranch: initialSourceBranch || null,
       createPr: agentRequest ? false : createPr,
@@ -205,13 +215,25 @@ export default function PushConfirmModal({
 
       <div className="flex flex-col gap-3 mb-0 mt-4">
         <div>
-          <label className={`block text-xs ${TEXT_MUTED} mb-1`}>Branch</label>
           {agentRequest ? (
-            <p className={`text-sm font-mono ${TEXT_HEADING} break-all`}>
+            <p id={branchLabelId} className={`block text-xs ${TEXT_MUTED} mb-1`}>
+              Branch
+            </p>
+          ) : (
+            <label htmlFor={branchFieldId} className={`block text-xs ${TEXT_MUTED} mb-1`}>
+              Branch
+            </label>
+          )}
+          {agentRequest ? (
+            <p
+              aria-labelledby={branchLabelId}
+              className={`text-sm font-mono ${TEXT_HEADING} break-all`}
+            >
               origin/{effectiveBranch}
             </p>
           ) : (
             <SearchableSelect
+              id={branchFieldId}
               value={branch}
               onChange={setBranch}
               options={branches}
@@ -243,11 +265,22 @@ export default function PushConfirmModal({
         </div>
 
         <div>
-          <label className={`block text-xs ${TEXT_MUTED} mb-1`}>Force mode</label>
           {agentRequest ? (
-            <p className={`text-sm ${TEXT_HEADING}`}>{forceModeLabel}</p>
+            <p id={forceModeLabelId} className={`block text-xs ${TEXT_MUTED} mb-1`}>
+              Force mode
+            </p>
+          ) : (
+            <label htmlFor={forceModeId} className={`block text-xs ${TEXT_MUTED} mb-1`}>
+              Force mode
+            </label>
+          )}
+          {agentRequest ? (
+            <p aria-labelledby={forceModeLabelId} className={`text-sm ${TEXT_HEADING}`}>
+              {forceModeLabel}
+            </p>
           ) : (
             <select
+              id={forceModeId}
               value={forceMode}
               onChange={(e) => setForceMode(e.target.value)}
               className={`${INPUT_CLASS} py-1.5 text-heading`}
@@ -385,7 +418,7 @@ export default function PushConfirmModal({
               }`}
             >
               <ArrowUpToLine className="w-3.5 h-3.5" />
-              {isPureForce ? 'Force Push' : forceMode === 'lease' ? 'Force Push' : 'Push'}
+              {pushConfirmLabel(isPureForce, forceMode)}
             </button>
           </>
         )}

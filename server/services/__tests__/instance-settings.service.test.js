@@ -6,6 +6,7 @@ import { feathers } from 'feathers';
 import { createTestDb } from '../../test-utils/db.js';
 import { registerInstanceSettingsService } from '../feathers/instance-settings.service.js';
 import { encrypt } from '../../lib/encrypt.js';
+import { invalidateGithubAppCache } from '../../lib/instance-settings.js';
 
 const db = createTestDb();
 
@@ -60,6 +61,29 @@ describe('get / find', () => {
       app_id: 42,
       client_id: 'gh-client',
     });
+  });
+
+  it('does not expose webhook_secret when an encrypted webhook secret is stored', async () => {
+    await db('instance_settings')
+      .where({ id: 1 })
+      .update({
+        github_app_id: 42,
+        github_app_slug: 'baguette-test',
+        github_app_client_id: 'gh-client',
+        github_app_client_secret_encrypted: encrypt('super-secret'),
+        github_app_webhook_secret_encrypted: encrypt('whsec-secret'),
+      });
+    invalidateGithubAppCache();
+
+    const result = await service().get(1, adminParams);
+    expect(result).toEqual({
+      configured: true,
+      slug: 'baguette-test',
+      app_id: 42,
+      client_id: 'gh-client',
+    });
+    expect(result).not.toHaveProperty('webhook_secret');
+    expect(result).not.toHaveProperty('webhook_configured');
   });
 
   it('rejects unauthenticated access', async () => {
