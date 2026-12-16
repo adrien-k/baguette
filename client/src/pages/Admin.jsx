@@ -6,12 +6,11 @@ import { instanceSettingsService } from '../feathers.js';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { apiFetch } from '../api.js';
 import { submitGithubManifestForm } from './onboarding/submitGithubManifest.js';
-import {
-  SecretsTab,
-  UsersTab,
-  SlackTab,
-  AllRepositoriesSection,
-} from './settings/GlobalSettingsSections.jsx';
+import { SecretsTab } from './settings/SecretsTab.jsx';
+import { UsersTab } from './settings/UsersTab.jsx';
+import { SlackTab } from './settings/SlackTab.jsx';
+import { AllRepositoriesSection } from './settings/AllRepositoriesSection.jsx';
+import SettingsShell from '../components/settings/SettingsShell.jsx';
 import { SettingsSection, SettingsTabHeader } from '../components/SettingsSection.jsx';
 import TextInput from '../components/TextInput.jsx';
 import GithubIcon from '../components/svg/GithubIcon.jsx';
@@ -23,16 +22,21 @@ import { BANNER_DANGER } from '../utils/ui.js';
 import PublicStorageTab from './admin/PublicStorageTab.jsx';
 import AdminTelegramTab from './admin/AdminTelegramTab.jsx';
 
-const TABS = [
-  { id: 'users', label: 'Users', icon: Users },
-  { id: 'repos', label: 'Repositories', icon: GitBranch },
-  { id: 'github', label: 'GitHub App', icon: GithubIcon },
-  { id: 'secrets', label: 'Secrets', icon: KeyRound },
-  { id: 'slack', label: 'Slack', icon: SlackIcon },
-  { id: 'telegram', label: 'Telegram', icon: TelegramIcon },
-  { id: 'storage', label: 'Public storage', icon: HardDrive },
+const TAB_GROUPS = [
+  {
+    tabs: [
+      { id: 'users', label: 'Users', icon: Users },
+      { id: 'repos', label: 'Repositories', icon: GitBranch },
+      { id: 'github', label: 'GitHub App', icon: GithubIcon },
+      { id: 'secrets', label: 'Secrets', icon: KeyRound },
+      { id: 'slack', label: 'Slack', icon: SlackIcon },
+      { id: 'telegram', label: 'Telegram', icon: TelegramIcon },
+      { id: 'storage', label: 'Public storage', icon: HardDrive },
+    ],
+  },
 ];
 
+const TABS = TAB_GROUPS.flatMap((group) => group.tabs);
 const DEFAULT_TAB = TABS[0].id;
 
 const ADMIN_MANIFEST_RETURN_TO = '/admin?tab=github';
@@ -184,43 +188,20 @@ export default function Admin() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-6 sm:py-8">
-      <h1 className="text-xl sm:text-2xl font-bold text-fg mb-4 sm:mb-6">Admin</h1>
-
-      <div className="flex flex-col sm:flex-row sm:items-start gap-6">
-        <nav className="sm:w-52 shrink-0 flex sm:flex-col gap-1 overflow-x-auto sm:overflow-visible pb-1 sm:pb-0">
-          {TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => setTab(tab.id)}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
-                  active
-                    ? 'bg-control-hover text-fg'
-                    : 'text-faint hover:text-heading hover:bg-inset'
-                }`}
-              >
-                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-accent' : 'text-faint'}`} />
-                {tab.label}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="flex-1 min-w-0">
-          {activeTab === 'users' && <UsersTab />}
-          {activeTab === 'repos' && <AllRepositoriesSection />}
-          {activeTab === 'github' && <GithubAppTab />}
-          {activeTab === 'secrets' && <SecretsTab scope="global" />}
-          {activeTab === 'slack' && <SlackTab />}
-          {activeTab === 'telegram' && <AdminTelegramTab />}
-          {activeTab === 'storage' && <PublicStorageTab />}
-        </div>
-      </div>
-    </div>
+    <SettingsShell
+      title="Admin"
+      scopeLabel="Instance Admin"
+      groups={TAB_GROUPS}
+      activeTab={activeTab}
+      onTabChange={setTab}
+    >
+      {activeTab === 'users' && <UsersTab />}
+      {activeTab === 'repos' && <AllRepositoriesSection />}
+      {activeTab === 'github' && <GithubAppTab />}
+      {activeTab === 'secrets' && <SecretsTab scope="global" />}
+      {activeTab === 'slack' && <SlackTab />}
+      {activeTab === 'telegram' && <AdminTelegramTab />}
+      {activeTab === 'storage' && <PublicStorageTab />}
+    </SettingsShell>
   );
 }

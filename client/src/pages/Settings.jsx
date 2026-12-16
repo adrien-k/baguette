@@ -33,10 +33,13 @@ import RepoSearchInput from '../components/RepoSearchInput.jsx';
 import PublicRepoSearchInput from '../components/PublicRepoSearchInput.jsx';
 import GroupedRepositoriesList from '../components/GroupedRepositoriesList.jsx';
 import RepoFixedPushBranchesControl from '../components/RepoFixedPushBranchesControl.jsx';
-import { SecretsTab, SkillsTab, PluginsTab } from './settings/GlobalSettingsSections.jsx';
+import { SecretsTab } from './settings/SecretsTab.jsx';
+import { SkillsTab } from './settings/SkillsTab.jsx';
+import { PluginsTab } from './settings/PluginsTab.jsx';
 import AgentSettingsTab from './settings/AgentSettingsTab.jsx';
 import AccountSettingsTab from './settings/AccountSettingsTab.jsx';
 import PromptsSettingsTab from './settings/PromptsSettingsTab.jsx';
+import SettingsShell from '../components/settings/SettingsShell.jsx';
 import {
   SettingsSection,
   SettingsTabHeader,
@@ -591,21 +594,38 @@ function McpTab({ settings, onRefreshSettings }) {
 
 // ─── Settings page ────────────────────────────────────────────────────────────
 
-const TABS = [
-  { id: 'agent', label: 'Agent', icon: Bot },
-  { id: 'repos', label: 'Repositories', icon: GitBranch },
-  { id: 'prompts', label: 'Prompts', icon: ScrollText },
-  { id: 'mcp', label: 'MCP', icon: Blocks },
-  { id: 'slack', label: 'Slack', icon: SlackIcon },
-  { id: 'telegram', label: 'Telegram', icon: TelegramIcon },
-  { id: 'secrets', label: 'Secrets', icon: KeyRound },
-  { id: 'notifications', label: 'Notifications', icon: Bell },
-  { id: 'account', label: 'Account', icon: User },
-  { id: 'skills', label: 'Skills', icon: BookOpen },
-  { id: 'plugins', label: 'Plugins', icon: Puzzle },
+const TAB_GROUPS = [
+  {
+    heading: 'Agents & Workspace',
+    tabs: [
+      { id: 'agent', label: 'Agent', icon: Bot },
+      { id: 'prompts', label: 'Prompts', icon: ScrollText },
+      { id: 'skills', label: 'Skills', icon: BookOpen },
+      { id: 'plugins', label: 'Plugins', icon: Puzzle },
+      { id: 'mcp', label: 'MCP', icon: Blocks },
+    ],
+  },
+  {
+    heading: 'Code & Integrations',
+    tabs: [
+      { id: 'repos', label: 'Repositories', icon: GitBranch },
+      { id: 'slack', label: 'Slack', icon: SlackIcon },
+      { id: 'telegram', label: 'Telegram', icon: TelegramIcon },
+      { id: 'secrets', label: 'Secrets', icon: KeyRound },
+    ],
+  },
+  {
+    heading: 'Account',
+    tabs: [
+      { id: 'account', label: 'Account', icon: User },
+      { id: 'notifications', label: 'Notifications', icon: Bell },
+    ],
+  },
 ];
 
+const TABS = TAB_GROUPS.flatMap((group) => group.tabs);
 const DEFAULT_TAB = TABS[0].id;
+const SETTINGS_DEPENDENT_TABS = new Set(['agent', 'mcp', 'repos', 'account']);
 
 export default function Settings() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -633,74 +653,43 @@ export default function Settings() {
   }
 
   const activeTab = TABS.some((t) => t.id === rawTab) ? rawTab : DEFAULT_TAB;
+  const showSettingsLoading =
+    SETTINGS_DEPENDENT_TABS.has(activeTab) && settingsLoading && !error && !settings;
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-6 sm:py-8">
-      <h1 className="text-xl sm:text-2xl font-bold text-fg mb-4 sm:mb-6">Settings</h1>
+    <SettingsShell
+      title="Settings"
+      scopeLabel="Personal"
+      groups={TAB_GROUPS}
+      activeTab={activeTab}
+      onTabChange={setTab}
+    >
+      {error && (
+        <Alert variant="danger" className="mb-6">
+          {error}
+        </Alert>
+      )}
 
-      <div className="flex flex-col sm:flex-row sm:items-start gap-6">
-        <nav className="sm:w-52 shrink-0 flex sm:flex-col gap-1 overflow-x-auto sm:overflow-visible pb-1 sm:pb-0">
-          {TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => setTab(tab.id)}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
-                  active
-                    ? 'bg-control-hover text-fg'
-                    : 'text-faint hover:text-heading hover:bg-inset'
-                }`}
-              >
-                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-accent' : 'text-faint'}`} />
-                {tab.label}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="flex-1 min-w-0">
-          {error && (
-            <Alert variant="danger" className="mb-6">
-              {error}
-            </Alert>
-          )}
-
-          {activeTab === 'agent' && settingsLoading && !error && <LoadingState className="py-2" />}
-          {activeTab === 'agent' && settings && (
-            <AgentSettingsTab settings={settings} onSave={updateCurrentUser} />
-          )}
-          {activeTab === 'prompts' && settingsLoading && !error && (
-            <LoadingState className="py-2" />
-          )}
-          {activeTab === 'prompts' && settings && (
-            <PromptsSettingsTab settings={settings} onSave={updateCurrentUser} />
-          )}
-          {activeTab === 'mcp' && settingsLoading && !error && <LoadingState className="py-2" />}
-          {activeTab === 'mcp' && settings && (
-            <McpTab settings={settings} onRefreshSettings={refetchSettings} />
-          )}
-          {activeTab === 'slack' && <SlackIntegrationsSection />}
-          {activeTab === 'telegram' && <TelegramIntegrationsSection />}
-          {activeTab === 'repos' && settingsLoading && !error && <LoadingState className="py-2" />}
-          {activeTab === 'repos' && settings && (
-            <RepositoriesTab settings={settings} onSave={updateCurrentUser} />
-          )}
-          {activeTab === 'notifications' && <NotificationsSection />}
-          {activeTab === 'secrets' && <SecretsTab />}
-          {activeTab === 'account' && settingsLoading && !error && (
-            <LoadingState className="py-2" />
-          )}
-          {activeTab === 'account' && settings && (
-            <AccountSettingsTab settings={settings} refreshAuth={refreshAuth} />
-          )}
-          {activeTab === 'skills' && <SkillsTab />}
-          {activeTab === 'plugins' && <PluginsTab />}
-        </div>
-      </div>
-    </div>
+      {showSettingsLoading ? <LoadingState className="py-2" /> : null}
+      {activeTab === 'agent' && settings && (
+        <AgentSettingsTab settings={settings} onSave={updateCurrentUser} />
+      )}
+      {activeTab === 'prompts' && <PromptsSettingsTab />}
+      {activeTab === 'mcp' && settings && (
+        <McpTab settings={settings} onRefreshSettings={refetchSettings} />
+      )}
+      {activeTab === 'slack' && <SlackIntegrationsSection />}
+      {activeTab === 'telegram' && <TelegramIntegrationsSection />}
+      {activeTab === 'repos' && settings && (
+        <RepositoriesTab settings={settings} onSave={updateCurrentUser} />
+      )}
+      {activeTab === 'notifications' && <NotificationsSection />}
+      {activeTab === 'secrets' && <SecretsTab />}
+      {activeTab === 'account' && settings && (
+        <AccountSettingsTab settings={settings} refreshAuth={refreshAuth} />
+      )}
+      {activeTab === 'skills' && <SkillsTab />}
+      {activeTab === 'plugins' && <PluginsTab />}
+    </SettingsShell>
   );
 }

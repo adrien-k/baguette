@@ -66,7 +66,7 @@ vi.mock('../../../utils/toastError.jsx', () => ({
   toastFeathersError: mocks.toastError,
 }));
 
-import { SlackTab } from '../GlobalSettingsSections.jsx';
+import { SlackTab } from '../SlackTab.jsx';
 
 afterEach(() => {
   cleanup();
