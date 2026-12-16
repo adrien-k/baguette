@@ -69,7 +69,13 @@ const talk = (overrides = {}) => ({
     ...overrides,
   },
 });
-const addressedTalk = (overrides = {}) => talk({ text: 'baguette, also add tests', ...overrides });
+const addressedTalk = (overrides = {}) =>
+  tag({
+    thread_ts: '5.5',
+    ts: '6.6',
+    text: '<@UBOT> also add tests',
+    ...overrides,
+  });
 
 /** An owner linked to Slack, a bot, and a stand-in for the CreateSession tool. */
 async function world({ linked = true, createFails = null } = {}) {
@@ -209,7 +215,7 @@ describe('which events are ignored', () => {
 
   it('direct messages', async () => {
     const w = await world();
-    await w.bot.handleEventCallback(w.slackApp, talk({ channel_type: 'im', text: 'baguette hi' }));
+    await w.bot.handleEventCallback(w.slackApp, talk({ channel_type: 'im', text: 'hi' }));
     expect(w.toolCalls).toHaveLength(0);
   });
 
@@ -380,7 +386,7 @@ describe('one global session for every thread', () => {
     expect(w.bot.replyTarget(sessionId)).toBeNull();
   });
 
-  it('delivers a served-thread follow-up only when addressed', async () => {
+  it('delivers a served-thread follow-up only when tagged', async () => {
     const w = await world();
     const sessionId = await w.globalSessionInThread();
     await w.bot.handleEventCallback(w.slackApp, addressedTalk());
@@ -396,10 +402,15 @@ describe('one global session for every thread', () => {
     expect(w.messages).toHaveLength(0);
   });
 
-  it('treats saying "baguette" in a thread as addressing it', async () => {
+  it('ignores saying the bot name without tagging it', async () => {
     const w = await world();
     await w.bot.handleEventCallback(w.slackApp, talk({ text: 'baguette, any news?' }));
-    expect(w.toolCalls).toHaveLength(1);
+    await w.bot.handleEventCallback(
+      w.slackApp,
+      talk({ thread_ts: undefined, ts: '7.7', text: 'hey baguette' })
+    );
+    expect(w.toolCalls).toHaveLength(0);
+    expect(w.messages).toHaveLength(0);
   });
 });
 
@@ -440,7 +451,7 @@ describe('who it listens to', () => {
 
     await w.bot.handleEventCallback(
       w.slackApp,
-      addressedTalk({ user: 'UFRIEND', ts: '6.2', text: 'baguette, can you check the build?' })
+      addressedTalk({ user: 'UFRIEND', ts: '6.2', text: '<@UBOT> can you check the build?' })
     );
 
     expect(w.messages).toHaveLength(1);
@@ -488,7 +499,7 @@ describe('delivery while the global session is busy', () => {
     await w.bot.handleEventCallback(w.slackApp, addressedTalk());
     await w.bot.handleEventCallback(
       w.slackApp,
-      addressedTalk({ thread_ts: '8.8', ts: '8.9', text: 'baguette, me too' })
+      addressedTalk({ thread_ts: '8.8', ts: '8.9', text: '<@UBOT> me too' })
     );
     await w.finishTurn(sessionId, 'Both noted.');
     expect(markdownPosts()).toHaveLength(0);

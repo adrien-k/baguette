@@ -2,32 +2,7 @@
  * Pure Slack text helpers.
  */
 import { describe, expect, it } from 'vitest';
-import {
-  extractAssistantText,
-  mentionsWord,
-  stripBotMention,
-  toSlackMrkdwn,
-} from '../slack-text.js';
-
-describe('mentionsWord', () => {
-  it('matches whole words, case-insensitively', () => {
-    expect(mentionsWord('hey Baguette, help', 'baguette')).toBe(true);
-    expect(mentionsWord('use pi for it', 'pi')).toBe(true);
-    expect(mentionsWord('try composer 2.5', '2.5')).toBe(true);
-  });
-
-  it('does not match inside another word', () => {
-    expect(mentionsWord('the pipeline', 'pi')).toBe(false);
-    expect(mentionsWord('baguettes', 'baguette')).toBe(false);
-  });
-
-  it('treats regex characters literally and ignores empty words', () => {
-    expect(mentionsWord('a+b', 'a+b')).toBe(true);
-    expect(mentionsWord('axb', 'a.b')).toBe(false);
-    expect(mentionsWord('anything', '')).toBe(false);
-    expect(mentionsWord('anything', null)).toBe(false);
-  });
-});
+import { extractAssistantText, stripBotMention, toSlackMrkdwn } from '../slack-text.js';
 
 describe('stripBotMention', () => {
   it('removes the bot mention only', () => {

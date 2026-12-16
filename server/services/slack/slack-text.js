@@ -2,15 +2,6 @@
 
 const SLACK_REPLY_MAX_CHARS = 3500;
 
-const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/** Whole-word, case-insensitive match (so "pi" doesn't match "pipeline"). */
-export function mentionsWord(text, word) {
-  const w = String(word ?? '').trim();
-  if (!w) return false;
-  return new RegExp(`(^|[^a-z0-9])${escapeRegExp(w)}([^a-z0-9]|$)`, 'i').test(text);
-}
-
 /** Removes the `<@BOTID>` mention(s) from a message. */
 export function stripBotMention(text, botUserId) {
   return String(text ?? '')

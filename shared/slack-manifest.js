@@ -15,12 +15,7 @@ export const SLACK_REQUIRED_BOT_SCOPES = [
   'groups:history',
 ];
 
-export const SLACK_RECOMMENDED_BOT_EVENTS = [
-  'app_mention',
-  'message.channels',
-  'message.groups',
-  'agent_session_stopped',
-];
+export const SLACK_RECOMMENDED_BOT_EVENTS = ['app_mention', 'agent_session_stopped'];
 
 export const DEFAULT_SLACK_APP_NAME = 'baguette';
 

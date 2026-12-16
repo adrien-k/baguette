@@ -35,10 +35,9 @@ whoever tagged first; someone else tagging in it is ignored unless the owner all
   Baguette account (repos, GitHub token, agent defaults), so allow people you trust. Messages from
   allowed people are marked as such: it helps with the owner's work but never runs
   dangerous or destructive actions on their word.
-- **When it listens.** To a tag, or a message that says "baguette". Follow-ups in a thread the Slack
-  global session already serves are ignored unless they address it that way. Channel chatter and DMs
-  are ignored. Addressing by name (without a tag) needs the `message.channels` and `message.groups`
-  bot events (README, step 4).
+- **When it listens.** Only when tagged (`@baguette …`). Follow-ups in a thread the Slack global
+  session already serves are ignored unless they tag it again. Channel chatter, DMs, and messages
+  that only say the bot's name are ignored.
 - **Which model.** It works without any model setup. The Slack global session and the sessions it
   starts use your default builder model (Settings → Agent) when you set one, otherwise the newest
   Haiku, else Composer, from your agent configurations. The "Agent-created sessions and subagents"

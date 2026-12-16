@@ -105,8 +105,7 @@ function SlackAppCard({ app, userSetting, slackLink, repos, settingsLoading }) {
             <MessageSquare className="w-4 h-4 shrink-0 text-accent mt-0.5" />
             <span>
               Your Slack account is not linked to this app yet. Chat with the agent in Slack (tag{' '}
-              <strong className="text-fg">@{app.name}</strong> or mention{' '}
-              <code className="font-mono text-fg">baguette</code>) to receive a private link and
+              <strong className="text-fg">@{app.name}</strong>) to receive a private link and
               initiate authentication.
             </span>
           </div>

@@ -26,7 +26,7 @@ import { createSlackContext } from './slack-context.js';
 import { nudgeToLogIn, say, sayPrivately, updateOrSay } from './slack-replies.js';
 import { resolveSlackText } from './slack-mentions.js';
 import { createSlackStatus } from './slack-status.js';
-import { mentionsWord, stripBotMention } from './slack-text.js';
+import { stripBotMention } from './slack-text.js';
 import { slackUserLabel, slackUserName } from './slack-users.js';
 import { handleSlackInteractive } from './slack-interactive.js';
 import {
@@ -36,7 +36,6 @@ import {
   slackIdOf,
 } from './slack-sessions.js';
 
-const BOT_NAME = 'baguette';
 const EVENT_DEDUP_TTL_MS = 1000 * 60 * 10;
 /** How long after a Slack message its thread stays the session's reply target for tools. */
 const REPLY_TARGET_TTL_MS = 1000 * 60 * 30;
@@ -87,7 +86,7 @@ export function createSlackBot(app) {
    * sender, when they are a linked Baguette user and tagged the bot (`session: null`). Nobody else
    * gets a route.
    */
-  async function routesFor({ slackApp, event, threadTs, addressed }) {
+  async function routesFor({ slackApp, event, threadTs }) {
     const link = await findLink(slackApp, event.user);
     const sender = await approvedUser(link?.user_id);
     const serving = await findLiveThreadSessions(db(), slackApp.id, event.channel, threadTs);
@@ -95,7 +94,7 @@ export function createSlackBot(app) {
 
     if (sender) {
       const own = serving.find((session) => session.user_id === sender.id) ?? null;
-      if (own || (addressed && !serving.length)) {
+      if (own || !serving.length) {
         routes.push({ owner: sender, session: own, role: 'owner' });
       }
     }
@@ -369,18 +368,18 @@ export function createSlackBot(app) {
 
   // ── Events ──────────────────────────────────────────────────────────────────────────────
 
-  /** A message in a channel addressed to the bot: tagged (`app_mention`) or "baguette". */
-  async function handleMessage({ slackApp, event, text, addressed }) {
+  /** A message in a channel that tagged the bot (`app_mention`). */
+  async function handleMessage({ slackApp, event, text }) {
     const threadTs = event.thread_ts ?? event.ts;
-    const { routes, sender, serving } = await routesFor({ slackApp, event, threadTs, addressed });
+    const { routes, sender, serving } = await routesFor({ slackApp, event, threadTs });
     if (!routes.length) {
       // Strangers are ignored; someone who is not a Baguette user yet gets one private pointer,
       // unless they tagged the bot in a conversation that already belongs to someone's global session.
-      if (addressed && !sender && !serving.length) await nudgeToLogIn(slackApp, event);
+      if (!sender && !serving.length) await nudgeToLogIn(slackApp, event);
       return;
     }
     for (const route of routes) {
-      const message = { slackApp, event, threadTs, text, untagged: !addressed, ...route };
+      const message = { slackApp, event, threadTs, text, untagged: false, ...route };
       if (route.session) await sendToGlobalSession(message);
       else await startGlobalSession(message);
     }
@@ -442,26 +441,13 @@ export function createSlackBot(app) {
       return;
     }
 
-    const botId = slackApp.bot_user_id;
-    if (event.type === 'app_mention') {
-      await handleMessage({
-        slackApp,
-        event,
-        text: stripBotMention(event.text, botId),
-        addressed: true,
-      });
-      return;
-    }
-    if (event.type !== 'message' || event.channel_type === 'im') return;
+    if (event.type !== 'app_mention') return;
 
-    const text = String(event.text ?? '');
-    // A tag also fires app_mention, which handles it — don't process it twice.
-    if (botId && text.includes(`<@${botId}`)) return;
-    // Saying "baguette" addresses the bot, same as a tag. Follow-ups in a thread it already
-    // serves are ignored unless they address it that way.
-    const addressed = mentionsWord(text, BOT_NAME);
-    if (!addressed) return;
-    await handleMessage({ slackApp, event, text, addressed });
+    await handleMessage({
+      slackApp,
+      event,
+      text: stripBotMention(event.text, slackApp.bot_user_id),
+    });
   }
 
   // ── Results ──────────────────────────────────────────────────────────────────────────────
