@@ -3,7 +3,7 @@ import { sessionsService } from '../feathers.js';
 import { isGlobalSession } from '@baguette/shared/session-scope.js';
 import { useInvalidateOnSessionTurnComplete } from './useInvalidateOnSessionTurnComplete.js';
 import { useMarkSessionDiffStaleOnFileTools } from './useMarkSessionDiffStaleOnFileTools.js';
-import { sameScopeId } from '../utils/boundScope.js';
+import { scopeKeyOf } from '../utils/boundScope.js';
 
 /** @typedef {null | 'viewing' | 'background'} DiffStaleMode */
 
@@ -37,8 +37,9 @@ export function useSessionDiff(
   const fetchKey = skip
     ? null
     : `${sessionId}:${selectedCommit}:${selectedFile ?? ''}:${refreshNonce}`;
+  const commitScopeKey = skip ? null : scopeKeyOf(sessionId, selectedCommit);
 
-  const liveCache = cache && sameScopeId(String(cache.key).split(':')[0], sessionId) ? cache : null;
+  const liveCache = cache && cache.scopeKey === commitScopeKey ? cache : null;
   const scopeMismatch = Boolean(sessionId) && !skip && cache != null && liveCache == null;
   const hasFetched = liveCache !== null;
   const stale = liveCache !== null && staleMode !== null;
@@ -87,17 +88,19 @@ export function useSessionDiff(
     setError(null);
     const payload = { id: sessionId };
     if (isSingleCommit) payload.commit = selectedCommit;
-    const effectiveFile = selectedFile ?? (fileByFile ? diffFile : null);
-    if (fileByFile && effectiveFile) {
+    const knownFileByFile = liveCache?.fileByFile === true;
+    const effectiveFile = selectedFile ?? (knownFileByFile ? diffFile : null);
+    if (knownFileByFile && effectiveFile) {
       payload.file_path = effectiveFile;
       payload.file_by_file = true;
     }
     sessionsService
       .diff(payload)
       .then((res) => {
-        if (cancelled || !sameScopeId(sessionId, fetchKey?.split(':')[0])) return;
+        if (cancelled) return;
         setCache({
           key: fetchKey,
+          scopeKey: commitScopeKey,
           diff: res.diff || '',
           fileByFile: !!res.file_by_file,
           diffFile: res.file_path || null,
@@ -120,6 +123,7 @@ export function useSessionDiff(
     isSingleCommit,
     selectedCommit,
     selectedFile,
+    commitScopeKey,
     fileByFile,
     diffFile,
     refreshNonce,
