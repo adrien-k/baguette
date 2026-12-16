@@ -1,3 +1,11 @@
+import {
+  createSessionFileContentBlock,
+  formatSessionFileSize,
+  isSessionFileContentBlock,
+} from './session-files.js';
+
+export { createSessionFileContentBlock };
+
 /** Text form agents see for a diff line reference (Cursor / Claude). */
 function fileReferenceAgentText({ path, line, short_sha, change }) {
   let text = `@${path}:${line}`;
@@ -91,28 +99,59 @@ export function injectHiddenHintIntoUserTurn(parsed, hint) {
   return { userText, payload: parsed };
 }
 
+export function formatSessionFilesAttachmentNotice(files) {
+  const list = (Array.isArray(files) ? files : []).filter(isSessionFileContentBlock);
+  if (!list.length) return '';
+  const n = list.length;
+  const heading =
+    n === 1
+      ? 'The user attached 1 file with this message. It is stored as a session file. Use ListSessionFiles and ReadSessionFile (optional copy_to to copy it into the worktree) to read it:'
+      : `The user attached ${n} files with this message. They are stored as session files. Use ListSessionFiles and ReadSessionFile (optional copy_to to copy them into the worktree) to read them:`;
+  const lines = list.map((file) => {
+    const mime = file.mime_type || 'application/octet-stream';
+    const size = formatSessionFileSize(file.size_bytes ?? 0);
+    return `- ${file.filename} (session file id ${file.session_file_id}, ${mime}, ${size})`;
+  });
+  return `${heading}\n${lines.join('\n')}`;
+}
+
 /** Plain text for copy buttons and simple display. */
 export function expandUserContentForAgent(content) {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
   const parts = [];
+  const sessionFiles = [];
   for (const b of content) {
     if (b.type === 'text' && b.text) parts.push(b.text);
     else if (b.type === 'file_reference') parts.push(fileReferenceAgentText(b));
+    else if (isSessionFileContentBlock(b)) sessionFiles.push(b);
   }
+  const notice = formatSessionFilesAttachmentNotice(sessionFiles);
+  if (notice) parts.push(notice);
   return parts.join('\n\n');
 }
 
-/** Replace file_reference blocks with text blocks for the Claude agent SDK. */
+/** Replace file_reference / session_file blocks with text for agent SDKs. */
 function normalizeUserContentBlocks(content) {
   if (!Array.isArray(content)) return content;
-  if (!content.some((b) => b.type === 'file_reference')) return content;
-  return content.flatMap((b) => {
+  const sessionFiles = content.filter(isSessionFileContentBlock);
+  const needsNormalize =
+    sessionFiles.length > 0 || content.some((b) => b.type === 'file_reference');
+  if (!needsNormalize) return content;
+  const rest = [];
+  for (const b of content) {
     if (b.type === 'file_reference') {
-      return [{ type: 'text', text: fileReferenceAgentText(b) }];
+      rest.push({ type: 'text', text: fileReferenceAgentText(b) });
+      continue;
     }
-    return [b];
-  });
+    if (b.type === 'session_file' || b.type === 'image' || b.type === 'document') {
+      continue;
+    }
+    rest.push(b);
+  }
+  const notice = formatSessionFilesAttachmentNotice(sessionFiles);
+  if (notice) rest.push({ type: 'text', text: notice });
+  return rest;
 }
 
 /** Build user content from a diff-line composer draft (`@path:line` plus optional note). */
@@ -134,19 +173,19 @@ export function contentBlocksFromLineDraft(text, ref) {
 
 export function normalizeUserMessageForAgentSdk(parsed) {
   const content = parsed?.message?.content;
-  if (!Array.isArray(content) || !content.some((b) => b.type === 'file_reference')) {
-    return parsed;
-  }
+  if (!Array.isArray(content)) return parsed;
+  const next = normalizeUserContentBlocks(content);
+  if (next === content) return parsed;
   return {
     ...parsed,
     message: {
       ...parsed.message,
-      content: normalizeUserContentBlocks(content),
+      content: next,
     },
   };
 }
 
-const USER_BLOCK_TYPES = new Set(['text', 'file_reference']);
+const USER_BLOCK_TYPES = new Set(['text', 'file_reference', 'session_file']);
 
 /** Collapse legacy SDK user content arrays for storage (string or block list). */
 export function normalizeLegacyUserContentBlocks(legacyContent) {
@@ -154,8 +193,10 @@ export function normalizeLegacyUserContentBlocks(legacyContent) {
   if (legacyContent.some((b) => b.type === 'tool_result')) {
     return { legacy_tool_result_carrier: true };
   }
-  const hasFileRef = legacyContent.some((b) => b.type === 'file_reference');
-  if (!hasFileRef) {
+  const hasTypedBlocks = legacyContent.some(
+    (b) => b.type === 'file_reference' || b.type === 'session_file'
+  );
+  if (!hasTypedBlocks) {
     return {
       content: legacyContent
         .filter((b) => b.type === 'text')

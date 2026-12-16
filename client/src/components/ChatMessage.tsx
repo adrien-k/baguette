@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import type {
   ChatMessageView,
   MessageViewMeta,
@@ -114,6 +115,7 @@ function TypedUserMessage({
   message: TypedMessageView & { type: 'user' };
   sessionId?: number | null;
 }) {
+  const [searchParams] = useSearchParams();
   const isBaguette = message.source === 'baguette' || message.subtype === 'baguette';
   if (isBaguette) {
     return <BaguetteBlock message={message} sessionId={sessionId} />;
@@ -187,8 +189,15 @@ function TypedUserMessage({
   }
 
   const userText = userMessagePlainText(message);
+  const highlightId = message.id != null ? `session-message-${message.id}` : undefined;
+  const highlighted = highlightId != null && searchParams.get('message') === String(message.id);
   return (
-    <div className="group bg-control rounded-lg p-3 sm:p-4 border border-strong ml-4 sm:ml-8">
+    <div
+      id={highlightId}
+      className={`group bg-control rounded-lg p-3 sm:p-4 border ml-4 sm:ml-8 ${
+        highlighted ? 'border-brand ring-2 ring-brand/40' : 'border-strong'
+      }`}
+    >
       <div className="text-xs text-success mb-1 font-medium flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <UserAuthorLabel author={message.author} />

@@ -91,4 +91,20 @@ describe('rebuildQueuedMessageJson', () => {
   it('returns the input unchanged when the payload cannot be parsed', () => {
     expect(rebuildQueuedMessageJson('not json', 'new')).toBe('not json');
   });
+
+  it('keeps typed session_file blocks when rewriting text', () => {
+    const file = {
+      type: 'session_file',
+      session_file_id: 4,
+      filename: 'a.txt',
+      mime_type: 'text/plain',
+      size_bytes: 1,
+    };
+    const json = JSON.stringify({
+      type: 'user',
+      content: [{ type: 'text', text: 'old' }, file],
+    });
+    const rebuilt = JSON.parse(rebuildQueuedMessageJson(json, 'new'));
+    expect(rebuilt.content).toEqual([{ type: 'text', text: 'new' }, file]);
+  });
 });

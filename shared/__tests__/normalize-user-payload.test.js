@@ -83,4 +83,22 @@ describe('normalizeUserPayloadForStorage', () => {
       { type: 'text', text: 'fix' },
     ]);
   });
+
+  it('preserves session_file blocks when normalizing a legacy envelope', () => {
+    const file = {
+      type: 'session_file',
+      session_file_id: 9,
+      filename: 'shot.png',
+      mime_type: 'image/png',
+      size_bytes: 32,
+    };
+    const out = normalizeUserPayloadForStorage({
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [{ type: 'text', text: 'see' }, file],
+      },
+    });
+    expect(out.content).toEqual([{ type: 'text', text: 'see' }, file]);
+  });
 });

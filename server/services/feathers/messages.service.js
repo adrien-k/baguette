@@ -24,6 +24,8 @@ import {
   copyParentTurnId,
 } from '../message-notify-parent.js';
 import { ARCHIVE_RETAINED_MESSAGE_TYPES, planAssistantArchiveEdits } from '../session-archive.js';
+import { sessionFileIdsFromUserPayload } from '../../../shared/session-files.js';
+import { linkSessionFilesToOriginMessage } from '../session-file-from-message.js';
 
 /**
  * Drop non-chat rows and strip thinking blocks. Knex writes stay in this service.
@@ -154,6 +156,27 @@ async function queueIfRunning(context) {
   return queueTurnMessage(context);
 }
 
+async function afterCreateLinkSessionFiles(context) {
+  if (!context.result || context.result.queued) return context;
+  if (context.result.type !== 'user') return context;
+  const ids = sessionFileIdsFromUserPayload(parsedUserMessage(context.result));
+  if (!ids.length) return context;
+  try {
+    await linkSessionFilesToOriginMessage(context.app, {
+      sessionId: context.result.session_id,
+      messageId: context.result.id,
+      fileIds: ids,
+      user: context.params.user,
+    });
+  } catch (err) {
+    logger.warn(
+      { err: err?.message, sessionId: context.result.session_id, messageId: context.result.id },
+      'Failed to link session files to origin message'
+    );
+  }
+  return context;
+}
+
 async function afterCreateNotifySessions(context) {
   if (!context.result || context.result.queued) return context;
   const message = context.params._force ? { ...context.result, force: true } : context.result;
@@ -249,6 +272,7 @@ const messagesHooks = {
     get: [attachMessageAuthors],
     create: [
       attachMessageAuthors,
+      afterCreateLinkSessionFiles,
       afterCreateNotifySessions,
       afterCreateDispatchAgent,
       afterCreateNotifyAgentObserversOfUserMessage,

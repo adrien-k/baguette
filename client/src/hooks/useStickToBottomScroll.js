@@ -11,6 +11,7 @@ export function useStickToBottomScroll({
   contentLength,
   loading = false,
   threshold = SCROLL_BOTTOM_THRESHOLD_PX,
+  skipInitialPin = false,
 }) {
   const scrollContainerRef = useRef(null);
   const scrollAnchor = useRef(null);
@@ -28,6 +29,10 @@ export function useStickToBottomScroll({
   }, [resetKey]);
 
   useLayoutEffect(() => {
+    if (skipInitialPin) {
+      isAtBottomRef.current = false;
+      return undefined;
+    }
     isAtBottomRef.current = true;
     pinScrollToBottom();
     const frame = requestAnimationFrame(() => {
@@ -35,7 +40,7 @@ export function useStickToBottomScroll({
       requestAnimationFrame(pinScrollToBottom);
     });
     return () => cancelAnimationFrame(frame);
-  }, [resetKey, pinScrollToBottom]);
+  }, [resetKey, pinScrollToBottom, skipInitialPin]);
 
   useEffect(() => {
     const container = scrollContainerRef.current;

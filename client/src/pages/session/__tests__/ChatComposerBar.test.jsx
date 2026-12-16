@@ -109,6 +109,6 @@ describe('ChatComposerBar', () => {
     const payload = harness.create.mock.calls[0][0];
     expect(payload.session_id).toBe(4);
     expect(payload.type).toBe('user');
-    expect(JSON.parse(payload.message_json).message.content).toBe('Ship it');
+    expect(JSON.parse(payload.message_json).content).toBe('Ship it');
   });
 });

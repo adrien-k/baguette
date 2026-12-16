@@ -45,6 +45,47 @@ describe('user-message-content', () => {
     ).toBe('@src/a.js:12 commit: abc1234 change: removed');
   });
 
+  it('expands session_file blocks into an MCP notice for agents', () => {
+    const files = [
+      {
+        type: 'session_file',
+        session_file_id: 12,
+        filename: 'notes.pdf',
+        mime_type: 'application/pdf',
+        size_bytes: 1200,
+      },
+    ];
+    const text = expandUserContentForAgent([{ type: 'text', text: 'Please read this' }, ...files]);
+    expect(text).toContain('Please read this');
+    expect(text).toContain('session file id 12');
+    expect(text).toContain('notes.pdf');
+    expect(text).toContain('ListSessionFiles');
+    expect(text).toContain('ReadSessionFile');
+  });
+
+  it('replaces session_file blocks with a text notice for Claude', () => {
+    const parsed = {
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'See file' },
+          {
+            type: 'session_file',
+            session_file_id: 3,
+            filename: 'a.txt',
+            mime_type: 'text/plain',
+            size_bytes: 4,
+          },
+        ],
+      },
+    };
+    const out = normalizeUserMessageForAgentSdk(parsed);
+    expect(out.message.content[0]).toEqual({ type: 'text', text: 'See file' });
+    expect(out.message.content[1].type).toBe('text');
+    expect(out.message.content[1].text).toContain('session file id 3');
+  });
+
   it('normalizes file_reference in user messages for Claude', () => {
     const parsed = {
       type: 'user',

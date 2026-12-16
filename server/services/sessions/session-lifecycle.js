@@ -34,6 +34,7 @@ import {
 import { gitAuthFromRepo } from '../../../shared/repo-origin.js';
 
 import { getPrimaryBuilderAgent, listAgentsForSession } from '../agents-db.js';
+import { persistInitialFilesAsSessionFiles } from '../session-file-from-message.js';
 
 import path from 'path';
 
@@ -311,12 +312,14 @@ async function finalizeSessionAfterProvision(app, session, params) {
     },
   };
   await persistSystemPrompt(promptContext);
-  const createdInitialPrompt = hasInitialPrompt(enriched.initial_prompt);
+  const createdInitialTurn =
+    hasInitialPrompt(enriched.initial_prompt) ||
+    (Array.isArray(params.initialFiles) && params.initialFiles.length > 0);
   await createFirstMessage(promptContext);
   // When there is no initial prompt, messages sent during provisioning were queued;
   // flush the oldest now that the worktree exists. If we already created the first
   // user message from initial_prompt, wait for that turn to finish (onTurnComplete).
-  if (!createdInitialPrompt) {
+  if (!createdInitialTurn) {
     const agents = await listAgentsForSession(db, session.id);
     for (const agent of agents) {
       if (agent.agent_type !== 'builder' && agent.agent_type !== 'subagent') continue;
@@ -510,8 +513,8 @@ async function persistSystemPrompt(context) {
 async function createFirstMessage(context) {
   const session = context.result;
   const initialPrompt = session.initial_prompt;
-  if (!hasInitialPrompt(initialPrompt)) return context;
   const initialFiles = context.params.initialFiles;
+  if (!hasInitialPrompt(initialPrompt) && !initialFiles?.length) return context;
   const builder = await getPrimaryBuilderAgent(context.app.get('db'), session.id);
   if (!builder) return context;
 
@@ -525,14 +528,27 @@ async function createFirstMessage(context) {
     });
     subtype = 'loop';
   } else {
-    const content = initialFiles?.length
-      ? [{ type: 'text', text: initialPrompt }, ...initialFiles]
-      : initialPrompt;
+    let content = initialPrompt;
+    if (initialFiles?.length) {
+      const fileBlocks = await persistInitialFilesAsSessionFiles(
+        context.app,
+        session.id,
+        initialFiles,
+        context.params.user
+      );
+      if (fileBlocks.length) {
+        content = hasInitialPrompt(initialPrompt)
+          ? [{ type: 'text', text: initialPrompt }, ...fileBlocks]
+          : fileBlocks;
+      } else if (!hasInitialPrompt(initialPrompt)) {
+        return context;
+      }
+    }
     messageJson = JSON.stringify({
       type: 'user',
       // Where the prompt came from (e.g. Slack), for the chat to show.
       ...context.params.initialMessageMeta,
-      message: { role: 'user', content },
+      content,
     });
   }
 

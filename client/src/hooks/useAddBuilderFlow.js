@@ -2,7 +2,10 @@ import { useState, useCallback, useRef } from 'react';
 import { agentsService, messagesService } from '../feathers.js';
 import { toastFeathersError } from '../utils/toastError.jsx';
 import { builderMessageCreateFields } from '../utils/messageCreateFields.js';
-import { buildUserMessageContent } from '../utils/buildUserMessageContent.js';
+import {
+  buildUserMessageContent,
+  userMessageJsonFromContent,
+} from '../utils/buildUserMessageContent.js';
 import { useSessionChatRecipes } from './useSessionChatRecipes.js';
 
 /**
@@ -51,7 +54,9 @@ export function useAddBuilderFlow({ session, modelAgent, onSelectAgent }) {
       let messageContent = null;
       if (text || files.length) {
         try {
-          messageContent = await buildUserMessageContent(text, files);
+          messageContent = await buildUserMessageContent(text, files, {
+            sessionId: session.id,
+          });
         } catch (err) {
           setAdding(false);
           return {
@@ -91,10 +96,7 @@ export function useAddBuilderFlow({ session, modelAgent, onSelectAgent }) {
       if (messageContent != null) {
         const fromComposer = openedFromComposerRef.current;
         try {
-          const messageJson = JSON.stringify({
-            type: 'user',
-            message: { role: 'user', content: messageContent },
-          });
+          const messageJson = userMessageJsonFromContent(messageContent);
           await messagesService.create({
             session_id: session.id,
             type: 'user',

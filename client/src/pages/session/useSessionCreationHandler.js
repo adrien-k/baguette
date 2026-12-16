@@ -8,7 +8,7 @@ import {
 import { sessionsService } from '../../feathers.js';
 import { useGetLoops } from '../../hooks/useGetLoops.js';
 import { useLoopWorkspace } from '../../hooks/useLoopWorkspace.js';
-import { fileToContentBlock } from '../../utils/fileToContentBlock.js';
+import { fileToInitialUpload } from '../../utils/fileToContentBlock.js';
 import { autoPushEnabledForRepo } from '../../utils/repoDisplayName.js';
 
 /**
@@ -126,7 +126,7 @@ export function useSessionCreationHandler({
     if (isShared) params.is_shared = true;
     if (files?.length) {
       try {
-        params.initial_files = await Promise.all(files.map(fileToContentBlock));
+        params.initial_files = await Promise.all(files.map(fileToInitialUpload));
       } catch (err) {
         setCreateSessionError(err?.message ?? 'Failed to read attached files');
         return false;

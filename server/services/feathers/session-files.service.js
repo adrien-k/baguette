@@ -68,6 +68,8 @@ class SessionFilesService extends KnexService {
     const description = data.description != null ? String(data.description).trim() || null : null;
     const createdByAgentId =
       data.created_by_agent_id != null ? Number(data.created_by_agent_id) || null : null;
+    const originMessageId =
+      data.origin_message_id != null ? Number(data.origin_message_id) || null : null;
 
     let fileSlug = data.file_slug ? String(data.file_slug).trim() : '';
     let sizeBytes = data.size_bytes != null ? Number(data.size_bytes) : null;
@@ -104,6 +106,7 @@ class SessionFilesService extends KnexService {
           source,
           description,
           created_by_agent_id: createdByAgentId,
+          origin_message_id: originMessageId,
           created_at: new Date().toISOString(),
         },
         params
@@ -130,6 +133,15 @@ class SessionFilesService extends KnexService {
     }
     return removed;
   }
+
+  async patch(id, data, params) {
+    const originRaw = data?.origin_message_id;
+    const originMessageId = originRaw == null || originRaw === '' ? null : Number(originRaw);
+    if (originMessageId != null && (!Number.isInteger(originMessageId) || originMessageId < 1)) {
+      throw new BadRequest('origin_message_id must be a positive integer or null');
+    }
+    return super.patch(id, { origin_message_id: originMessageId }, params);
+  }
 }
 
 export function registerSessionFilesService(app, pathName = 'session-files') {
@@ -140,7 +152,7 @@ export function registerSessionFilesService(app, pathName = 'session-files') {
     paginate: DEFAULT_PAGINATE,
   };
   app.use(pathName, new SessionFilesService(options), {
-    methods: ['find', 'get', 'create', 'remove'],
+    methods: ['find', 'get', 'create', 'patch', 'remove'],
   });
   app.service(pathName).hooks({
     before: {
@@ -157,8 +169,10 @@ export function registerSessionFilesService(app, pathName = 'session-files') {
           'source',
           'description',
           'created_by_agent_id',
+          'origin_message_id',
         ]),
       ],
+      patch: [disableExternal, only(['origin_message_id'])],
       remove: [requireOwnSessionForWrite],
     },
     after: {

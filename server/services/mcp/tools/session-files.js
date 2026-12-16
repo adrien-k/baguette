@@ -24,6 +24,7 @@ function formatFileSummary(row) {
     size_bytes: row.size_bytes,
     source: row.source,
     description: row.description ?? null,
+    origin_message_id: row.origin_message_id ?? null,
     download_url: sessionFileDownloadPath(row.id),
     created_at: row.created_at,
   };
@@ -71,7 +72,7 @@ export function createListSessionFilesTool(ctx) {
     name: 'ListSessionFiles',
     description:
       'List files uploaded by the user or saved by an agent in this session. ' +
-      'Returns id, filename, mime_type, size_bytes, source ("user" or "agent"), description, and download_url.',
+      'Returns id, filename, mime_type, size_bytes, source ("user" or "agent"), description, origin_message_id, and download_url.',
     schema: {
       source: z
         .enum([SESSION_FILE_SOURCES.USER, SESSION_FILE_SOURCES.AGENT])

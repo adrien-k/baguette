@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
 import { Spinner } from '../../components/Spinner.jsx';
 import { useQueryClient } from '@tanstack/react-query';
-import { Download, File as FileIcon, Trash2, Upload } from 'lucide-react';
-import { sessionFilesService } from '../../feathers.js';
+import { useSearchParams } from 'react-router-dom';
+import { Download, File as FileIcon, MessageSquare, Trash2, Upload } from 'lucide-react';
+import { messagesService, sessionFilesService } from '../../feathers.js';
 import { useGetSessionFiles } from '../../hooks/useGetSessionFiles.js';
 import { sessionFileKeys } from '../../queries/keys.js';
 import { useCurrentUser } from '../../context/CurrentUserContext.jsx';
@@ -14,41 +15,11 @@ import {
   sessionFileDownloadPath,
 } from '@baguette/shared/session-files.js';
 import { toastError } from '../../utils/toastError.jsx';
+import { uploadSessionFile } from '../../utils/uploadSessionFile.js';
 
 const SECTION_HEADING_CLASS = 'text-xs font-medium text-faint uppercase tracking-wide';
 
-async function uploadSessionFile(sessionId, file) {
-  if (file.size > MAX_SESSION_FILE_BYTES) {
-    throw new Error(
-      `${file.name} exceeds the ${formatSessionFileSize(MAX_SESSION_FILE_BYTES)} limit`
-    );
-  }
-  const params = new URLSearchParams({ filename: file.name });
-  if (file.type) params.set('mimeType', file.type);
-
-  const res = await window.fetch(`/api/sessions/${sessionId}/files?${params.toString()}`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/octet-stream',
-      ...(file.type ? { 'X-Mime-Type': file.type } : {}),
-    },
-    body: file,
-  });
-  if (!res.ok) {
-    let message = `Upload failed (${res.status})`;
-    try {
-      const data = await res.json();
-      if (data?.error) message = data.error;
-    } catch {
-      /* non-JSON error body */
-    }
-    throw new Error(message);
-  }
-  return res.json();
-}
-
-function FileRow({ file, canDelete, deleting, onDelete }) {
+function FileRow({ file, canDelete, deleting, onDelete, onOpenOriginMessage }) {
   const downloadHref = file.download_url || sessionFileDownloadPath(file.id);
 
   return (
@@ -71,6 +42,17 @@ function FileRow({ file, canDelete, deleting, onDelete }) {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        {file.origin_message_id != null && onOpenOriginMessage && (
+          <button
+            type="button"
+            onClick={() => onOpenOriginMessage(file.origin_message_id)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-strong bg-control px-2.5 py-1 text-xs font-medium text-secondary hover:bg-control-hover hover:text-heading transition-colors"
+            title="Open the message this file was attached to"
+          >
+            <MessageSquare className="h-3.5 w-3.5" aria-hidden />
+            From message
+          </button>
+        )}
         <a
           href={downloadHref}
           download={file.filename}
@@ -105,6 +87,7 @@ function sessionFileList({
   canModify,
   deletingId,
   handleDelete,
+  onOpenOriginMessage,
 }) {
   if (loading) {
     return (
@@ -129,6 +112,7 @@ function sessionFileList({
                 canDelete={canModify}
                 deleting={deletingId === file.id}
                 onDelete={handleDelete}
+                onOpenOriginMessage={onOpenOriginMessage}
               />
             ))}
           </div>
@@ -146,6 +130,7 @@ function sessionFileList({
                 canDelete={canModify}
                 deleting={deletingId === file.id}
                 onDelete={handleDelete}
+                onOpenOriginMessage={onOpenOriginMessage}
               />
             ))}
           </div>
@@ -160,6 +145,7 @@ export default function SessionFilesView({ session, readonly = false }) {
   const { currentUser } = useCurrentUser();
   const canModify = !readonly && isSessionOwner(session, currentUser);
   const queryClient = useQueryClient();
+  const [, setSearchParams] = useSearchParams();
   const fileInputRef = useRef(null);
 
   const [uploading, setUploading] = useState(false);
@@ -207,6 +193,26 @@ export default function SessionFilesView({ session, readonly = false }) {
     if (!canModify) return;
     const dropped = Array.from(e.dataTransfer?.files || []);
     if (dropped.length) void handleUploadFiles(dropped);
+  };
+
+  const openOriginMessage = async (messageId) => {
+    let agentId = null;
+    try {
+      const row = await messagesService.get(messageId);
+      if (row?.agent_id != null) agentId = row.agent_id;
+    } catch (err) {
+      toastError('Failed to open originating message', err);
+    }
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('view');
+        next.set('message', String(messageId));
+        if (agentId != null) next.set('agent', String(agentId));
+        return next;
+      },
+      { replace: true }
+    );
   };
 
   const handleDelete = async (file) => {
@@ -295,6 +301,7 @@ export default function SessionFilesView({ session, readonly = false }) {
           canModify,
           deletingId,
           handleDelete,
+          onOpenOriginMessage: openOriginMessage,
         })}
       </div>
     </div>

@@ -68,6 +68,12 @@ export function rebuildQueuedMessageJson(messageJson, newText) {
 
   // Typed envelope stays typed; only rewrite the legacy envelope when it used blocks.
   if (payload.message === undefined) {
+    if (Array.isArray(payload.content) || nonTextBlocks.length) {
+      return JSON.stringify({
+        ...payload,
+        content: nextBlocks.length ? nextBlocks : newText,
+      });
+    }
     return JSON.stringify({ ...payload, content: newText });
   }
   const legacyContentWasString = typeof payload.message?.content === 'string';

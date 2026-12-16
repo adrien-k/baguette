@@ -160,7 +160,17 @@ export type FileReferenceBlock = {
   change?: 'added' | 'removed';
 };
 
-export type UserContentBlock = { type: 'text'; text: string } | FileReferenceBlock;
+/** Chat / initial-prompt attachment stored as a `session_files` row. */
+export type SessionFileBlock = {
+  type: 'session_file';
+  session_file_id: number;
+  filename: string;
+  mime_type?: string;
+  size_bytes?: number;
+};
+
+export type UserContentBlock =
+  { type: 'text'; text: string } | FileReferenceBlock | SessionFileBlock;
 
 export type SessionMcpMessageSender = {
   kind: 'session';

@@ -78,7 +78,7 @@ export default function FileAttachmentPicker({
       multiple
       className="hidden"
       onChange={handleChange}
-      accept="image/jpeg,image/png,image/gif,image/webp,application/pdf,text/*,.md,.txt,.csv,.json,.yaml,.yml,.toml,.xml,.html,.css,.js,.ts,.jsx,.tsx,.py,.rb,.go,.rs,.java,.c,.cpp,.h,.sh,.bash,.zsh"
+      accept="*"
     />
   );
 

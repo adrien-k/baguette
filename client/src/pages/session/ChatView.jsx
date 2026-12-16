@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useStickToBottomScroll } from '../../hooks/useStickToBottomScroll.js';
 import toast from 'react-hot-toast';
 import { messagesService, sessionsService } from '../../feathers.js';
@@ -171,11 +172,44 @@ export default function ChatView({
 
   const topSentinelRef = useRef(null);
   const messagesEndRef = useRef(null);
-  const { scrollContainerRef, prepareLoadMore } = useStickToBottomScroll({
+  const [searchParams] = useSearchParams();
+  const originMessageId = searchParams.get('message');
+  const jumpedOriginMessageRef = useRef(null);
+  const { scrollContainerRef, prepareLoadMore, isAtBottomRef } = useStickToBottomScroll({
     resetKey: session?.id,
     contentLength: chatDisplayLength,
     loading,
+    skipInitialPin: Boolean(originMessageId),
   });
+
+  useEffect(() => {
+    if (!originMessageId) {
+      jumpedOriginMessageRef.current = null;
+      return;
+    }
+    if (jumpedOriginMessageRef.current === originMessageId) return;
+    if (loading) return;
+    const el = document.getElementById(`session-message-${originMessageId}`);
+    if (!el) {
+      if (hasMore && !loadingMore) {
+        prepareLoadMore();
+        loadMore();
+      }
+      return;
+    }
+    isAtBottomRef.current = false;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    jumpedOriginMessageRef.current = originMessageId;
+  }, [
+    originMessageId,
+    loading,
+    loadingMore,
+    hasMore,
+    messages,
+    isAtBottomRef,
+    loadMore,
+    prepareLoadMore,
+  ]);
 
   const handleLoadMore = useCallback(() => {
     if (!hasMore || loadingMore) return;

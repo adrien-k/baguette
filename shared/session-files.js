@@ -76,6 +76,52 @@ export function sessionFileDownloadPath(fileId) {
   return `/api/session-files/${fileId}/download`;
 }
 
+/** Typed user-message block pointing at a stored session file. */
+export function createSessionFileContentBlock(row) {
+  const id = Number(row?.id ?? row?.session_file_id);
+  const filename = sanitizeSessionFileName(row?.filename);
+  const block = {
+    type: 'session_file',
+    session_file_id: id,
+    filename,
+  };
+  if (row?.mime_type) block.mime_type = String(row.mime_type);
+  if (row?.size_bytes != null) block.size_bytes = Number(row.size_bytes) || 0;
+  return block;
+}
+
+export function isSessionFileContentBlock(block) {
+  return Boolean(
+    block &&
+    typeof block === 'object' &&
+    block.type === 'session_file' &&
+    Number.isInteger(Number(block.session_file_id)) &&
+    Number(block.session_file_id) > 0
+  );
+}
+
+function userPayloadContentBlocks(parsed) {
+  if (Array.isArray(parsed.content)) return parsed.content;
+  if (Array.isArray(parsed.message?.content)) return parsed.message.content;
+  return [];
+}
+
+/** Session file ids referenced in a stored or legacy user payload. */
+export function sessionFileIdsFromUserPayload(parsed) {
+  if (!parsed || typeof parsed !== 'object') return [];
+  const content = userPayloadContentBlocks(parsed);
+  const ids = [];
+  const seen = new Set();
+  for (const block of content) {
+    if (!isSessionFileContentBlock(block)) continue;
+    const id = Number(block.session_file_id);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  return ids;
+}
+
 /** Human-readable byte size for UI display. */
 export function formatSessionFileSize(bytes) {
   const value = Number(bytes) || 0;

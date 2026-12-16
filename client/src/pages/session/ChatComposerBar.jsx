@@ -21,7 +21,10 @@ import { useComposerSessionTodos } from '../../hooks/useComposerSessionTodos.js'
 import { usePersistentState } from '../../hooks/usePersistentState.js';
 import { useAgentConfigs } from '../../hooks/useAgentConfigs.js';
 import { useAgentConfigModels } from '../../hooks/useAgentConfigModels.js';
-import { buildUserMessageContent } from '../../utils/buildUserMessageContent.js';
+import {
+  buildUserMessageContent,
+  userMessageJsonFromContent,
+} from '../../utils/buildUserMessageContent.js';
 import { schedulePayload } from '../../utils/loopSchedule.js';
 import { builderMessageCreateFields } from '../../utils/messageCreateFields.js';
 import { COMPOSER_STOP_BUTTON_CLASS } from '../../utils/buttonStyles.js';
@@ -217,8 +220,10 @@ export default function ChatComposerBar({
   };
 
   const buildMessageJsonFromDraft = async (text, filesToSend) => {
-    const content = await buildUserMessageContent(text, filesToSend);
-    return JSON.stringify({ type: 'user', message: { role: 'user', content } });
+    const content = await buildUserMessageContent(text, filesToSend, {
+      sessionId: session.id,
+    });
+    return userMessageJsonFromContent(content);
   };
 
   const scheduleMessageAt = async (sendAtIso) => {
@@ -373,7 +378,7 @@ export default function ChatComposerBar({
     setSending(true);
     let content;
     try {
-      content = await buildUserMessageContent(text, filesToSend);
+      content = await buildUserMessageContent(text, filesToSend, { sessionId: session.id });
     } catch (err) {
       setFileError(err?.message ?? 'Failed to read attached files');
       setInput(text);
@@ -382,7 +387,7 @@ export default function ChatComposerBar({
       return;
     }
 
-    const messageJson = JSON.stringify({ type: 'user', message: { role: 'user', content } });
+    const messageJson = userMessageJsonFromContent(content);
 
     try {
       await sendMessage(messageJson, { ...composerTurnFields(), force });

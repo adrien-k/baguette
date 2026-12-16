@@ -2,6 +2,7 @@ import type { UserContentBlock } from '@baguette/shared/message-types.ts';
 import { expandUserContentForAgent } from '@baguette/shared/user-message-content.js';
 import MarkdownContent from '../MarkdownContent.jsx';
 import FileReferenceBlock from './FileReferenceBlock.tsx';
+import SessionFileBlock from './SessionFileBlock.tsx';
 
 type MessageShape = {
   content?: string | UserContentBlock[];
@@ -15,7 +16,9 @@ function userContentBlocksFromMessage(msg: MessageShape): UserContentBlock[] | n
   if (!Array.isArray(legacy)) return null;
   const blocks = legacy.filter(
     (b): b is UserContentBlock =>
-      Boolean(b) && typeof b === 'object' && (b.type === 'text' || b.type === 'file_reference')
+      Boolean(b) &&
+      typeof b === 'object' &&
+      (b.type === 'text' || b.type === 'file_reference' || b.type === 'session_file')
   );
   return blocks.length > 0 ? blocks : null;
 }
@@ -64,6 +67,9 @@ export default function UserMessageContent({
           }
           if (block.type === 'file_reference') {
             return <FileReferenceBlock key={i} block={block} />;
+          }
+          if (block.type === 'session_file') {
+            return <SessionFileBlock key={i} block={block} />;
           }
           return null;
         })}

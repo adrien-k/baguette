@@ -341,7 +341,7 @@ describe('ClaudeDriver + GenericAgentService', () => {
     ).toBe(true);
   });
 
-  it('forwards image content blocks from payload into SDKUserMessage', async () => {
+  it('turns session_file content blocks into a text notice instead of forwarding bytes', async () => {
     const { app } = makeApp();
     const driver = new ClaudeDriver(app, { api_key: 'sk-ant-test' });
     let pushedPrompt = null;
@@ -378,22 +378,28 @@ describe('ClaudeDriver + GenericAgentService', () => {
     });
 
     const opened = await driver.newSession({ cwd: '/tmp/wt', model: 'claude-sonnet-4-6' });
-    const imageBlock = {
-      type: 'image',
-      source: { type: 'base64', media_type: 'image/png', data: 'AAAA' },
+    const fileBlock = {
+      type: 'session_file',
+      session_file_id: 12,
+      filename: 'notes.pdf',
+      mime_type: 'application/pdf',
+      size_bytes: 1200,
     };
     await driver.prompt(opened.sessionId, 'Look at this', {
       payload: {
         type: 'user',
-        content: [{ type: 'text', text: 'Look at this' }, imageBlock],
+        content: [{ type: 'text', text: 'Look at this' }, fileBlock],
       },
     });
 
     const first = await pushedPrompt[Symbol.asyncIterator]().next();
-    expect(first.value.message.content).toEqual([
-      { type: 'text', text: 'Look at this' },
-      imageBlock,
-    ]);
+    expect(first.value.message.content[0]).toEqual({ type: 'text', text: 'Look at this' });
+    expect(first.value.message.content[1].type).toBe('text');
+    expect(first.value.message.content[1].text).toContain('session file id 12');
+    expect(first.value.message.content[1].text).toContain('notes.pdf');
+    expect(
+      first.value.message.content.some((b) => b.type === 'image' || b.type === 'session_file')
+    ).toBe(false);
   });
 
   it('checkUsageLimitGate delegates to sessions.checkUsageLimitGate', async () => {
