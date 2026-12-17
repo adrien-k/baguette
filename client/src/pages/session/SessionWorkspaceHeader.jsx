@@ -140,14 +140,7 @@ export default function SessionWorkspaceHeader({
                 <SessionLoopBadge to={loopEditUrl(headerSession.loop_id)} />
               ) : null}
               {headerSession.integration_id != null ? (
-                <SessionIntegrationBadge
-                  integrationId={headerSession.integration_id}
-                  to={
-                    isIntegrationRoute
-                      ? `/integrations/${headerSession.integration_id}`
-                      : `/integrations/${headerSession.integration_id}/sessions/${headerSession.id}`
-                  }
-                />
+                <SessionIntegrationBadge integrationId={headerSession.integration_id} />
               ) : null}
               {showRepoDetails && headerSession.integration_id == null ? (
                 <CardRepoBadge

@@ -10,6 +10,7 @@ export function useSessionListFilters() {
   const { useState: makeField } = usePersistentState(STORAGE_KEY);
   const [hideLoops, setHideLoops] = makeField('hideLoops', false);
   const [hideArchived, setHideArchived] = makeField('hideArchived', false);
+  const [hideBots, setHideBots] = makeField('hideBots', false);
   const [searchText, setSearchText] = useState('');
   return {
     searchText,
@@ -18,5 +19,7 @@ export function useSessionListFilters() {
     setHideLoops,
     hideArchived,
     setHideArchived,
+    hideBots,
+    setHideBots,
   };
 }

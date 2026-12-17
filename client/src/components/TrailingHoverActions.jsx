@@ -24,7 +24,7 @@ export function TrailingHoverBackdrop({
   let base = (
     <>
       <span className="absolute inset-0 bg-nav" />
-      <span className="absolute inset-0 bg-control/50" />
+      <span className="absolute inset-0 bg-control-hover/50" />
     </>
   );
   if (sessionHighlighted) {

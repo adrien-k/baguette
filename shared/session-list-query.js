@@ -12,6 +12,7 @@ import { LIST_SCOPE_SHARED, normalizeListScope } from './session-sharing.js';
 export const SESSION_LIST_QUERY_FLAGS = [
   'include_archived',
   'include_loop_runs',
+  'include_integration_sessions',
   'all_sessions',
   'list_scope',
   'q',
@@ -33,10 +34,11 @@ export function queryFlagDisabled(value) {
  * Overlay sidebar UI filters (search text, hide toggles) on the path-scoped list query.
  * Toggle names describe what to hide; when on, the corresponding include_* flag is false.
  */
-export function mergeSessionsListQuery(pathQuery, { q, hideLoops, hideArchived } = {}) {
+export function mergeSessionsListQuery(pathQuery, { q, hideLoops, hideArchived, hideBots } = {}) {
   const merged = { ...pathQuery };
   if (hideArchived) merged.include_archived = false;
   if (hideLoops) merged.include_loop_runs = false;
+  if (hideBots && pathQuery?.integration_id == null) merged.include_integration_sessions = false;
   const trimmed = typeof q === 'string' ? q.trim() : '';
   if (trimmed) merged.q = trimmed;
   return merged;
@@ -89,6 +91,9 @@ export function sessionMatchesListQuery(session, query = {}, repos, { currentUse
   if (!sessionMatchesSearchQuery(session, query.q)) return false;
   if (queryFlagDisabled(query.include_archived) && session.archived_at) return false;
   if (queryFlagDisabled(query.include_loop_runs) && session.loop_id) return false;
+  if (queryFlagDisabled(query.include_integration_sessions) && session.integration_id != null) {
+    return false;
+  }
   const isSharedScope = normalizeListScope(query.list_scope) === LIST_SCOPE_SHARED;
   if (currentUserId != null) {
     const own = String(session.user_id) === String(currentUserId);

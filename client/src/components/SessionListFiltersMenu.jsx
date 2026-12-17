@@ -3,7 +3,7 @@ import { ListFilter } from 'lucide-react';
 import ComposerParamPicker from './ComposerParamPicker.jsx';
 
 /**
- * Session sidebar list filters (hide loops / archived) via the shared composer settings menu.
+ * Session sidebar list filters (hide bots / loops / archived) via the shared composer settings menu.
  */
 export default function SessionListFiltersMenu({
   filters,
@@ -14,6 +14,18 @@ export default function SessionListFiltersMenu({
   const items = useMemo(() => {
     if (!filters) return [];
     return [
+      {
+        id: 'hide-bots',
+        kind: 'toggle',
+        label: 'Hide bots',
+        currentValue: filters.hideBots ? 'on' : 'off',
+        valueLabel: filters.hideBots ? 'on' : 'off',
+        options: [
+          { value: 'on', label: 'on' },
+          { value: 'off', label: 'off' },
+        ],
+        onSelect: (value) => filters.setHideBots?.(value === 'on'),
+      },
       {
         id: 'hide-loops',
         kind: 'toggle',
@@ -43,7 +55,7 @@ export default function SessionListFiltersMenu({
 
   if (!items.length) return null;
 
-  const hasActiveFilter = Boolean(filters.hideLoops || filters.hideArchived);
+  const hasActiveFilter = Boolean(filters.hideBots || filters.hideLoops || filters.hideArchived);
 
   return (
     <ComposerParamPicker

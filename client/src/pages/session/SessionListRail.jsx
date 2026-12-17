@@ -3,8 +3,7 @@ import { Link } from 'react-router-dom';
 import { MessageSquare, Plus, Repeat, Search, X } from 'lucide-react';
 import MiniLoopEntry from '../../components/MiniLoopEntry.jsx';
 import MiniSessionEntry from '../../components/MiniSessionEntry.jsx';
-import CardRepoBadge from '../../components/CardRepoBadge.jsx';
-import CountChevronToggle from '../../components/CountChevronToggle.jsx';
+import MiniIntegrationGroup from '../../components/MiniIntegrationGroup.jsx';
 import SessionListFiltersMenu from '../../components/SessionListFiltersMenu.jsx';
 import Tooltip from '../../components/Tooltip.jsx';
 import { LIST_SCOPE_MINE, LIST_SCOPE_SHARED } from '@baguette/shared/session-sharing.js';
@@ -114,6 +113,12 @@ export default function SessionListRail({
 
   const canSearchSessions = !isLoopsView && !isIntegrationRoute && Boolean(sessionListFilters);
   const hasSearchText = Boolean(sessionListFilters?.searchText);
+  const hasActiveSearch = Boolean(sessionListSearchQ?.trim());
+  const hasActiveListFilter = Boolean(
+    sessionListFilters?.hideBots ||
+    sessionListFilters?.hideLoops ||
+    sessionListFilters?.hideArchived
+  );
   const searchVisible = canSearchSessions && (searchOpen || hasSearchText);
 
   useEffect(() => {
@@ -124,7 +129,13 @@ export default function SessionListRail({
 
   useEffect(() => {
     setManualIntegrationExpanded({});
-  }, [highlightSessionId, autoExpandId]);
+  }, [highlightSessionId, autoExpandId, sessionListSearchQ]);
+
+  const handleResetFilters = () => {
+    sessionListFilters?.setHideBots?.(false);
+    sessionListFilters?.setHideLoops?.(false);
+    sessionListFilters?.setHideArchived?.(false);
+  };
 
   const handleToggleSearch = () => {
     if (searchVisible) {
@@ -318,60 +329,66 @@ export default function SessionListRail({
               )}
               {!sessionsLoading &&
                 sidebarSessions.length === 0 &&
-                sessionListSearchQ?.trim() &&
+                hasActiveSearch &&
                 listScope !== LIST_SCOPE_SHARED &&
                 !isIntegrationRoute && (
                   <p className="px-3 py-4 text-xs text-faint text-center">
                     No sessions match your search.
                   </p>
                 )}
+              {!sessionsLoading &&
+                sidebarSessions.length === 0 &&
+                !hasActiveSearch &&
+                hasActiveListFilter &&
+                listScope !== LIST_SCOPE_SHARED &&
+                !isIntegrationRoute && (
+                  <div className="px-3 py-5 text-center space-y-2">
+                    <p className="text-xs text-faint">No sessions match the active filters.</p>
+                    <button
+                      type="button"
+                      onClick={handleResetFilters}
+                      className="inline-flex items-center rounded-md border border-strong bg-control px-2.5 py-1 text-[11px] font-medium text-heading transition-colors hover:bg-control-hover"
+                    >
+                      Reset filters
+                    </button>
+                  </div>
+                )}
               {sessionListItems.map((item) => {
                 if (item.type === 'integration') {
                   const groupKey = String(item.integrationId);
-                  const defaultExpanded = item.sessions.some((s) => {
-                    if (highlightSessionId != null && String(s.id) === String(highlightSessionId)) {
-                      return true;
-                    }
-                    return isMobileList && String(s.id) === String(autoExpandId);
-                  });
+                  const containsCurrent = item.sessions.some(
+                    (s) => highlightSessionId != null && String(s.id) === String(highlightSessionId)
+                  );
+                  const matchesAutoExpand =
+                    isMobileList &&
+                    item.sessions.some((s) => String(s.id) === String(autoExpandId));
+                  const defaultExpanded = hasActiveSearch || containsCurrent || matchesAutoExpand;
                   const isExpanded = manualIntegrationExpanded[groupKey] ?? defaultExpanded;
                   return (
-                    <div
+                    <MiniIntegrationGroup
                       key={`integration-${item.integrationId}`}
-                      data-testid="session-integration-group"
-                      data-integration-id={item.integrationId}
+                      integrationId={item.integrationId}
+                      sessions={item.sessions}
+                      expanded={isExpanded}
+                      containsCurrent={containsCurrent}
+                      routeSessionId={routeSessionId}
+                      suppressOpenSessionUnread={suppressOpenSessionUnread}
+                      onToggle={() =>
+                        setManualIntegrationExpanded((prev) => ({
+                          ...prev,
+                          [groupKey]: !isExpanded,
+                        }))
+                      }
                     >
-                      <div className="sticky top-0 z-[1] flex items-center gap-2 border-b border-line bg-nav px-3 py-1.5">
-                        <Link
-                          to={`/integrations/${item.integrationId}`}
-                          className="flex min-w-0 flex-1 items-center hover:bg-control/40 -mx-1 rounded-md px-1 py-0.5"
-                        >
-                          <CardRepoBadge show integrationId={item.integrationId} />
-                        </Link>
-                        <CountChevronToggle
-                          count={item.sessions.length}
-                          expanded={isExpanded}
-                          onToggle={() =>
-                            setManualIntegrationExpanded((prev) => ({
-                              ...prev,
-                              [groupKey]: !isExpanded,
-                            }))
-                          }
-                          testId="session-integration-toggle"
-                          expandLabel="Show integration sessions"
-                          collapseLabel="Hide integration sessions"
+                      {item.sessions.map((s) => (
+                        <SidebarSessionEntry
+                          key={s.id}
+                          session={s}
+                          inIntegrationGroup
+                          {...sidebarSessionEntryProps}
                         />
-                      </div>
-                      {isExpanded &&
-                        item.sessions.map((s) => (
-                          <SidebarSessionEntry
-                            key={s.id}
-                            session={s}
-                            inIntegrationGroup
-                            {...sidebarSessionEntryProps}
-                          />
-                        ))}
-                    </div>
+                      ))}
+                    </MiniIntegrationGroup>
                   );
                 }
                 return (

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { ALL_REPOS, integrationScope } from '@baguette/shared/session-scope.js';
+import { ALL_REPOS, GLOBAL_SCOPE, integrationScope } from '@baguette/shared/session-scope.js';
 
 const mocks = vi.hoisted(() => ({
   selectedRepo: '__all__',
@@ -54,8 +54,8 @@ afterEach(() => {
   cleanup();
 });
 
-describe('RepoPicker integration scope', () => {
-  it('lists Integrations section and navigates to /integrations/:id on select', () => {
+describe('RepoPicker Bots and Global scope', () => {
+  it('omits integration filters, labels global scope "Bots and Global", and navigates to /global', () => {
     render(
       <MemoryRouter initialEntries={['/']}>
         <RepoPicker />
@@ -66,15 +66,29 @@ describe('RepoPicker integration scope', () => {
     const trigger = screen.getByRole('button', { name: 'All sessions' });
     fireEvent.click(trigger);
 
-    expect(screen.getByText('Integrations')).toBeTruthy();
-    const telegramOption = screen.getByRole('button', { name: 'Telegram Adrien' });
-    fireEvent.click(telegramOption);
+    expect(screen.queryByText('Integrations')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Telegram Adrien' })).toBeNull();
 
-    expect(mocks.setSelectedRepo).toHaveBeenCalledWith(integrationScope(7));
-    expect(screen.getByTestId('pathname').textContent).toBe('/integrations/7');
+    const globalOption = screen.getByRole('button', { name: 'Bots and Global' });
+    fireEvent.click(globalOption);
+
+    expect(mocks.setSelectedRepo).toHaveBeenCalledWith(GLOBAL_SCOPE);
+    expect(screen.getByTestId('pathname').textContent).toBe('/global');
   });
 
-  it('shows selected integration name on the trigger button', () => {
+  it('supports custom globalLabel (e.g. Global in new session form)', () => {
+    mocks.selectedRepo = GLOBAL_SCOPE;
+    render(
+      <MemoryRouter initialEntries={['/global']}>
+        <RepoPicker includeAllSessions={false} globalLabel="Global" />
+      </MemoryRouter>
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Global' });
+    expect(trigger.textContent).toContain('Global');
+  });
+
+  it('still shows integration name on trigger button for direct /integrations/:id deep links', () => {
     mocks.selectedRepo = integrationScope(7);
     render(
       <MemoryRouter initialEntries={['/integrations/7']}>
@@ -84,18 +98,6 @@ describe('RepoPicker integration scope', () => {
 
     const trigger = screen.getByRole('button', { name: 'Telegram Adrien' });
     expect(trigger.textContent).toContain('Telegram Adrien');
-  });
-
-  it('omits Integrations section when includeIntegrations is false', () => {
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <RepoPicker includeIntegrations={false} />
-      </MemoryRouter>
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'All sessions' }));
-    expect(screen.queryByText('Integrations')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Telegram Adrien' })).toBeNull();
   });
 });
 

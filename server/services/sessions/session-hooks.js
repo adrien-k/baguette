@@ -348,6 +348,9 @@ function applySessionListFilters(context) {
   if (queryFlagDisabled(filters.include_loop_runs)) {
     knex.whereNull('loop_id');
   }
+  if (queryFlagDisabled(filters.include_integration_sessions)) {
+    knex.whereNull('integration_id');
+  }
   if (filters.q?.trim()) {
     const term = `%${filters.q.trim()}%`;
     knex.where(function sessionLabelOrPromptSearch() {

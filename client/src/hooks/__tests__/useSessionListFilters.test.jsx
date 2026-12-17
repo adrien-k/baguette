@@ -10,15 +10,18 @@ describe('useSessionListFilters', () => {
 
   it('persists hide toggles across remounts', () => {
     const first = renderHook(() => useSessionListFilters());
+    expect(first.result.current.hideBots).toBe(false);
     act(() => {
       first.result.current.setHideLoops(true);
       first.result.current.setHideArchived(true);
+      first.result.current.setHideBots(true);
     });
     first.unmount();
 
     const second = renderHook(() => useSessionListFilters());
     expect(second.result.current.hideLoops).toBe(true);
     expect(second.result.current.hideArchived).toBe(true);
+    expect(second.result.current.hideBots).toBe(true);
   });
 
   it('does not persist search text', () => {

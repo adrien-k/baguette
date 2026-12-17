@@ -1,5 +1,7 @@
 import { isGlobalSession } from '@baguette/shared/session-scope.js';
 import { stripSessionImagePlaceholders } from '@baguette/shared/session-images.js';
+import { sessionHasUnreadActivity } from '@baguette/shared/session-unread.js';
+import { isAnyAgentAwaitingUser, isAnyAgentRunning } from '../../utils/sessionAgents.js';
 
 export function sessionListPromptPreview(s, maxWords = 12) {
   const prompt = stripSessionImagePlaceholders(
@@ -11,11 +13,78 @@ export function sessionListPromptPreview(s, maxWords = 12) {
   return `${parts.slice(0, maxWords).join(' ')}…`;
 }
 
+export function sessionDisplayTitle(s) {
+  if (!s) return 'Session';
+  const label = s.label?.trim();
+  if (label) return label;
+  const preview = sessionListPromptPreview(s);
+  if (preview) return preview;
+  if (isGlobalSession(s)) return 'Global session';
+  if (s.repo_full_name) return s.repo_full_name;
+  return 'Session';
+}
+
 export function sessionHeaderTitle(session, isMdUp) {
   if (session?.label) return session.label;
   if (isGlobalSession(session)) return 'Global session';
   if (isMdUp && session?.repo_full_name) return session.repo_full_name;
   return 'Session';
+}
+
+/**
+ * Roll up status, unread state, and latest activity for a grouped integration row.
+ */
+export function summarizeIntegrationGroup(
+  sessions,
+  { routeSessionId = null, suppressOpenSessionUnread = false } = {}
+) {
+  let runningCount = 0;
+  let awaitingCount = 0;
+  let failedCount = 0;
+  let hasUnread = false;
+  let allArchived = sessions.length > 0;
+
+  for (const s of sessions) {
+    const isArchived = Boolean(s.archived_at);
+    if (!isArchived) {
+      allArchived = false;
+      const isArchiving = s.status === 'archiving';
+      if (isArchiving || s.status === 'provisioning' || isAnyAgentRunning(s)) {
+        runningCount += 1;
+      } else if (isAnyAgentAwaitingUser(s)) {
+        awaitingCount += 1;
+      } else if (s.status === 'failed' || s.status === 'error') {
+        failedCount += 1;
+      }
+    }
+    const suppressThis =
+      suppressOpenSessionUnread &&
+      routeSessionId != null &&
+      String(s.id) === String(routeSessionId);
+    if (!suppressThis && sessionHasUnreadActivity(s)) {
+      hasUnread = true;
+    }
+  }
+
+  const latestSession = sessions[0] ?? null;
+  const latestActivityAt =
+    latestSession?.last_activity_at ??
+    latestSession?.updated_at ??
+    latestSession?.created_at ??
+    null;
+  const latestTitle = latestSession ? sessionDisplayTitle(latestSession) : null;
+
+  return {
+    count: sessions.length,
+    runningCount,
+    awaitingCount,
+    failedCount,
+    hasUnread,
+    allArchived,
+    latestSession,
+    latestActivityAt,
+    latestTitle,
+  };
 }
 
 /**

@@ -12,8 +12,14 @@ vi.mock('../../../components/MiniSessionEntry.jsx', () => ({
   ),
 }));
 
-vi.mock('../../../components/CardRepoBadge.jsx', () => ({
-  default: ({ integrationId }) => <span>Integration {integrationId}</span>,
+vi.mock('../../../context/IntegrationsContext.jsx', () => ({
+  useIntegrationsContext: () => ({
+    integrations: [{ id: 7, type: 'slack', name: 'Integration 7', enabled: true }],
+    loading: false,
+    refetch: vi.fn(),
+    getIntegrationById: (id) =>
+      String(id) === '7' ? { id: 7, type: 'slack', name: 'Integration 7', enabled: true } : null,
+  }),
 }));
 
 import SessionListRail from '../SessionListRail.jsx';
@@ -42,10 +48,17 @@ function makeProps(overrides = {}) {
   };
 }
 
-function StatefulRail({ initialSearch = '', hideLoops = false, hideArchived = false, ...rest }) {
+function StatefulRail({
+  initialSearch = '',
+  hideLoops = false,
+  hideArchived = false,
+  hideBots = false,
+  ...rest
+}) {
   const [searchText, setSearchText] = useState(initialSearch);
   const [loopsHidden, setHideLoops] = useState(hideLoops);
   const [archivedHidden, setHideArchived] = useState(hideArchived);
+  const [botsHidden, setHideBots] = useState(hideBots);
   return (
     <MemoryRouter>
       <SessionListRail
@@ -57,6 +70,8 @@ function StatefulRail({ initialSearch = '', hideLoops = false, hideArchived = fa
             setHideLoops,
             hideArchived: archivedHidden,
             setHideArchived,
+            hideBots: botsHidden,
+            setHideBots,
           },
           ...rest,
         })}
@@ -113,10 +128,14 @@ describe('SessionListRail', () => {
     expect(screen.queryByRole('textbox', { name: 'Search sessions by name' })).toBeNull();
   });
 
-  it('shows active filter indicator dot when a list filter is enabled', () => {
-    render(<StatefulRail hideArchived />);
+  it('shows active filter indicator dot when a list filter is enabled and lets user reset filters', () => {
+    render(<StatefulRail hideBots />);
 
     expect(screen.getByTestId('param-picker-active-dot')).toBeTruthy();
+    expect(screen.getByText('No sessions match the active filters.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(screen.queryByTestId('param-picker-active-dot')).toBeNull();
   });
 
   it('renders New loop action without search/filters on Loops view', () => {
@@ -131,30 +150,63 @@ describe('SessionListRail', () => {
     expect(onNewLoop).toHaveBeenCalledTimes(1);
   });
 
-  it('groups integration sessions under a collapsed toggle by default', () => {
+  it('groups integration sessions under an inline expandable bot row with preview, status, and unread rollup', () => {
     render(
       <StatefulRail
         groupIntegrations
         sidebarSessions={[
-          { id: 1, label: 'Slack A', integration_id: 7 },
+          {
+            id: 1,
+            label: 'Slack A',
+            integration_id: 7,
+            status: 'running',
+            agents: [{ id: 101, status: 'running' }],
+            last_activity_at: '2026-12-17T12:00:00Z',
+            last_viewed_at: '2026-12-17T11:00:00Z',
+          },
           { id: 2, label: 'Repo', integration_id: null },
-          { id: 3, label: 'Slack B', integration_id: 7 },
+          { id: 3, label: 'Slack B', integration_id: 7, status: 'completed' },
         ]}
       />
     );
 
     const group = screen.getByTestId('session-integration-group');
-    expect(group.querySelector('a')?.getAttribute('href')).toBe('/integrations/7');
+    expect(group.querySelector('a')).toBeNull();
     expect(group.textContent).toContain('Integration 7');
+    expect(screen.getByTestId('integration-group-preview').textContent).toBe('Slack A');
+    expect(screen.getByTestId('integration-group-unread')).toBeTruthy();
+    expect(screen.getByTestId('integration-group-status').getAttribute('data-status')).toBe(
+      'running'
+    );
     expect(screen.getByText('Repo')).toBeTruthy();
-    expect(screen.queryByText('Slack A')).toBeNull();
-    expect(screen.queryByText('Slack B')).toBeNull();
+    expect(screen.queryByTestId('session-integration-children')).toBeNull();
 
     const toggle = screen.getByTestId('session-integration-toggle');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(toggle.textContent).toContain('2');
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByTestId('session-integration-children')).toBeTruthy();
+    expect(screen.queryByTestId('integration-group-preview')).toBeNull();
+    expect(screen.getByText('Slack A')).toBeTruthy();
+    expect(screen.getByText('Slack B')).toBeTruthy();
+  });
+
+  it('auto-expands integration groups when search is active', () => {
+    render(
+      <StatefulRail
+        groupIntegrations
+        sessionListSearchQ="Slack"
+        sidebarSessions={[
+          { id: 1, label: 'Slack A', integration_id: 7 },
+          { id: 3, label: 'Slack B', integration_id: 7 },
+        ]}
+      />
+    );
+
+    expect(screen.getByTestId('session-integration-toggle').getAttribute('aria-expanded')).toBe(
+      'true'
+    );
     expect(screen.getByText('Slack A')).toBeTruthy();
     expect(screen.getByText('Slack B')).toBeTruthy();
   });

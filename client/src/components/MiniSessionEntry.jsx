@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { isGlobalSession } from '@baguette/shared/session-scope.js';
+import { sessionHasUnreadActivity } from '@baguette/shared/session-unread.js';
 import { useFilterRoutes } from '../hooks/useFilterRoutes.js';
 import CardRepoBadge from './CardRepoBadge.jsx';
 import CountChevronToggle from './CountChevronToggle.jsx';
@@ -11,7 +12,7 @@ import SessionListIndicator, { SessionUnreadDot } from './SessionListIndicator.j
 import ReviewInProgressBadge, { isReviewInProgress } from './ReviewInProgressBadge.jsx';
 import { SessionLoopIcon } from './SessionLoopIndicator.jsx';
 import { SessionIntegrationIcon } from './SessionIntegrationIndicator.jsx';
-import { sessionListPromptPreview } from '../pages/session/sessionListDisplay.js';
+import { sessionDisplayTitle } from '../pages/session/sessionListDisplay.js';
 import { useCurrentUser } from '../context/CurrentUserContext.jsx';
 import { formatCompactRelativeTime } from '../utils/dates.js';
 import { LIST_SCOPE_SHARED, isSessionOwner } from '@baguette/shared/session-sharing.js';
@@ -45,6 +46,21 @@ function SessionRowActions({ activeLabel, sessionHighlighted, action }) {
   );
 }
 
+function entryOuterClass({ inIntegrationGroup, isCurrent, isDimmed }) {
+  const dimmed = isDimmed ? 'opacity-50' : '';
+  if (inIntegrationGroup) {
+    const stateClass = isCurrent ? 'bg-control-hover' : 'hover:bg-control-hover/55';
+    return `group rounded-md px-2 py-1.5 text-xs transition-colors ${stateClass} ${dimmed}`.trim();
+  }
+  const stateClass = isCurrent ? 'pb-1.5' : 'py-2 hover:bg-control-hover/50';
+  return `group px-3 text-xs transition-colors ${stateClass} ${dimmed}`.trim();
+}
+
+function entryTitleTone(isCurrent, hasUnread) {
+  if (isCurrent || hasUnread) return 'font-semibold text-fg';
+  return 'font-medium text-heading';
+}
+
 export default function MiniSessionEntry({
   session: s,
   currentId,
@@ -66,13 +82,8 @@ export default function MiniSessionEntry({
   const isArchiving = !isArchived && s.status === 'archiving';
   const { sessionUrl, showRepoDetails } = useFilterRoutes();
   const isCurrent = String(s.id) === String(currentId);
-  const rowHighlighted = isCurrent;
-  const promptPreview = sessionListPromptPreview(s);
-  const title =
-    s.label?.trim() ||
-    promptPreview ||
-    (isGlobalSession(s) ? 'Global session' : s.repo_full_name) ||
-    'Session';
+  const hasUnread = !suppressUnreadWhenOpen && sessionHasUnreadActivity(s);
+  const title = sessionDisplayTitle(s);
   const showRepo =
     !inIntegrationGroup && (showRepoDetails || (!isGlobalSession(s) && s.integration_id == null));
   const activeLabel = formatCompactRelativeTime(s.last_activity_at ?? s.updated_at ?? s.created_at);
@@ -92,32 +103,37 @@ export default function MiniSessionEntry({
   const isExpanded = manuallyExpanded ?? defaultExpanded;
   const showAgentTree = agentTree.length > 0 && isExpanded;
 
-  const highlightShellClass = isCurrent ? '-mx-3 mb-1 bg-control-hover px-3 py-2' : '';
+  const highlightShellClass =
+    isCurrent && !inIntegrationGroup ? 'relative -mx-3 mb-0.5 bg-control-hover px-3 py-2' : '';
 
   return (
     <div
       data-testid="mini-session-entry"
       data-session-id={s.id}
       data-selected={isCurrent ? 'true' : 'false'}
-      className={`group px-3 text-xs transition-colors ${
-        isArchived || isArchiving ? 'opacity-50' : ''
-      } ${isCurrent ? 'pb-2' : 'py-2 hover:bg-control/50'}`}
+      className={entryOuterClass({
+        inIntegrationGroup,
+        isCurrent,
+        isDimmed: isArchived || isArchiving,
+      })}
     >
       <div data-testid="mini-session-highlight" className={highlightShellClass}>
+        {isCurrent && !inIntegrationGroup ? (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute left-0 top-1 bottom-1 w-0.5 rounded-r bg-brand"
+          />
+        ) : null}
         <div data-testid="mini-session-title">
           <div className="flex items-start gap-2">
-            <span className="mt-0.5 shrink-0">
+            <span className="mt-0.5 flex w-3.5 shrink-0 items-center justify-center">
               <SessionListIndicator session={s} />
             </span>
             {showOwner && <ListOwnerLabel owner={s.owner} />}
             <Link to={sessionUrl(s.id)} className="flex-1 min-w-0 leading-snug text-left">
-              <span className="flex min-w-0 items-center gap-1.5">
+              <span className="flex min-w-0 items-center gap-1.5 leading-4">
                 <SessionUnreadDot session={s} suppressUnread={suppressUnreadWhenOpen} />
-                <span
-                  className={`min-w-0 truncate font-medium ${
-                    rowHighlighted ? 'text-fg' : 'text-heading'
-                  }`}
-                >
+                <span className={`min-w-0 truncate ${entryTitleTone(isCurrent, hasUnread)}`}>
                   {title}
                 </span>
                 {s.loop_id && <SessionLoopIcon />}
@@ -127,9 +143,10 @@ export default function MiniSessionEntry({
                 {isReviewInProgress(s) && !isArchiving && <ReviewInProgressBadge compact />}
               </span>
               {showRepo && (
-                <span className="block truncate">
+                <span className="mt-0.5 block truncate">
                   <CardRepoBadge
                     show
+                    className="text-[11px]"
                     isGlobal={isGlobalSession(s)}
                     repoFullName={s.repo_full_name}
                     integrationId={s.integration_id}

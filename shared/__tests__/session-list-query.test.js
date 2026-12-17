@@ -69,12 +69,23 @@ describe('mergeSessionsListQuery', () => {
         q: '  foo  ',
         hideLoops: true,
         hideArchived: true,
+        hideBots: true,
       })
     ).toEqual({
       all_sessions: true,
       include_archived: false,
       include_loop_runs: false,
+      include_integration_sessions: false,
       q: 'foo',
+    });
+  });
+
+  it('does not disable integration sessions when path is already scoped to an integration', () => {
+    const pathQuery = sessionsListQueryFromPath('/integrations/5');
+    expect(mergeSessionsListQuery(pathQuery, { hideBots: true })).toEqual({
+      include_archived: true,
+      include_loop_runs: true,
+      integration_id: 5,
     });
   });
 });
@@ -110,8 +121,13 @@ describe('sessionMatchesListQuery', () => {
     );
   });
 
-  it('hides archived and loop runs when those flags are off', () => {
-    const query = { include_archived: false, include_loop_runs: false, all_sessions: true };
+  it('hides archived, loop runs, and integration sessions when those flags are off', () => {
+    const query = {
+      include_archived: false,
+      include_loop_runs: false,
+      include_integration_sessions: false,
+      all_sessions: true,
+    };
     expect(sessionMatchesListQuery({ id: 1, is_global: true }, query, repos)).toBe(true);
     expect(
       sessionMatchesListQuery({ id: 2, is_global: true, archived_at: 'x' }, query, repos)
@@ -119,6 +135,9 @@ describe('sessionMatchesListQuery', () => {
     expect(sessionMatchesListQuery({ id: 3, is_global: true, loop_id: 9 }, query, repos)).toBe(
       false
     );
+    expect(
+      sessionMatchesListQuery({ id: 4, is_global: true, integration_id: 7 }, query, repos)
+    ).toBe(false);
   });
 
   it('filters all-sessions visibility and repo / global scope', () => {

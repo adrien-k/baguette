@@ -319,7 +319,9 @@ test.describe('Telegram integration e2e', () => {
       ).toHaveCount(0);
 
       await page.goto('/global');
-      await expect(page.locator('nav').getByRole('button', { name: 'Global' })).toBeVisible({
+      await expect(
+        page.locator('nav').getByRole('button', { name: 'Bots and Global' })
+      ).toBeVisible({
         timeout: 30_000,
       });
       await expandIntegrationSessionGroup(page, integrationId);
@@ -331,8 +333,8 @@ test.describe('Telegram integration e2e', () => {
         globalTelegramEntry.locator('[data-testid="session-integration-icon"]')
       ).toHaveCount(0);
 
-      // Clicking the integration session in Global opens it under /global/sessions/:id
-      // with a clickable integration badge in the header and an Integration section in Details.
+      // Clicking the integration session in Bots and Global opens it under /global/sessions/:id
+      // with an informational integration badge in the header and an Integration section in Details.
       await globalTelegramEntry.click();
       await expect(page).toHaveURL(new RegExp(`/global/sessions/${telegramSessionId}$`), {
         timeout: 30_000,
@@ -349,22 +351,17 @@ test.describe('Telegram integration e2e', () => {
       await expect(page.getByText('Adrien (@adrien)').first()).toBeVisible();
       await expect(page.getByText(allowedRepoName).first()).toBeVisible();
 
-      // Clicking the header integration badge switches to the dedicated integration filter.
-      await headerBadge.click();
-      await expect(page).toHaveURL(
-        new RegExp(`/integrations/${integrationId}/sessions/${telegramSessionId}$`),
-        { timeout: 30_000 }
-      );
-
-      // Open the navbar scope/repo picker dropdown and verify "Telegram Adrien" is listed.
-      await page.locator('nav').getByRole('button', { name: INTEGRATION_NAME }).click();
+      // Open the navbar scope/repo picker dropdown and verify integration filters are omitted
+      // in favor of "Bots and Global".
+      await page.locator('nav').getByRole('button', { name: 'Bots and Global' }).click();
       const scopeDialog = page.getByRole('dialog', { name: 'Choose repository' });
       await expect(scopeDialog).toBeVisible();
-      const telegramScopeOption = scopeDialog.getByRole('button', { name: INTEGRATION_NAME });
-      await expect(telegramScopeOption).toBeVisible();
-      await expect(telegramScopeOption.locator('svg')).toBeVisible();
-      await telegramScopeOption.click();
+      await expect(scopeDialog.getByRole('button', { name: 'Bots and Global' })).toBeVisible();
+      await expect(scopeDialog.getByRole('button', { name: INTEGRATION_NAME })).toHaveCount(0);
+      await page.keyboard.press('Escape');
 
+      // Direct /integrations/:id deep link still works as an integration-scoped view.
+      await page.goto(`/integrations/${integrationId}`);
       await expect(page).toHaveURL(new RegExp(`/integrations/${integrationId}$`), {
         timeout: 30_000,
       });

@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   integrationIdFromScope,
-  integrationScope,
   isIntegrationScope,
   isLoopsPath,
 } from '@baguette/shared/session-scope.js';
@@ -28,7 +27,7 @@ export default function RepoPicker({
   className = '',
   includeAllSessions = true,
   includeGlobal = true,
-  includeIntegrations = true,
+  globalLabel = 'Bots and Global',
   includeManage = true,
   navigateOnSelect = true,
   syncContext = true,
@@ -42,7 +41,7 @@ export default function RepoPicker({
   id,
 }) {
   const { repos, selectedRepo, setSelectedRepo, uniqueLabel } = useRepoContext();
-  const { integrations, getIntegrationById } = useIntegrationsContext();
+  const { getIntegrationById } = useIntegrationsContext();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const onLoops = isLoopsPath(pathname);
@@ -72,25 +71,15 @@ export default function RepoPicker({
         options: [
           {
             value: GLOBAL_SCOPE,
-            label: 'Global',
+            label: globalLabel,
             icon: <Bot className={ICON_CLS} />,
           },
         ],
       });
     }
-    if (includeIntegrations && integrations.length > 0) {
-      blocks.push({
-        heading: 'Integrations',
-        options: integrations.map((integration) => ({
-          value: integrationScope(integration.id),
-          label: integrationDisplayName(integration),
-          icon: <IntegrationIcon type={integration.type} className={ICON_CLS} />,
-        })),
-      });
-    }
     blocks.push(...repoDropdownRepoSections(repos));
     return blocks;
-  }, [repos, integrations, includeAllSessions, includeGlobal, includeIntegrations]);
+  }, [repos, includeAllSessions, includeGlobal, globalLabel]);
 
   const selectedDisplay = useMemo(() => {
     const flat = sections.flatMap((s) => s.options);
@@ -116,7 +105,7 @@ export default function RepoPicker({
       return { label: 'Shared with me', icon: navIcon(SHARED_SCOPE) };
     }
     if (current === GLOBAL_SCOPE) {
-      return { label: 'Global', icon: navIcon(GLOBAL_SCOPE) };
+      return { label: globalLabel, icon: navIcon(GLOBAL_SCOPE) };
     }
     if (isIntegrationScope(current)) {
       const integration = getIntegrationById(integrationIdFromScope(current));
@@ -130,7 +119,7 @@ export default function RepoPicker({
       return { label, icon: navIcon(current) };
     }
     return { label: 'Select repo', icon: null };
-  }, [sections, current, showOrgInLabel, uniqueLabel, getIntegrationById]);
+  }, [sections, current, showOrgInLabel, uniqueLabel, getIntegrationById, globalLabel]);
 
   const handleChange = (next) => {
     onChange?.(next);

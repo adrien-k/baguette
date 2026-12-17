@@ -38,12 +38,14 @@ export function SessionsProvider({ children }) {
         q: debouncedSearchQ,
         hideLoops: sessionListFilters.hideLoops,
         hideArchived: sessionListFilters.hideArchived,
+        hideBots: sessionListFilters.hideBots,
       }),
     [
       location.pathname,
       debouncedSearchQ,
       sessionListFilters.hideLoops,
       sessionListFilters.hideArchived,
+      sessionListFilters.hideBots,
     ]
   );
   const listScope = normalizeListScope(listQuery.list_scope);

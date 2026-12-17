@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Copy, GitBranch, Pencil, CircleHelp } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { isGlobalSession } from '@baguette/shared/session-scope.js';
@@ -325,12 +324,7 @@ function IntegrationDetailsCard({ session, isOwner }) {
         ) : (
           <TelegramIcon className="w-4 h-4 shrink-0 text-accent" />
         )}
-        <Link
-          to={`/integrations/${session.integration_id}/sessions/${session.id}`}
-          className="text-sm font-medium text-heading hover:text-accent hover:underline truncate"
-        >
-          {integrationName}
-        </Link>
+        <span className="text-sm font-medium text-heading truncate">{integrationName}</span>
         {botUsername && <span className="text-xs font-mono text-faint">@{botUsername}</span>}
         {integration && !integration.enabled && (
           <span className="rounded border border-strong px-1.5 py-0.5 text-[10px] font-medium text-fg-muted">

@@ -139,7 +139,7 @@ function BuilderScopeFields({
           <RepoPicker
             id={repositoryId}
             includeAllSessions={false}
-            includeIntegrations={false}
+            globalLabel="Global"
             includeManage
             navigateOnSelect={false}
             syncContext={false}

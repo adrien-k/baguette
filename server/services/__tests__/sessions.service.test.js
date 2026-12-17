@@ -2037,6 +2037,39 @@ describe('Sessions service - find, get, create', () => {
       expect((result.data ?? result).map((s) => s.id)).toEqual([plainId]);
     });
 
+    it('excludes integration sessions when include_integration_sessions is false', async () => {
+      const [integrationId] = await db('integrations').insert({
+        type: 'telegram',
+        name: 'Test Bot',
+        enabled: 1,
+        token_encrypted: 'enc',
+        config_json: '{}',
+      });
+      const botSessId = await insertTestSession(db, {
+        user_id: userId1,
+        is_global: 1,
+        repo_id: null,
+        repo_full_name: '',
+        base_branch: '',
+        initial_prompt: 'From bot',
+        short_id: 'bot111',
+        status: 'completed',
+        integration_id: integrationId,
+      });
+
+      const allResult = await app.service('sessions').find({
+        query: {},
+        ...params({ id: userId1 }),
+      });
+      expect((allResult.data ?? allResult).map((s) => s.id)).toContain(botSessId);
+
+      const filteredResult = await app.service('sessions').find({
+        query: { include_integration_sessions: false },
+        ...params({ id: userId1 }),
+      });
+      expect((filteredResult.data ?? filteredResult).map((s) => s.id)).toEqual([sessId1]);
+    });
+
     it('hides opted-out repos on all_sessions and keeps the same filter on later pages', async () => {
       const [hiddenRepoId] = await db('repos').insert({
         full_name: 'test/hidden',

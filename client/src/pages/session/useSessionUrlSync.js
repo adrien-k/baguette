@@ -184,11 +184,6 @@ export function useSessionUrlSync({
       if (selectedRepo !== GLOBAL_SCOPE) setSelectedRepo(GLOBAL_SCOPE);
       return;
     }
-    if (sessionFromHook?.integration_id != null) {
-      const scopeValue = integrationScope(sessionFromHook.integration_id);
-      if (scopeValue && selectedRepo !== scopeValue) setSelectedRepo(scopeValue);
-      return;
-    }
     if (isGlobalSession(sessionFromHook)) {
       if (selectedRepo !== GLOBAL_SCOPE) setSelectedRepo(GLOBAL_SCOPE);
       return;
