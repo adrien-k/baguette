@@ -259,6 +259,77 @@ describe('Secrets service - patch', () => {
     expect(decrypt(row.value_encrypted)).toBe('updated');
   });
 
+  it('can patch key without changing value', async () => {
+    const [id] = await db('secrets').insert({
+      key: 'OLD_KEY',
+      value_encrypted: encrypt('keep-me'),
+      user_id: regularUser.id,
+    });
+
+    const result = await app.service('secrets').patch(id, { key: 'NEW_KEY' }, params(regularUser));
+    expect(result.key).toBe('NEW_KEY');
+    const row = await db('secrets').where({ id }).first();
+    expect(row.key).toBe('NEW_KEY');
+    expect(decrypt(row.value_encrypted)).toBe('keep-me');
+  });
+
+  it('can patch key and value together', async () => {
+    const [id] = await db('secrets').insert({
+      key: 'OLD_KEY',
+      value_encrypted: encrypt('old'),
+      user_id: regularUser.id,
+    });
+
+    await app.service('secrets').patch(id, { key: 'NEW_KEY', value: 'new' }, params(regularUser));
+    const row = await db('secrets').where({ id }).first();
+    expect(row.key).toBe('NEW_KEY');
+    expect(decrypt(row.value_encrypted)).toBe('new');
+  });
+
+  it('rejects patching key to empty', async () => {
+    const [id] = await db('secrets').insert({
+      key: 'KEEP',
+      value_encrypted: encrypt('v'),
+      user_id: regularUser.id,
+    });
+    await expect(
+      app.service('secrets').patch(id, { key: '  ' }, params(regularUser))
+    ).rejects.toThrow('key is required');
+  });
+
+  it('rejects renaming to a key that already exists in the same scope', async () => {
+    await db('secrets').insert({
+      key: 'TAKEN',
+      value_encrypted: encrypt('a'),
+      user_id: regularUser.id,
+    });
+    const [id] = await db('secrets').insert({
+      key: 'OTHER',
+      value_encrypted: encrypt('b'),
+      user_id: regularUser.id,
+    });
+    await expect(
+      app.service('secrets').patch(id, { key: 'TAKEN' }, params(regularUser))
+    ).rejects.toThrow('A secret with this key already exists');
+  });
+
+  it('allows the same key as a global secret when renaming a personal secret', async () => {
+    await db('secrets').insert({
+      key: 'SHARED',
+      value_encrypted: encrypt('g'),
+      user_id: null,
+    });
+    const [id] = await db('secrets').insert({
+      key: 'MINE',
+      value_encrypted: encrypt('p'),
+      user_id: regularUser.id,
+    });
+    await app.service('secrets').patch(id, { key: 'SHARED' }, params(regularUser));
+    const row = await db('secrets').where({ id }).first();
+    expect(row.key).toBe('SHARED');
+    expect(row.user_id).toBe(regularUser.id);
+  });
+
   it('unauthenticated patch is rejected', async () => {
     const [id] = await db('secrets').insert({
       key: 'PATCH_KEY',

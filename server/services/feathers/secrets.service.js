@@ -1,5 +1,5 @@
 import { KnexService } from '@feathersjs/knex';
-import { Forbidden, NotFound } from 'feathers/errors';
+import { BadRequest, Conflict, Forbidden, NotFound } from 'feathers/errors';
 import { requireUser, maskValue, encryptFields, decryptFields } from './hooks.js';
 import { DEFAULT_PAGINATE } from '../../config.js';
 
@@ -65,12 +65,30 @@ class SecretsService extends KnexService {
 
   async patch(id, data, params) {
     const row = await this.get(id, params);
-    if (data.value_encrypted === undefined) return row;
-    await this.options
-      .Model('secrets')
-      .where({ id })
-      .update({ value_encrypted: data.value_encrypted });
-    return this.options.Model('secrets').where({ id }).first();
+    const db = this.options.Model;
+    const updates = {};
+
+    if (data.key !== undefined) {
+      const key = String(data.key || '').trim();
+      if (!key) throw new BadRequest('key is required');
+      if (key !== row.key) {
+        const existingQuery = db('secrets').where({ key }).whereNot({ id });
+        const existing =
+          row.user_id == null
+            ? await existingQuery.whereNull('user_id').first()
+            : await existingQuery.where({ user_id: row.user_id }).first();
+        if (existing) throw new Conflict('A secret with this key already exists');
+        updates.key = key;
+      }
+    }
+
+    if (data.value_encrypted !== undefined) {
+      updates.value_encrypted = data.value_encrypted;
+    }
+
+    if (Object.keys(updates).length === 0) return row;
+    await db('secrets').where({ id }).update(updates);
+    return db('secrets').where({ id }).first();
   }
 
   async remove(id, params) {

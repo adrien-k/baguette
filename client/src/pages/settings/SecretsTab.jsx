@@ -3,18 +3,71 @@ import { toastError } from '../../utils/toastError.jsx';
 import { secretsService } from '../../feathers.js';
 import { SettingsSection, SettingsTabHeader } from '../../components/SettingsSection.jsx';
 import TextInput from '../../components/TextInput.jsx';
+import MaskedSecretInput from '../../components/MaskedSecretInput.jsx';
 import { ConfigList, ConfigListEmpty, ConfigListItem } from '../../components/ConfigList.jsx';
 import { ConfigAddButton, ConfigRemoveButton } from '../../components/ConfigActionButtons.jsx';
 
-function SecretRow({ secret, onDelete }) {
+function SecretRow({ secret, onDelete, onUpdated }) {
+  const [key, setKey] = useState(secret.key);
+
+  useEffect(() => {
+    setKey(secret.key);
+  }, [secret.key]);
+
+  const save = async (data) => {
+    try {
+      await secretsService.patch(secret.id, data);
+      onUpdated();
+    } catch (err) {
+      toastError('Failed to update secret', err);
+    }
+  };
+
+  const handleKeyBlur = () => {
+    const next = key.trim();
+    if (!next) {
+      setKey(secret.key);
+      return;
+    }
+    if (next === secret.key) return;
+    save({ key: next });
+  };
+
+  const handleValueChange = (value, edited) => {
+    if (!edited) return;
+    save({ value });
+  };
+
   return (
     <ConfigListItem
       align="center"
       actions={<ConfigRemoveButton onClick={() => onDelete(secret.id)} />}
     >
-      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-        <code className="text-sm text-accent font-medium shrink-0">{secret.key}</code>
-        <code className="text-sm text-fg-muted truncate hidden sm:block">{secret.safeValue}</code>
+      <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 min-w-0">
+        <TextInput
+          type="text"
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          onBlur={handleKeyBlur}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.target.blur();
+            if (e.key === 'Escape') {
+              setKey(secret.key);
+              e.target.blur();
+            }
+          }}
+          placeholder="KEY"
+          aria-label="Secret key"
+          className="sm:w-40 font-mono"
+        />
+        <div className="flex-1 min-w-0">
+          <MaskedSecretInput
+            maskedValue={secret.safeValue}
+            placeholder="value"
+            aria-label="Secret value"
+            onChange={handleValueChange}
+          />
+        </div>
       </div>
     </ConfigListItem>
   );
@@ -129,7 +182,7 @@ export function SecretsTab({ scope = 'personal' }) {
         ) : (
           <ConfigList>
             {list.map((v) => (
-              <SecretRow key={v.id} secret={v} onDelete={handleDelete} />
+              <SecretRow key={v.id} secret={v} onDelete={handleDelete} onUpdated={load} />
             ))}
           </ConfigList>
         )}

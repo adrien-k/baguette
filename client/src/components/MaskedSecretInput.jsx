@@ -1,7 +1,13 @@
 import { useState, useEffect } from 'react';
 import TextInput from './TextInput.jsx';
 
-export default function MaskedSecretInput({ maskedValue, placeholder, onChange, id }) {
+export default function MaskedSecretInput({
+  maskedValue,
+  placeholder,
+  onChange,
+  id,
+  'aria-label': ariaLabel,
+}) {
   const [value, setValue] = useState(maskedValue || '');
   const [isDirty, setIsDirty] = useState(false);
   /** True once the user actually typed during the current edit epoch.
@@ -46,6 +52,7 @@ export default function MaskedSecretInput({ maskedValue, placeholder, onChange, 
   return (
     <TextInput
       id={id}
+      aria-label={ariaLabel}
       type="password"
       value={value}
       onChange={handleChange}
