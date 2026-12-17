@@ -108,10 +108,12 @@ export function acpPermissionDeniesFilesystem(
   filesystemAccess: boolean
 ): boolean {
   if (filesystemAccess) return false;
+  // Antigravity ACP tags `call_mcp_tool` permission requests with `kind: 'execute'`,
+  // so allow MCP calls before checking filesystem/shell kinds.
+  if (isMcpToolPermissionCall(toolCall)) return false;
   const kind = typeof toolCall?.kind === 'string' ? toolCall.kind : '';
   if (FILESYSTEM_WRITE_OR_SHELL_KINDS.has(kind)) return true;
   if (ALLOWED_GLOBAL_TOOL_KINDS.has(kind)) return false;
-  if (isMcpToolPermissionCall(toolCall)) return false;
   const label = [toolCall?.title, toolCall?.name]
     .filter((part) => typeof part === 'string' && part.trim())
     .join(' ');

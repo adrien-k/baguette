@@ -57,9 +57,20 @@ describe('ACP filesystem permission policy', () => {
     expect(acpPermissionDeniesFilesystem({ name: 'mcp_baguette_SearchSessions' }, false)).toBe(
       false
     );
-    expect(acpPermissionDeniesFilesystem({ kind: 'edit', name: 'call_mcp_tool' }, false)).toBe(
-      true
-    );
+    expect(
+      acpPermissionDeniesFilesystem(
+        {
+          toolCallId: 'call_5704818569290518037',
+          kind: 'execute',
+          status: 'pending',
+          title: 'MCP Tool ListMissingModelPrices',
+          name: 'call_mcp_tool',
+          rawInput: { Arguments: {}, ServerName: 'baguette', ToolName: 'ListMissingModelPrices' },
+        },
+        false
+      )
+    ).toBe(false);
+    expect(acpPermissionDeniesFilesystem({ kind: 'edit', name: 'write_file' }, false)).toBe(true);
   });
 
   it('selects reject when filesystem access is denied', () => {

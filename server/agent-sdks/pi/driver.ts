@@ -172,7 +172,9 @@ export class PiDriver implements AgentDriver {
       sessionManager,
       ...(coordinationOnly
         ? {
-            tools: ['read', 'grep', 'find', 'ls'],
+            // Use `+` modifiers so `allowedToolNames` stays undefined; a plain
+            // `tools` allowlist filters out Baguette `customTools` and MCP tools.
+            tools: ['+grep', '+find', '+ls'],
             excludeTools: ['bash', 'edit', 'write', 'powershell'],
           }
         : {}),

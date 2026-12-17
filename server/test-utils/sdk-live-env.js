@@ -60,7 +60,7 @@ export function readLiveSdkEnv(sdk) {
     const modelRaw = trimEnv(`${prefix}_MODEL`);
     const apiKey = trimEnv(`${prefix}_API_KEY`);
     const modelParams = trimEnv(`${prefix}_MODEL_PARAMS`);
-    const defaultModel = sdk === 'codex' ? 'gpt-5.3-codex' : 'gemini-3.8-flash';
+    const defaultModel = sdk === 'codex' ? 'gpt-5.3-codex' : 'gemini-4-hydrogen';
     return {
       sdk,
       enabled: Boolean(modelRaw) || truthyFlag(process.env[prefix]),

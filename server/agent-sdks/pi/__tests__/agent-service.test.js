@@ -197,7 +197,7 @@ describe('PiDriver + GenericAgentService', () => {
     await driver.newSession({ cwd: '/data/repos', model: 'claude-haiku-4-5' });
     const options = createAgentSession.mock.calls.at(-1)[0];
     expect(options.noTools).toBeUndefined();
-    expect(options.tools).toEqual(['read', 'grep', 'find', 'ls']);
+    expect(options.tools).toEqual(['+grep', '+find', '+ls']);
     expect(options.excludeTools).toEqual(
       expect.arrayContaining(['bash', 'edit', 'write', 'powershell'])
     );

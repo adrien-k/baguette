@@ -99,7 +99,7 @@ describe('readLiveSdkEnv', () => {
     const byFlag = readLiveSdkEnv('antigravity');
     expect(byFlag.enabled).toBe(true);
     expect(byFlag.apiKey).toBeNull();
-    expect(byFlag.model).toBe('gemini-3.8-flash');
+    expect(byFlag.model).toBe('gemini-4-hydrogen');
 
     vi.stubEnv('SDK_TESTS_ANTIGRAVITY', '');
     vi.stubEnv('SDK_TESTS_ANTIGRAVITY_MODEL', 'gemini-4-neon');

@@ -29,4 +29,13 @@ describe.skipIf(!env.enabled)('antigravity live SDK', () => {
       await runLiveBashStdoutSuite('antigravity');
     }
   );
+
+  it(
+    'calls Baguette MCP tools on a global session',
+    { timeout: liveBashStdoutTimeoutMs(env) },
+    async () => {
+      const { runLiveGlobalMcpSuite } = await import('../../../test-utils/sdk-live.js');
+      await runLiveGlobalMcpSuite('antigravity');
+    }
+  );
 });

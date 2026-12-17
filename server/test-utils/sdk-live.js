@@ -70,6 +70,13 @@ const LIVE_SDK_BASH_STDOUT_PROMPT = [
   '2. Reply with the single word BASH_OK.',
 ].join('\n');
 
+const LIVE_SDK_GLOBAL_MCP_PROMPT = [
+  'You are running an automated global-session integration test. Follow these steps in order, then stop.',
+  'Do not edit files. Do not ask questions. Do not start a subagent. Do not call GitHub or Slack tools.',
+  '1. Call ListMissingModelPrices once.',
+  '2. Reply with the single word GLOBAL_OK.',
+].join('\n');
+
 async function initLiveWorktree(absPath) {
   await mkdir(absPath, { recursive: true });
   await execFileAsync('git', ['init'], { cwd: absPath });
@@ -93,24 +100,32 @@ async function createLiveApp(db) {
   return app;
 }
 
-async function seedLiveSession(db, sdk, env) {
+async function seedLiveSession(db, sdk, env, { isGlobal = false } = {}) {
   const [userId] = await db('users').insert({
     github_id: 800000 + Math.floor(Math.random() * 100000),
     username: `sdk-live-${sdk}`,
     email: `sdk-live-${sdk}@example.com`,
     status: 'approved',
+    owner: true,
   });
 
-  const worktreeRel = `repos/sdk-live-${sdk}/sessions/wt-${randomShortId()}`;
+  const worktreeRel = isGlobal ? 'repos' : `repos/sdk-live-${sdk}/sessions/wt-${randomShortId()}`;
   const worktreeAbs = resolveDataDirRelativePath(worktreeRel);
-  await initLiveWorktree(worktreeAbs);
+  if (isGlobal) {
+    await mkdir(worktreeAbs, { recursive: true });
+  } else {
+    await initLiveWorktree(worktreeAbs);
+  }
 
-  const fullName = `sdk-live/${sdk}`;
-  const [repoId] = await db('repos').insert({
-    full_name: fullName,
-    repo_path: `repos/sdk-live-${sdk}/main`,
-    stripped_name: `sdk-live-${sdk}`,
-  });
+  let repoId = null;
+  const fullName = isGlobal ? '' : `sdk-live/${sdk}`;
+  if (!isGlobal) {
+    [repoId] = await db('repos').insert({
+      full_name: fullName,
+      repo_path: `repos/sdk-live-${sdk}/main`,
+      stripped_name: `sdk-live-${sdk}`,
+    });
+  }
 
   const configId = await insertTestAgentConfig(db, userId, {
     sdk,
@@ -123,10 +138,11 @@ async function seedLiveSession(db, sdk, env) {
     user_id: userId,
     repo_id: repoId,
     repo_full_name: fullName,
-    base_branch: 'main',
-    initial_prompt: 'live sdk test',
+    base_branch: isGlobal ? '' : 'main',
+    initial_prompt: isGlobal ? 'live global sdk test' : 'live sdk test',
     short_id: randomShortId(),
     session_path: worktreeRel,
+    is_global: isGlobal,
     status: 'stopped',
     auto_push: 0,
     agent_sdk: sdk,
@@ -645,6 +661,53 @@ export async function runLiveBashStdoutSuite(sdk) {
     const { rows, usageRows, agent } = await runLiveTurnAndAssert(app, db, ctx, env, builderOpts);
     const dump = formatTurnDump(rows, usageRows, agent);
     assertPersistedBashStdout(rows, expectedStdout, dump);
+    return { rows };
+  } finally {
+    await stopLiveTurn(app, sdk, ctx);
+    await db.destroy();
+    restoreMockLiveEnv(prevMockEnv);
+  }
+}
+
+/**
+ * One builder turn on a global (read-only) session that calls a Baguette MCP tool
+ * (`ListMissingModelPrices`) and verifies it succeeds without permission denial or missing schema.
+ *
+ * @param {'claude' | 'cursor' | 'pi' | 'antigravity' | 'codex' | 'mock'} sdk
+ */
+export async function runLiveGlobalMcpSuite(sdk) {
+  const env = readLiveSdkEnv(sdk);
+  const prevMockEnv = applyMockLiveEnv(sdk);
+  const db = await createMigratedTestDb();
+  let app;
+  let ctx;
+  try {
+    app = await createLiveApp(db);
+    ctx = await seedLiveSession(db, sdk, env, { isGlobal: true });
+    const { rows, usageRows, agent, toolNames } = await runLiveTurnAndAssert(app, db, ctx, env, {
+      expectTodo: false,
+      expectTaskTools: false,
+      prompt: LIVE_SDK_GLOBAL_MCP_PROMPT,
+    });
+    const dump = formatTurnDump(rows, usageRows, agent);
+    expect(
+      hasToolName(toolNames, 'ListMissingModelPrices'),
+      `expected ListMissingModelPrices tool call on global session\n${dump}`
+    ).toBe(true);
+    const mcpErrors = rows.filter((row) => {
+      if (row.type !== 'tool_call') return false;
+      const payload = parsePayload(row);
+      const name = String(payload.name || '');
+      const nested = nestedToolName(payload.args);
+      const matches =
+        name.toLowerCase().includes('listmissingmodelprices') ||
+        nested.toLowerCase().includes('listmissingmodelprices');
+      const status = payload.status ?? payload.tool_status;
+      return matches && status === 'error';
+    });
+    expect(mcpErrors, `unexpected error on ListMissingModelPrices tool_call\n${dump}`).toHaveLength(
+      0
+    );
     return { rows };
   } finally {
     await stopLiveTurn(app, sdk, ctx);

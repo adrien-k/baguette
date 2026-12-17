@@ -28,7 +28,7 @@ config:
       description: Scans the full JS/TS module graph resolver — typically ~45–60s and high CPU/RAM
     agents-integration-test:
       description: Live SDK suite — listModels, connectivity, builder + reviewer turns (~$0.02/run as of 2026-10-31). Not part of run-tests.
-      run: pnpm vitest run server/agent-sdks/pi/__tests__/pi.live.test.js server/agent-sdks/claude/__tests__/claude.live.test.js server/agent-sdks/cursor/__tests__/cursor.live.test.js
+      run: pnpm vitest run server/agent-sdks/pi/__tests__/pi.live.test.js server/agent-sdks/claude/__tests__/claude.live.test.js server/agent-sdks/cursor/__tests__/cursor.live.test.js server/agent-sdks/antigravity/__tests__/antigravity.live.test.js
       env:
         SDK_TESTS_CURSOR_API_KEY: '${{ baguette.secrets.CURSOR_API_KEY }}'
         SDK_TESTS_CURSOR_MODEL: composer-2.5
@@ -38,6 +38,9 @@ config:
         SDK_TESTS_CLAUDE_AUTH_TOKEN: '${{ baguette.secrets.OPEN_CODE_GO_API_KEY }}'
         SDK_TESTS_CLAUDE_API_URL: 'https://opencode.ai/inference/go/anthropic'
         SDK_TESTS_CLAUDE_MODEL: claude-haiku-5-5
+        SDK_TESTS_ANTIGRAVITY: '1'
+        SDK_TESTS_ANTIGRAVITY_MODEL: gemini-4-hydrogen
+        SDK_TESTS_ANTIGRAVITY_MODEL_PARAMS: '[{"id":"thought_level","value":"low"}]'
     migrate-dev-environment:
       run: pnpm run migrate
     dev-data:load:
