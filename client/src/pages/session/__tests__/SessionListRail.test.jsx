@@ -131,7 +131,7 @@ describe('SessionListRail', () => {
     expect(onNewLoop).toHaveBeenCalledTimes(1);
   });
 
-  it('groups integration sessions under a header when groupIntegrations is on', () => {
+  it('groups integration sessions under a collapsed toggle by default', () => {
     render(
       <StatefulRail
         groupIntegrations
@@ -144,11 +144,39 @@ describe('SessionListRail', () => {
     );
 
     const group = screen.getByTestId('session-integration-group');
-    expect(group.getAttribute('href')).toBe('/integrations/7');
+    expect(group.querySelector('a')?.getAttribute('href')).toBe('/integrations/7');
     expect(group.textContent).toContain('Integration 7');
+    expect(screen.getByText('Repo')).toBeTruthy();
+    expect(screen.queryByText('Slack A')).toBeNull();
+    expect(screen.queryByText('Slack B')).toBeNull();
+
+    const toggle = screen.getByTestId('session-integration-toggle');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toContain('2');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('Slack A')).toBeTruthy();
     expect(screen.getByText('Slack B')).toBeTruthy();
-    expect(screen.getByText('Repo')).toBeTruthy();
+  });
+
+  it('auto-expands an integration group when the current session belongs to it', () => {
+    render(
+      <StatefulRail
+        groupIntegrations
+        routeSessionId={3}
+        sidebarSessions={[
+          { id: 1, label: 'Slack A', integration_id: 7 },
+          { id: 2, label: 'Repo', integration_id: null },
+          { id: 3, label: 'Slack B', integration_id: 7 },
+        ]}
+      />
+    );
+
+    expect(screen.getByTestId('session-integration-toggle').getAttribute('aria-expanded')).toBe(
+      'true'
+    );
+    expect(screen.getByText('Slack A')).toBeTruthy();
+    expect(screen.getByText('Slack B')).toBeTruthy();
   });
 
   it('omits Loops tab and action toolbar on integration routes', () => {

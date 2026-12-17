@@ -50,6 +50,18 @@ async function listIntegrationSessions(page, integrationId) {
   return Array.isArray(body) ? body : (body.data ?? []);
 }
 
+async function expandIntegrationSessionGroup(page, integrationId) {
+  const group = page.locator(
+    `[data-testid="session-integration-group"][data-integration-id="${integrationId}"]`
+  );
+  await expect(group).toBeVisible({ timeout: 30_000 });
+  const toggle = group.getByTestId('session-integration-toggle');
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') {
+    await toggle.click();
+  }
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
 async function listSessionMessages(page, sessionId) {
   const res = await page.request.get('/api/messages', {
     params: { session_id: sessionId, $limit: 200 },
@@ -292,20 +304,16 @@ test.describe('Telegram integration e2e', () => {
       expect(repliesSent).toHaveLength(1);
 
       // 6. Session isolation & dedicated filter UI.
-      // All sessions and Global group integration sessions under the integration header.
+      // All sessions and Global group integration sessions under a collapsed toggle.
       await page.goto('/');
       await expect(
         page.locator(`[data-testid="mini-session-entry"][data-session-id="${repoSessionId}"]`)
       ).toBeVisible({ timeout: 30_000 });
+      await expandIntegrationSessionGroup(page, integrationId);
       const allSessionsTelegramEntry = page.locator(
         `[data-testid="mini-session-entry"][data-session-id="${telegramSessionId}"]`
       );
       await expect(allSessionsTelegramEntry).toBeVisible({ timeout: 30_000 });
-      await expect(
-        page.locator(
-          `[data-testid="session-integration-group"][data-integration-id="${integrationId}"]`
-        )
-      ).toBeVisible();
       await expect(
         allSessionsTelegramEntry.locator('[data-testid="session-integration-icon"]')
       ).toHaveCount(0);
@@ -314,15 +322,11 @@ test.describe('Telegram integration e2e', () => {
       await expect(page.locator('nav').getByRole('button', { name: 'Global' })).toBeVisible({
         timeout: 30_000,
       });
+      await expandIntegrationSessionGroup(page, integrationId);
       const globalTelegramEntry = page.locator(
         `[data-testid="mini-session-entry"][data-session-id="${telegramSessionId}"]`
       );
       await expect(globalTelegramEntry).toBeVisible({ timeout: 30_000 });
-      await expect(
-        page.locator(
-          `[data-testid="session-integration-group"][data-integration-id="${integrationId}"]`
-        )
-      ).toBeVisible();
       await expect(
         globalTelegramEntry.locator('[data-testid="session-integration-icon"]')
       ).toHaveCount(0);

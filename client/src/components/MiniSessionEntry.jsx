@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronDown } from 'lucide-react';
 import { isGlobalSession } from '@baguette/shared/session-scope.js';
 import { useFilterRoutes } from '../hooks/useFilterRoutes.js';
 import CardRepoBadge from './CardRepoBadge.jsx';
+import CountChevronToggle from './CountChevronToggle.jsx';
 import ArchiveSession from './ArchiveSession.jsx';
 import StopSession, { isSessionStoppable } from './StopSession.jsx';
 import SessionAgentTree from './SessionAgentTree.jsx';
@@ -42,30 +42,6 @@ function SessionRowActions({ activeLabel, sessionHighlighted, action }) {
     >
       {action}
     </TrailingHoverActions>
-  );
-}
-
-function AgentsToggle({ count, expanded, onToggle }) {
-  return (
-    <button
-      type="button"
-      data-testid="session-agents-toggle"
-      aria-expanded={expanded}
-      aria-label={expanded ? 'Hide agents' : 'Show agents'}
-      title={expanded ? 'Hide agents' : 'Show agents'}
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        onToggle();
-      }}
-      className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-line/70 bg-control/60 px-1.5 py-0.5 text-[10px] leading-3.5 font-medium text-fg-muted transition-colors hover:bg-control-hover hover:text-fg"
-    >
-      <span className="tabular-nums">{count}</span>
-      <ChevronDown
-        className={`h-3 w-3 transition-transform ${expanded ? '' : '-rotate-90'}`}
-        aria-hidden
-      />
-    </button>
   );
 }
 
@@ -162,10 +138,13 @@ export default function MiniSessionEntry({
               )}
             </Link>
             {agentTree.length > 0 && (
-              <AgentsToggle
+              <CountChevronToggle
                 count={agentTree.length}
                 expanded={isExpanded}
                 onToggle={() => setManuallyExpanded(!isExpanded)}
+                testId="session-agents-toggle"
+                expandLabel="Show agents"
+                collapseLabel="Hide agents"
               />
             )}
             {isArchiving && (
