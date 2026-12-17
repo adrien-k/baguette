@@ -127,8 +127,8 @@ class SystemMaintenanceService {
     });
   }
 
-  async dockerStorage() {
-    return dockerDiskUsage();
+  async dockerStorage(data) {
+    return dockerDiskUsage(undefined, { forceRefresh: Boolean(data?.force_refresh) });
   }
 
   async pruneDockerSystem() {

@@ -89,7 +89,10 @@ function StorageHygieneSection({ isAdmin }) {
 
   const dockerQuery = useQuery({
     queryKey: systemMaintenanceKeys.docker(refreshNonce),
-    queryFn: () => systemMaintenanceService.dockerStorage(),
+    queryFn: () =>
+      systemMaintenanceService.dockerStorage({
+        force_refresh: refreshNonce > 0,
+      }),
     enabled: isAdmin,
     staleTime: 60_000,
   });
@@ -253,7 +256,7 @@ function StorageHygieneSection({ isAdmin }) {
   } else if (!docker?.available) {
     dockerBody = (
       <p className="text-sm text-faint">
-        Docker is not available
+        Docker usage unavailable
         {docker?.error ? `: ${docker.error}` : '.'}
       </p>
     );

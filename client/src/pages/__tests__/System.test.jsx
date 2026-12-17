@@ -206,10 +206,12 @@ describe('System', () => {
     expect(await screen.findByText('acme')).toBeTruthy();
     expect(screen.getByText('acme/orphan · 40 B')).toBeTruthy();
     expect(mocks.storageBreakdown).toHaveBeenCalledWith({ force_refresh: false });
+    expect(mocks.dockerStorage).toHaveBeenCalledWith({ force_refresh: false });
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh storage' }));
     await waitFor(() => {
       expect(mocks.storageBreakdown).toHaveBeenCalledWith({ force_refresh: true });
+      expect(mocks.dockerStorage).toHaveBeenCalledWith({ force_refresh: true });
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Prune orphan worktrees' }));
@@ -233,6 +235,24 @@ describe('System', () => {
     await waitFor(() => {
       expect(mocks.wipeHomeCache).toHaveBeenCalledWith({ id: 'all' });
     });
+  });
+
+  it('shows the Docker error verbatim when usage is unavailable', async () => {
+    mocks.authUser.current = { id: 1, admin: true };
+    mocks.dockerStorage.mockResolvedValue({
+      available: false,
+      error: 'docker system timed out after 120000ms',
+    });
+    renderSystem();
+    await openDiskDetails();
+    expect(
+      await screen.findByText('Docker usage unavailable: docker system timed out after 120000ms')
+    ).toBeTruthy();
+    expect(screen.queryByText(/Docker is not available/)).toBeNull();
+    expect(mocks.toastError).not.toHaveBeenCalledWith(
+      'Failed to load Docker storage',
+      expect.anything()
+    );
   });
 
   it('toasts when an admin cleanup action fails', async () => {

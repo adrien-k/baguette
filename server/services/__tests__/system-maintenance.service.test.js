@@ -189,7 +189,13 @@ describe('docker storage', () => {
       stderr: '',
     });
     expect(dockerDiskUsage).toHaveBeenCalledTimes(1);
+    expect(dockerDiskUsage).toHaveBeenCalledWith(undefined, { forceRefresh: false });
     expect(dockerSystemPrune).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes force_refresh through to docker df', async () => {
+    await service().dockerStorage({ force_refresh: true }, adminParams);
+    expect(dockerDiskUsage).toHaveBeenCalledWith(undefined, { forceRefresh: true });
   });
 });
 

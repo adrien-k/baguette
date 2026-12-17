@@ -1,7 +1,28 @@
 import { runDockerCommand } from './docker-session.js';
 
-const DF_TIMEOUT_MS = 30_000;
+// `docker system df` walks every image layer and volume on the daemon, so
+// under load (builds, prunes, other `df` calls) it can take far longer than
+// a plain docker CLI call. Match the 120s budget used by the other docker
+// helpers in docker-session.js instead of the old 30s, which misreported a
+// busy-but-healthy daemon as "docker system timed out".
+const DF_TIMEOUT_MS = 120_000;
 const PRUNE_TIMEOUT_MS = 300_000;
+export const DOCKER_DF_CACHE_TTL_MS = 60_000;
+
+/** @type {null | { at: number, value: object }} */
+let usageCache = null;
+/** @type {null | Promise<object>} */
+let inflightUsage = null;
+// Bumped on every invalidation. A df flight that started before a prune
+// captures the old generation and must neither repopulate the cache when
+// it finishes nor be joined by callers that arrive after the prune.
+let cacheGeneration = 0;
+
+export function invalidateDockerDiskUsageCache() {
+  usageCache = null;
+  inflightUsage = null;
+  cacheGeneration += 1;
+}
 
 const EMPTY_USAGE = {
   size_bytes: 0,
@@ -95,21 +116,49 @@ export function parseDockerPruneReclaimed(stdout) {
   return parseDockerByteSize(match[1]);
 }
 
-export async function dockerDiskUsage(run = runDockerCommand) {
-  try {
-    const { stdout } = await run(['system', 'df', '--format', '{{json .}}'], {
-      timeout: DF_TIMEOUT_MS,
-    });
-    return { available: true, ...parseDockerSystemDf(stdout) };
-  } catch (err) {
-    return { available: false, error: err.message };
+export async function dockerDiskUsage(run = runDockerCommand, { forceRefresh = false } = {}) {
+  if (!forceRefresh && usageCache && Date.now() - usageCache.at < DOCKER_DF_CACHE_TTL_MS) {
+    return usageCache.value;
   }
+  // Single-flight: concurrent callers (several tabs, a refresh racing the
+  // initial load) share one `docker system df` instead of stampeding the
+  // daemon with parallel size walks.
+  if (inflightUsage) return inflightUsage;
+  const generation = cacheGeneration;
+  const flight = (async () => {
+    try {
+      const { stdout } = await run(['system', 'df', '--format', '{{json .}}'], {
+        timeout: DF_TIMEOUT_MS,
+      });
+      const value = { available: true, ...parseDockerSystemDf(stdout) };
+      // Only cache if no prune/invalidation happened while this df ran;
+      // otherwise the numbers describe the pre-prune daemon.
+      if (generation === cacheGeneration) {
+        usageCache = { at: Date.now(), value };
+      }
+      return value;
+    } catch (err) {
+      // Failures are not cached: a transient timeout (or a daemon that comes
+      // back) should recover on the next call, not stay "unavailable" for
+      // the whole TTL.
+      return { available: false, error: err.message };
+    }
+  })();
+  inflightUsage = flight;
+  // Identity-guarded cleanup: a stale flight finishing late must not clear
+  // a newer flight that started after an invalidation dropped this one.
+  const clearInflight = () => {
+    if (inflightUsage === flight) inflightUsage = null;
+  };
+  flight.then(clearInflight, clearInflight);
+  return flight;
 }
 
 export async function dockerSystemPrune(run = runDockerCommand) {
   const { stdout, stderr } = await run(['system', 'prune', '-f'], {
     timeout: PRUNE_TIMEOUT_MS,
   });
+  invalidateDockerDiskUsageCache();
   return {
     reclaimed_bytes: parseDockerPruneReclaimed(stdout),
     stdout,

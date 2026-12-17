@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   dockerDiskUsage,
   dockerSystemPrune,
+  invalidateDockerDiskUsageCache,
   parseDockerByteSize,
   parseDockerPruneReclaimed,
   parseDockerSystemDf,
@@ -65,6 +66,10 @@ describe('parseDockerSystemDf', () => {
 });
 
 describe('dockerDiskUsage / dockerSystemPrune', () => {
+  beforeEach(() => {
+    invalidateDockerDiskUsageCache();
+  });
+
   it('returns parsed usage when docker df succeeds', async () => {
     const run = vi.fn(async () => ({
       stdout: JSON.stringify([
@@ -89,8 +94,62 @@ describe('dockerDiskUsage / dockerSystemPrune', () => {
       },
     });
     expect(run).toHaveBeenCalledWith(['system', 'df', '--format', '{{json .}}'], {
-      timeout: 30_000,
+      timeout: 120_000,
     });
+  });
+
+  it('caches a successful df for the TTL and forceRefresh bypasses it', async () => {
+    const run = vi.fn(async () => ({
+      stdout: JSON.stringify([
+        { Type: 'Images', Size: '1GB', Reclaimable: '0B', TotalCount: 1, Active: 1 },
+      ]),
+      stderr: '',
+    }));
+    const first = await dockerDiskUsage(run);
+    await expect(dockerDiskUsage(run)).resolves.toEqual(first);
+    expect(run).toHaveBeenCalledTimes(1);
+    await dockerDiskUsage(run, { forceRefresh: true });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not cache failures, so a transient timeout retries next call', async () => {
+    const run = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('docker system timed out after 120000ms'))
+      .mockResolvedValue({
+        stdout: JSON.stringify([
+          { Type: 'Images', Size: '1GB', Reclaimable: '0B', TotalCount: 1, Active: 1 },
+        ]),
+        stderr: '',
+      });
+    await expect(dockerDiskUsage(run)).resolves.toEqual({
+      available: false,
+      error: 'docker system timed out after 120000ms',
+    });
+    await expect(dockerDiskUsage(run)).resolves.toMatchObject({ available: true });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('dedupes concurrent calls onto a single docker df', async () => {
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const run = vi.fn(async () => {
+      await gate;
+      return {
+        stdout: JSON.stringify([
+          { Type: 'Images', Size: '1GB', Reclaimable: '0B', TotalCount: 1, Active: 1 },
+        ]),
+        stderr: '',
+      };
+    });
+    const pending = [dockerDiskUsage(run), dockerDiskUsage(run), dockerDiskUsage(run)];
+    release();
+    const results = await Promise.all(pending);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(results[1]).toEqual(results[0]);
+    expect(results[2]).toEqual(results[0]);
   });
 
   it('returns available false when docker is missing', async () => {
@@ -101,6 +160,51 @@ describe('dockerDiskUsage / dockerSystemPrune', () => {
       available: false,
       error: 'docker: command not found',
     });
+  });
+
+  it('a pre-prune df neither repopulates the cache nor is joined after prune', async () => {
+    let releaseA;
+    let releaseB;
+    const gateA = new Promise((resolve) => {
+      releaseA = resolve;
+    });
+    const gateB = new Promise((resolve) => {
+      releaseB = resolve;
+    });
+    const dfStdout = (size) =>
+      JSON.stringify([{ Type: 'Images', Size: size, Reclaimable: '0B', TotalCount: 1, Active: 1 }]);
+    const runA = vi.fn(async () => {
+      await gateA;
+      return { stdout: dfStdout('1GB'), stderr: '' };
+    });
+    const runB = vi.fn(async () => {
+      await gateB;
+      return { stdout: dfStdout('2GB'), stderr: '' };
+    });
+    // df starts, then a prune runs and invalidates while it is in flight.
+    const flightA = dockerDiskUsage(runA);
+    await dockerSystemPrune(
+      vi.fn(async () => ({ stdout: 'Total reclaimed space: 0B\n', stderr: '' }))
+    );
+    // A post-prune caller must not join the stale flight.
+    const flightB = dockerDiskUsage(runB);
+    releaseB();
+    await expect(flightB).resolves.toMatchObject({
+      images: { size_bytes: 2_000_000_000 },
+    });
+    // The stale flight finishes last; its original caller still gets its
+    // result, but it must not overwrite the post-prune cache entry.
+    releaseA();
+    await expect(flightA).resolves.toMatchObject({
+      images: { size_bytes: 1_000_000_000 },
+    });
+    const runC = vi.fn(async () => ({ stdout: dfStdout('3GB'), stderr: '' }));
+    await expect(dockerDiskUsage(runC)).resolves.toMatchObject({
+      images: { size_bytes: 2_000_000_000 },
+    });
+    expect(runA).toHaveBeenCalledTimes(1);
+    expect(runB).toHaveBeenCalledTimes(1);
+    expect(runC).not.toHaveBeenCalled();
   });
 
   it('parses prune reclaim output', async () => {
@@ -115,5 +219,22 @@ describe('dockerDiskUsage / dockerSystemPrune', () => {
       stderr: '',
     });
     expect(run).toHaveBeenCalledWith(['system', 'prune', '-f'], { timeout: 300_000 });
+  });
+
+  it('prune invalidates the cached df', async () => {
+    const dfRun = vi.fn(async () => ({
+      stdout: JSON.stringify([
+        { Type: 'Images', Size: '1GB', Reclaimable: '0B', TotalCount: 1, Active: 1 },
+      ]),
+      stderr: '',
+    }));
+    await dockerDiskUsage(dfRun);
+    await dockerDiskUsage(dfRun);
+    expect(dfRun).toHaveBeenCalledTimes(1);
+    await dockerSystemPrune(
+      vi.fn(async () => ({ stdout: 'Total reclaimed space: 0B\n', stderr: '' }))
+    );
+    await dockerDiskUsage(dfRun);
+    expect(dfRun).toHaveBeenCalledTimes(2);
   });
 });
