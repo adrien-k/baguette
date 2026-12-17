@@ -10,7 +10,7 @@ import { sessionMessageIdentity } from '../../feathers/message-create-fields.js'
 /**
  * Execute a validated CreateAgentMessage / CreateSessionMessage payload (shared by immediate execution and post-approval execution).
  */
-export async function executeCreateAgentMessageAction(app, userId, pendingAction) {
+async function executeCreateAgentMessageAction(app, userId, pendingAction) {
   const {
     session_id,
     send_at,

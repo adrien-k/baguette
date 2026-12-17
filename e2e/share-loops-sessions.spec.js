@@ -11,6 +11,7 @@ import {
 test.describe('shared loops and sessions', () => {
   test('another user can open a shared session, chat, and cannot archive', async ({
     browser,
+    baseURL,
     page,
   }) => {
     await devLogin(page);
@@ -19,7 +20,7 @@ test.describe('shared loops and sessions', () => {
     await startMockBuilderSession(page, repoId, prompt, { shared: true });
     await expect(page.getByText(prompt)).toBeVisible({ timeout: 60_000 });
 
-    const contextB = await browser.newContext();
+    const contextB = await browser.newContext({ baseURL });
     const pageB = await contextB.newPage();
     // pageB comes from a manual context, so re-apply the E2E_THEME init script.
     await applyE2eTheme(pageB);
@@ -44,7 +45,9 @@ test.describe('shared loops and sessions', () => {
     await expect(pageB).toHaveURL(/\/shared\/sessions\//, { timeout: 30_000 });
 
     await sendSessionChatMessage(pageB, 'Hello from the other user');
-    await expect(pageB.getByText('Hello from the other user')).toBeVisible({ timeout: 30_000 });
+    await expect(
+      pageB.getByRole('paragraph').filter({ hasText: 'Hello from the other user' })
+    ).toBeVisible({ timeout: 30_000 });
     await expect(pageB.locator('span.shrink-0', { hasText: /^You$/ }).first()).toBeVisible();
     await expect(pageB.locator('span.truncate', { hasText: /^dev$/ }).first()).toBeVisible();
 

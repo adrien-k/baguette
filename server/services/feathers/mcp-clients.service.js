@@ -16,7 +16,7 @@ function parsePositiveInt(value) {
   return n;
 }
 
-export function normalizeAllowedRepoIds(value) {
+function normalizeAllowedRepoIds(value) {
   if (value === null || value === undefined) return null;
   if (!Array.isArray(value)) {
     throw new BadRequest('allowed_repo_ids must be an array of repo IDs or null');
@@ -32,14 +32,14 @@ export function normalizeAllowedRepoIds(value) {
   return [...seen];
 }
 
-export function assertMcpClientLabel(raw) {
+function assertMcpClientLabel(raw) {
   const label = String(raw ?? '').trim();
   if (!label) throw new BadRequest('label is required');
   if (label.length > 80) throw new BadRequest('label must be 80 characters or fewer');
   return label;
 }
 
-export function generateMcpClientToken() {
+function generateMcpClientToken() {
   return `bgmcp_${crypto.randomBytes(32).toString('base64url')}`;
 }
 

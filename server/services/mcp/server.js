@@ -14,8 +14,6 @@ import {
 import { isTelegramConversationSession } from './lib/telegram.js';
 import { buildReviewerAgentTools } from './registries/reviewer_agent.js';
 
-export { buildReviewerAgentTools };
-
 /**
  * Creates tool definitions shared between SDK plugins (`adaptTools`).
  * Returns an array of { name, description, schema (Zod shape), handler }.

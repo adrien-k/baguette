@@ -103,7 +103,7 @@ export function codexHomeForUser(userId, { dataDir = DATA_DIR } = {}) {
  * @param {string | null | undefined} codexHome
  * @param {{ fsImpl?: typeof fs }} [opts]
  */
-export function ensureCodexHomeDir(codexHome, { fsImpl = fs } = {}) {
+function ensureCodexHomeDir(codexHome, { fsImpl = fs } = {}) {
   const dir = typeof codexHome === 'string' ? codexHome.trim() : '';
   if (!dir) return;
   fsImpl.mkdirSync(dir, { recursive: true });

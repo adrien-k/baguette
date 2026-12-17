@@ -16,8 +16,10 @@ describe('pi-models', () => {
 
   it('createPiModelRuntime marks lunaroute auth as stored', async () => {
     const runtime = await createPiModelRuntime('lr_test_key', 'LUNAROUTE_API_KEY');
+    // OAuth is stored before the LunaRoute extension registers the provider, so
+    // Pi reports source "stored" without resolving auth (`configured: false`).
     expect(runtime.getProviderAuthStatus('lunaroute')).toEqual({
-      configured: true,
+      configured: false,
       source: 'stored',
     });
   });

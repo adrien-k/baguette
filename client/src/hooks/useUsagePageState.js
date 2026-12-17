@@ -61,6 +61,7 @@ export function useUsagePageState() {
   const filters = usageFiltersFromSearchParams(searchParams);
 
   useEffect(() => {
+    if (searchParams.get('tab') === 'pricing') return;
     if (hydratedRef.current) return;
     hydratedRef.current = true;
 

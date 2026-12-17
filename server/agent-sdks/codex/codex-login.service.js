@@ -40,7 +40,7 @@ function isTerminalStatus(status) {
  * through `elicitation/create` and resolves once the user completes sign-in.
  * Login state is written to the per-user `CODEX_HOME` by the adapter.
  */
-export class CodexLoginService {
+class CodexLoginService {
   constructor(options = {}) {
     this.options = options;
     /** Plugin key this login flow is allowed to run for (Codex). */

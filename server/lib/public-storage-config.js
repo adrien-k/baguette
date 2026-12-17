@@ -47,7 +47,7 @@ export async function getPublicStorageConfig(db) {
   return cachedPublicStorageConfig;
 }
 
-export function publicStorageConfiguredFromRow(row) {
+function publicStorageConfiguredFromRow(row) {
   const endpoint = row?.public_storage_endpoint_url?.trim();
   const bucket = row?.public_storage_bucket?.trim();
   const accessKey = row?.public_storage_access_key_id?.trim();

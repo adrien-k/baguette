@@ -8,7 +8,7 @@ import { ensureBuiltInSdkPluginsRegistered } from '../agent-sdks/ensure-builtins
  * @param {import('feathers').Application} app
  * @param {object | null | undefined} agent
  */
-export async function resolveActiveAgentSessionState(app, agent) {
+async function resolveActiveAgentSessionState(app, agent) {
   if (!agent?.agent_sdk) return null;
   let path = servicePathForSdk(agent.agent_sdk);
   if (!path) {

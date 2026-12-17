@@ -89,7 +89,7 @@ export type GenericTurnSessionState = BaseTurnSessionState & {
   recordTurnUsage?: AgentDriver['recordTurnUsage'];
 };
 
-export const GENERIC_AGENT_SERVICE_METHODS = [
+const GENERIC_AGENT_SERVICE_METHODS = [
   'handleMessageCreated',
   'stopTurn',
   'stopSession',

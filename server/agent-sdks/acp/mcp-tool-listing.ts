@@ -31,9 +31,7 @@ function emptyInputSchema(): Record<string, unknown> {
   return { type: 'object', properties: {} };
 }
 
-export function zodShapeToInputSchema(
-  shape: ZodRawShapeCompat | undefined
-): Record<string, unknown> {
+function zodShapeToInputSchema(shape: ZodRawShapeCompat | undefined): Record<string, unknown> {
   if (!shape || Object.keys(shape).length === 0) return emptyInputSchema();
   const jsonSchema = z.toJSONSchema(z.object(shape), { target: 'draft-7' });
   return jsonSchema as Record<string, unknown>;

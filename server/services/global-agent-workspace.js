@@ -7,7 +7,7 @@ import { globalSessionHomePath } from './session-home.js';
  * Not the shared repos tree — the model must not have a checkout as its cwd.
  * @param {{ id?: number | string | null }} session
  */
-export function globalAgentWorkspacePath(session) {
+function globalAgentWorkspacePath(session) {
   return path.join(globalSessionHomePath(session), 'workspace');
 }
 

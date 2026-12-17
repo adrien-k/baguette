@@ -9,6 +9,7 @@ import {
 import {
   devLogin,
   e2eSessionWorktreePath,
+  expandAllWorkedGroups,
   gitRemoteBranchSha,
   gitSha,
   listSessionAgentsForPage,
@@ -24,41 +25,43 @@ const WIDE_VIEWPORT = { width: 1280, height: 800 };
 
 const AUTO_PUSH_OFF_CONFIRM = /Why confirmation is required[\s\S]*Auto-push is off/;
 
-/** The Push modal overlay (MODAL_OVERLAY_CLASS includes bg-scrim; only modals use it). */
+/** Agent GitPush approval dialog (role=dialog, labelled by the modal title). */
 function pushModal(page) {
-  return page.locator('.bg-scrim', { hasText: 'Agent wants to push' });
+  return page.getByRole('dialog', { name: 'Agent wants to push' });
+}
+
+function pushModalOverlay(page) {
+  return page.locator('.bg-scrim').filter({ has: pushModal(page) });
+}
+
+function revealPushModalOverlay(overlayEl) {
+  overlayEl.style.removeProperty('opacity');
+  overlayEl.style.removeProperty('pointer-events');
 }
 
 /** Push modal sits above chat; hide it so tool-call rows are clickable. */
 async function hidePushModalIfOpen(page) {
-  const modal = pushModal(page);
-  if ((await modal.count()) === 0) return;
-  await modal.evaluate((el) => {
-    const overlay = el.closest('.fixed.inset-0');
-    const target = overlay ?? el;
-    target.style.setProperty('visibility', 'hidden', 'important');
-    target.style.setProperty('pointer-events', 'none', 'important');
+  const overlay = pushModalOverlay(page);
+  if ((await overlay.count()) === 0) return;
+  await overlay.evaluate((el) => {
+    // Keep layout (Playwright still treats the dialog as visible) so later Reject/Accept work.
+    el.style.setProperty('opacity', '0', 'important');
+    el.style.setProperty('pointer-events', 'none', 'important');
   });
-}
-
-/** Expand the builder turn that issued GitPush (tool blocks start collapsed). */
-async function expandLatestToolWorkGroup(page) {
-  await hidePushModalIfOpen(page);
-  const workGroup = page.getByRole('button', { name: /Worked for .* · \d+ calls?/ }).last();
-  await expect(workGroup).toBeVisible({ timeout: 120_000 });
-  if ((await workGroup.getAttribute('aria-expanded')) !== 'true') {
-    await workGroup.click();
-  }
 }
 
 /** GitPush tool-call card in the session chat (locator screenshot target). */
 async function gitPushChatCard(page) {
-  await expandLatestToolWorkGroup(page);
+  await hidePushModalIfOpen(page);
   const card = page
-    .locator('.rounded-lg.border')
+    .locator('div.rounded-lg.border')
     .filter({ has: page.getByText('GitPush', { exact: true }) })
+    .filter({ has: page.getByText(/origin\//) })
     .last();
-  await expect(card).toBeVisible({ timeout: 30_000 });
+  await expect(async () => {
+    await expandAllWorkedGroups(page);
+    await expect(card).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 120_000 });
   return card;
 }
 
@@ -108,6 +111,16 @@ async function waitForAgentTurnSettled(page) {
 }
 
 test.describe('GitPush approval flow', () => {
+  test.afterEach(async ({ page }) => {
+    const meRes = await page.request.get('/auth/me').catch(() => null);
+    if (!meRes?.ok()) return;
+    const me = await meRes.json().catch(() => null);
+    if (!me?.user?.id) return;
+    await page.request
+      .patch(`/api/users/${me.user.id}`, { data: { github_token: null } })
+      .catch(() => {});
+  });
+
   test('auto-push off: session-branch push asks for one-time confirmation, cancel shows chat card', async ({
     page,
   }) => {
@@ -126,6 +139,11 @@ test.describe('GitPush approval flow', () => {
       data: { auto_push: false },
     });
     expect(patched.ok()).toBe(true);
+    const sessionAfterPatch = await page.request
+      .get(`/api/sessions/${sessionId}`)
+      .then((r) => r.json());
+    expect(sessionAfterPatch.auto_push).toBeFalsy();
+    await page.reload();
 
     const composer = page.getByPlaceholder(/Message /);
     await expect(composer).toBeVisible({ timeout: 60_000 });
@@ -153,12 +171,10 @@ test.describe('GitPush approval flow', () => {
       cardWithReason,
       'gitpush-session-branch-chat-card-autopush-off.png'
     );
-    await pushModal(page).evaluate((el) => {
-      const overlay = el.closest('.fixed.inset-0');
-      const target = overlay ?? el;
-      target.style.removeProperty('visibility');
-      target.style.removeProperty('pointer-events');
-    });
+    const overlay = pushModalOverlay(page);
+    if ((await overlay.count()) > 0) {
+      await overlay.evaluate(revealPushModalOverlay);
+    }
 
     await modal.getByRole('button', { name: 'Reject' }).click();
     await expect(modal).toHaveCount(0);
@@ -185,8 +201,14 @@ test.describe('GitPush approval flow', () => {
       data: { auto_push: false },
     });
     expect(patched.ok()).toBe(true);
+    const sessionAfterPatch = await page.request
+      .get(`/api/sessions/${sessionId}`)
+      .then((r) => r.json());
+    expect(sessionAfterPatch.auto_push).toBeFalsy();
+    await page.reload();
 
     const composer = page.getByPlaceholder(/Message /);
+    await expect(composer).toBeVisible({ timeout: 60_000 });
     await composer.fill(MOCK_E2E_GITPUSH_SESSION_PROMPT);
     await page.getByRole('button', { name: 'Send', exact: true }).click();
 

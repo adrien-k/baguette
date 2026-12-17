@@ -6,7 +6,7 @@
 import { getTelegramApiBaseUrl } from '../config.js';
 import { escapeGithubHashRefs } from '../../shared/agent-display-title.js';
 
-export const TELEGRAM_MAX_MESSAGE_LENGTH = 4096;
+const TELEGRAM_MAX_MESSAGE_LENGTH = 4096;
 
 function getErrorHint(errorCode, description, retryAfter) {
   switch (errorCode) {

@@ -53,7 +53,7 @@ function sessionTitle(watch: ActiveWatch) {
   return `Session #${watch.session_id}`;
 }
 
-export function activeWatchLabel(watch: ActiveWatch, currentSessionId?: number | null) {
+function activeWatchLabel(watch: ActiveWatch, currentSessionId?: number | null) {
   const agentTitle = agentAccessibleTitle(watch);
   if (currentSessionId != null && String(watch.session_id) === String(currentSessionId)) {
     return agentTitle;

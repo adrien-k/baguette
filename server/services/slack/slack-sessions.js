@@ -48,9 +48,17 @@ async function startSlackThreadSession(
   { slackApp, user, channelId, threadTs, prompt, messageMeta }
 ) {
   const db = app.get('db');
+  const integrationContext = {
+    type: 'slack',
+    chat_id: channelId,
+    message_thread_id: threadTs,
+    channel_id: channelId,
+    thread_ts: threadTs,
+  };
   const tool = createCreateSessionTool({
     ...createAccountContext(user, app),
     integrationId: slackApp.id,
+    integrationContext,
     resolveBuilderModel: createGlobalSessionModelResolver(app),
     initialMessageMeta: messageMeta,
   });

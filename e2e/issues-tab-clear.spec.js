@@ -1,10 +1,11 @@
 import { test, expect } from './fixtures.js';
-import { MOCK_REVIEW_ISSUES } from '../shared/mock-agent-sdk.js';
+import { MOCK_E2E_QUICK_TURN_PROMPT, MOCK_REVIEW_ISSUES } from '../shared/mock-agent-sdk.js';
 import {
   confirmClearReviewerChatModal,
   createLocalRepo,
   devLogin,
   expectIssuesTabReviewerControls,
+  openSessionViewTab,
   saveE2eScreenshotPath,
   screenshotIssuesTabReviewerControls,
   sessionAgentTreeRow,
@@ -19,9 +20,9 @@ test.describe('Issues tab reset reviewer', () => {
     await devLogin(page);
 
     const repoId = await createLocalRepo(page);
-    await startMockBuilderSession(page, repoId);
+    await startMockBuilderSession(page, repoId, MOCK_E2E_QUICK_TURN_PROMPT);
 
-    await page.getByRole('button', { name: 'Issues' }).click();
+    await openSessionViewTab(page, 'Issues');
     await expect(page.getByRole('button', { name: 'Start review' })).toBeVisible({
       timeout: 30_000,
     });

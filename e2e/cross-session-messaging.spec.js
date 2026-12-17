@@ -5,6 +5,7 @@ import {
   devLogin,
   e2eNumericSessionId,
   e2eSessionRow,
+  openSessionViewTab,
   parseSessionIdFromUrl,
   saveE2eScreenshot,
   seedE2eBaguetteUserMessage,
@@ -23,7 +24,7 @@ test.describe('Cross-session messaging UI', () => {
 
     const workerPrompt = `E2E worker session ${Date.now()}`;
     await startMockBuilderSession(page, repoId, workerPrompt);
-    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await openSessionViewTab(page, 'Chat');
     const workerId = await e2eNumericSessionId(parseSessionIdFromUrl(page.url()));
     const workerLabel = titleFromPrompt(workerPrompt);
     const workerRow = await e2eSessionRow(workerId);
@@ -35,7 +36,7 @@ test.describe('Cross-session messaging UI', () => {
     const orchestratorPrompt = `E2E orchestrator session ${Date.now()}`;
     await page.goto(`/repos/${repoId}`);
     await startMockBuilderSession(page, repoId, orchestratorPrompt);
-    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await openSessionViewTab(page, 'Chat');
     const orchestratorId = await e2eNumericSessionId(parseSessionIdFromUrl(page.url()));
 
     const workerSender = {

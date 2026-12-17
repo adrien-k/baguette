@@ -1,23 +1,29 @@
 import { test, expect } from './fixtures.js';
-import { MOCK_AGENT_SUMMARY_TEXT } from '../shared/mock-agent-sdk.js';
+import {
+  MOCK_E2E_QUICK_TURN_PROMPT,
+  MOCK_E2E_QUICK_TURN_SUMMARY,
+} from '../shared/mock-agent-sdk.js';
 import {
   commitWorktreeFiles,
   createLocalRepo,
   devLogin,
   getE2eSessionWorktreePath,
+  openSessionSidePanelTab,
+  openSessionViewTab,
   parseSessionIdFromUrl,
   saveE2eScreenshot,
+  sessionSidePanel,
   startMockBuilderSession,
 } from './helpers.js';
 
 const PANEL_VP = { width: 1440, height: 900 };
 
 /**
- * Fixture files committed into the mock session worktree (plus the mock turn's
- * `.baguette-mock/notes.txt`) give the Files panel and Diff view five distinct
- * paths to filter on.
+ * Fixture files committed into the mock session worktree give the Files panel
+ * and Diff view five distinct paths to filter on.
  */
 const SAMPLE_FILES = {
+  '.baguette-mock/notes.txt': '# Mock agent notes\n\nFixture file for regex filters.\n',
   'src/app.jsx': 'export default function App() {\n  return <h1>Hello</h1>;\n}\n',
   // Not named *.test.* so vitest never picks the committed fixture up as a test.
   'src/app-tests.jsx':
@@ -28,10 +34,7 @@ const SAMPLE_FILES = {
 
 const ALL_BASENAMES = ['notes.txt', 'app.jsx', 'app-tests.jsx', 'overview.md', 'package-lock.json'];
 
-/** Side panel container: the panel div wraps the resize-handle separator. */
-function sidePanel(page) {
-  return page.locator('[aria-label="Resize side panel"]').locator('..');
-}
+const sidePanel = sessionSidePanel;
 
 test.describe('file panel regex filters', () => {
   test('include/exclude regex narrow the files panel and diff view in sync', async ({ page }) => {
@@ -40,23 +43,23 @@ test.describe('file panel regex filters', () => {
     await devLogin(page);
 
     const repoId = await createLocalRepo(page);
-    await startMockBuilderSession(page, repoId);
-    await expect(page.getByText(MOCK_AGENT_SUMMARY_TEXT)).toBeVisible({ timeout: 120_000 });
+    await startMockBuilderSession(page, repoId, MOCK_E2E_QUICK_TURN_PROMPT);
+    await expect(page.getByText(MOCK_E2E_QUICK_TURN_SUMMARY)).toBeVisible({ timeout: 120_000 });
 
     const sessionId = parseSessionIdFromUrl(page.url());
     const worktree = await getE2eSessionWorktreePath(sessionId);
     expect(worktree).toBeTruthy();
     await commitWorktreeFiles(worktree, SAMPLE_FILES);
 
-    // Open the Files tab: all five committed files are listed unfiltered.
-    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    // Files list + regex filters live in the session side panel, not the Files view tab.
+    await openSessionSidePanelTab(page, 'Files');
     const panel = sidePanel(page);
     for (const basename of ALL_BASENAMES) {
       await expect(panel.getByText(basename, { exact: true })).toBeVisible();
     }
 
     // Expand the filter section — collapsed by default, no clear button yet.
-    await page.getByRole('button', { name: 'Filters' }).click();
+    await page.getByRole('button', { name: 'Filters', exact: true }).click();
     const includeInput = page.locator('#files-include-filter');
     const excludeInput = page.locator('#files-exclude-filter');
     await expect(includeInput).toBeVisible();
@@ -74,7 +77,7 @@ test.describe('file panel regex filters', () => {
 
     // The diff view follows the same filters: one file section, updated count.
     // The view tab renders before the chat quick-action "Diff" button, so .first().
-    await page.getByRole('button', { name: 'Diff', exact: true }).first().click();
+    await openSessionViewTab(page, 'Diff');
     await expect(page.getByText('Showing 1 of 5 changed files')).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText('docs/overview.md')).toBeVisible();
     await expect(page.getByText('src/app.jsx')).toBeHidden();
@@ -121,24 +124,24 @@ test.describe('file panel regex filters', () => {
     await devLogin(page);
 
     const repoId = await createLocalRepo(page);
-    await startMockBuilderSession(page, repoId);
-    await expect(page.getByText(MOCK_AGENT_SUMMARY_TEXT)).toBeVisible({ timeout: 120_000 });
+    await startMockBuilderSession(page, repoId, MOCK_E2E_QUICK_TURN_PROMPT);
+    await expect(page.getByText(MOCK_E2E_QUICK_TURN_SUMMARY)).toBeVisible({ timeout: 120_000 });
 
     const sessionId = parseSessionIdFromUrl(page.url());
     const worktree = await getE2eSessionWorktreePath(sessionId);
     expect(worktree).toBeTruthy();
     await commitWorktreeFiles(worktree, SAMPLE_FILES);
 
-    await page.getByRole('button', { name: 'Files', exact: true }).click();
-    await page.getByRole('button', { name: 'Filters' }).click();
+    await openSessionSidePanelTab(page, 'Files');
+    await page.getByRole('button', { name: 'Filters', exact: true }).click();
     await page.locator('#files-include-filter').fill('\\.md$');
 
     const panel = sidePanel(page);
     await expect(panel.getByText('Showing 1 of 5 files')).toBeVisible();
 
     await page.reload();
-    await expect(page.getByText(MOCK_AGENT_SUMMARY_TEXT)).toBeVisible({ timeout: 120_000 });
-    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await expect(page.getByText(MOCK_E2E_QUICK_TURN_SUMMARY)).toBeVisible({ timeout: 120_000 });
+    await openSessionSidePanelTab(page, 'Files');
 
     await expect(page.locator('#files-include-filter')).toHaveValue('\\.md$');
     await expect(panel.getByText('Showing 1 of 5 files')).toBeVisible();

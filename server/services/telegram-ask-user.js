@@ -16,8 +16,6 @@ import { createPendingPromptStore } from './messaging/pending-prompt-store.js';
 import { answerCallbackQuery, editMessageReplyMarkup, sendMessage } from './telegram.js';
 import { updateResolvedApprovalMessage } from './telegram-approval-factory.js';
 
-export { normalizeAskUserQuestions };
-
 const CALLBACK_PREFIX = 'auq';
 const pendingPrompts = createPendingPromptStore({ idPrefix: 'p' });
 
@@ -29,7 +27,7 @@ function buildCallbackData(promptId, qIdx, action) {
   return `${CALLBACK_PREFIX}:${promptId}:${qIdx}:${action}`;
 }
 
-export function parseAskUserCallbackData(data) {
+function parseAskUserCallbackData(data) {
   return parseAskUserChoice(data);
 }
 

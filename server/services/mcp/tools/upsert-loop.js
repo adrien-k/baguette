@@ -85,5 +85,3 @@ export function createUpsertLoopTool(ctx) {
     },
   };
 }
-
-export const createUpdateLoopTool = createUpsertLoopTool;

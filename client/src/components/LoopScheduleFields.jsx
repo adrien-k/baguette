@@ -138,6 +138,7 @@ export default function LoopScheduleFields({ schedule, onChange, disabled = fals
             key={tab.value}
             type="button"
             disabled={disabled}
+            aria-pressed={schedule.schedule_type === tab.value}
             onClick={() => switchType(tab.value)}
             className={`${chipOptionClassName(schedule.schedule_type === tab.value)} px-3 py-1.5 rounded-md`}
           >

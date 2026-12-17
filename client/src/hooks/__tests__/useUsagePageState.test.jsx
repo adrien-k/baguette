@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useSearchParams } from 'react-router-dom';
 import {
   USAGE_FILTERS_STORAGE_KEY,
   useUsagePageState,
@@ -102,6 +102,25 @@ describe('useUsagePageState', () => {
       days: '7',
       repo: 'acme/alpha',
       user_id: '42',
+    });
+  });
+
+  it('does not hydrate filters when tab=pricing (legacy redirect)', async () => {
+    localStorage.setItem(USAGE_FILTERS_STORAGE_KEY, JSON.stringify({ days: '7' }));
+
+    const { result } = renderHook(
+      () => {
+        const state = useUsagePageState();
+        const [params] = useSearchParams();
+        return { days: state.days, search: params.toString() };
+      },
+      { wrapper: wrapperFor('/usage?tab=pricing') }
+    );
+
+    await new Promise((r) => setTimeout(r, 30));
+    expect(result.current.search).toBe('tab=pricing');
+    expect(JSON.parse(localStorage.getItem(USAGE_FILTERS_STORAGE_KEY))).toMatchObject({
+      days: '7',
     });
   });
 });

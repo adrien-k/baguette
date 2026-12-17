@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.js';
 import { createLocalRepo, devLogin, ensureMockE2eConfigs } from './helpers.js';
 
 async function listLoops(page) {
@@ -10,16 +10,14 @@ async function listLoops(page) {
 
 /** Selected recurrence chip uses the “warning” accent (`text-warning` in the chip styles). */
 async function expectRecurrenceTabActive(page, label) {
-  const tab = page.getByRole('button', { name: label, exact: true });
-  await expect(tab).toBeVisible({ timeout: 15_000 });
-  await expect(tab).toHaveClass(/text-warning/);
-}
-
-async function openLoopEditTab(page) {
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await expect(
-    page.getByPlaceholder('Describe what the agent should do on every run...')
-  ).toBeVisible({ timeout: 60_000 });
+  const tab = page.getByRole('group', { name: 'Recurrence' }).getByRole('button', {
+    name: label,
+    exact: true,
+  });
+  await expect(async () => {
+    await expect(tab).toBeVisible();
+    await expect(tab).toHaveAttribute('aria-pressed', 'true');
+  }).toPass({ timeout: 30_000 });
 }
 
 async function gotoLoopEditTab(page, loopId, repoId) {
@@ -44,7 +42,10 @@ async function createRepoLoop(page, repoId, { prompt, recurrenceLabel }) {
   const promptField = page.getByPlaceholder('Describe what the agent should do on every run...');
   await expect(promptField).toBeVisible({ timeout: 60_000 });
   if (recurrenceLabel) {
-    await page.getByRole('button', { name: recurrenceLabel, exact: true }).click();
+    await page
+      .getByRole('group', { name: 'Recurrence' })
+      .getByRole('button', { name: recurrenceLabel, exact: true })
+      .click();
     await expectRecurrenceTabActive(page, recurrenceLabel);
   }
   await promptField.fill(prompt);
@@ -143,7 +144,7 @@ test.describe('loops: recurrence after save and refresh', () => {
           expect(loop.interval_minutes).toBeNull();
         },
         assertUi: async (p) => {
-          await expect(p.getByText(/^Daily at /).last()).toBeVisible();
+          await expect(p.locator('input[type="time"]').first()).toBeVisible();
         },
         assertSavedUi: async (p) => {
           await expect(
@@ -175,13 +176,16 @@ test.describe('loops: recurrence after save and refresh', () => {
         expectApi(saved);
       }).toPass({ timeout: 30_000 });
 
-      await openLoopEditTab(page);
+      await gotoLoopEditTab(page, loopId, repoId);
       await expectRecurrenceTabActive(page, label);
       await assertUi(page);
 
       const savedLabel = changeTo ?? label;
       if (changeTo) {
-        await page.getByRole('button', { name: changeTo, exact: true }).click();
+        await page
+          .getByRole('group', { name: 'Recurrence' })
+          .getByRole('button', { name: changeTo, exact: true })
+          .click();
         await expectRecurrenceTabActive(page, changeTo);
       }
       await saveLoopAndWait(page, loopId);

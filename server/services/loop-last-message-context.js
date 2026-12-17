@@ -11,7 +11,7 @@ import { buildLoopUserMessagePayload } from '../../shared/loop-user-message.js';
  * session has not had a loop run yet (e.g. a loop created from an existing session).
  * @param {import('knex').Knex} db
  */
-export async function findLastAssistantMessage(db, { sessionId, agentId }) {
+async function findLastAssistantMessage(db, { sessionId, agentId }) {
   const lastLoopUser = await db('session_messages')
     .where({ session_id: sessionId, agent_id: agentId, type: 'user', subtype: 'loop' })
     .orderBy('id', 'desc')

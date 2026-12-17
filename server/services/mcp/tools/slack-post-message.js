@@ -37,7 +37,7 @@ function slackPostMessageInputError(error) {
 }
 
 /** @param {unknown} raw */
-export function parseSlackPostMessageInput(raw) {
+function parseSlackPostMessageInput(raw) {
   const result = slackPostMessageInputSchema.safeParse(raw);
   if (!result.success) {
     throw new Error(slackPostMessageInputError(result.error));

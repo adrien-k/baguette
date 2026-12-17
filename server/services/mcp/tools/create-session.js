@@ -21,7 +21,7 @@ import { ok, fail, mcpReadOnlyBlocked } from '../lib/result.js';
 import { createGlobalSessionModelResolver } from '../../slack/slack-global-session-model.js';
 import { isRepoAllowed } from '../lib/integration-repo-access.js';
 
-export const CREATE_SESSION_AWAITING_APPROVAL_INSTRUCTION =
+const CREATE_SESSION_AWAITING_APPROVAL_INSTRUCTION =
   'CreateSession is waiting for user approval. The chat card lists every field, including the resolved model. End your turn now. Do not retry CreateSession. Baguette will message you when the user approves or rejects.';
 
 function integrationTypeOf(session) {
@@ -36,19 +36,19 @@ function integrationTypeOf(session) {
 }
 
 /** Slack global sessions (and the bot that creates them) inherit the owner's cheap fallback model. */
-export function isSlackGlobalCaller(callerSession, ctx = {}) {
+function isSlackGlobalCaller(callerSession, ctx = {}) {
   if (ctx.integrationId) return true;
   return integrationTypeOf(callerSession) === 'slack';
 }
 
 /** In-session agents (repo and global) must be approved. External MCP callers create immediately. */
-export function createSessionNeedsUserApproval(callerSession) {
+function createSessionNeedsUserApproval(callerSession) {
   if (callerSession?.id == null) return false;
   return true;
 }
 
 /** sessions.create body from the stored approval card. Ignores any extra keys. */
-export function sessionCreatePayloadFromApproval(data) {
+function sessionCreatePayloadFromApproval(data) {
   if (!data || typeof data !== 'object') {
     throw new Error('CreateSession approval is missing its details');
   }
@@ -69,6 +69,9 @@ export function sessionCreatePayloadFromApproval(data) {
     payload.is_global = true;
     if (data.integration_id != null) {
       payload.integration_id = data.integration_id;
+    }
+    if (data.integration_context_json != null) {
+      payload.integration_context_json = data.integration_context_json;
     }
   } else {
     if (!data.repo_full_name || !data.base_branch) {
@@ -378,6 +381,9 @@ export function createCreateSessionTool(ctx) {
         notify_parent: Boolean(notify_parent),
         ...(is_global && (ctx.integrationId ?? callerSession?.integration_id) != null
           ? { integration_id: ctx.integrationId ?? callerSession.integration_id }
+          : {}),
+        ...(is_global && ctx.integrationContext
+          ? { integration_context_json: ctx.integrationContext }
           : {}),
       };
 

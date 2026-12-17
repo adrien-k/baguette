@@ -1,6 +1,7 @@
-import { test, expect } from './fixtures.js';
+import { applyE2eTheme, expect, test } from './fixtures.js';
 import { MOCK_STANDARD_MODEL_ID } from '../shared/mock-agent-sdk.js';
 import {
+  accountMenuButton,
   createMockAgentConfig,
   devLogin,
   localRepoName,
@@ -9,37 +10,46 @@ import {
   setE2eUserApproved,
   settleForScreenshot,
 } from './helpers.js';
+import { startWorkerServers } from './worker-server.mjs';
 
 const WIDE_VIEWPORT = { width: 1280, height: 800 };
 
 test.describe('bootstrap onboarding without GitHub', () => {
   test.describe.configure({ mode: 'serial' });
 
-  test('empty instance shows the bootstrap setup form', async ({ page }) => {
-    await page.setViewportSize(WIDE_VIEWPORT);
-    await page.goto('/login');
-    await expect(page.getByRole('heading', { name: 'Set up this Baguette' })).toBeVisible({
-      timeout: 30_000,
+  test('empty instance shows the bootstrap setup form', async ({ browser }) => {
+    // Seeded worker DBs already have users, so bootstrap is unavailable. Use a
+    // migrated-only DATA_DIR that is not shared with the rest of this file.
+    const server = await startWorkerServers('bootstrap', { empty: true });
+    const context = await browser.newContext({
+      baseURL: server.baseURL,
+      viewport: WIDE_VIEWPORT,
     });
-    await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Sign in with passkey' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: /Sign in with GitHub/ })).toHaveCount(0);
-    await saveE2eScreenshot(page, 'bootstrap-setup.png');
+    const page = await context.newPage();
+    await applyE2eTheme(page);
+    try {
+      await page.goto('/login');
+      await expect(page.getByRole('heading', { name: 'Set up this Baguette' })).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Sign in with passkey' })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: /Sign in with GitHub/ })).toHaveCount(0);
+      await saveE2eScreenshot(page, 'bootstrap-setup.png');
+    } finally {
+      await context.close();
+      await server.stop();
+    }
   });
 
   test('admin area, personal settings, and skippable GitHub App wizard', async ({ page }) => {
     await page.setViewportSize(WIDE_VIEWPORT);
     await devLogin(page);
 
-    // Avatar trigger: image when the user has one, letter fallback "dev" button otherwise.
-    const avatarTrigger = page
-      .locator('nav img.rounded-full')
-      .or(page.getByRole('button', { name: 'dev', exact: true }))
-      .first();
-    await expect(avatarTrigger).toBeVisible({ timeout: 30_000 });
-    await avatarTrigger.click();
-    const settingsLink = page.getByRole('link', { name: 'Settings' });
-    const adminLink = page.getByRole('link', { name: 'Admin' });
+    await expect(accountMenuButton(page)).toBeVisible({ timeout: 30_000 });
+    await accountMenuButton(page).click();
+    const settingsLink = page.getByRole('menuitem', { name: 'Settings' });
+    const adminLink = page.getByRole('menuitem', { name: 'Admin' });
     await expect(settingsLink).toBeVisible();
     await expect(adminLink).toBeVisible();
     const settingsBox = await settingsLink.boundingBox();
@@ -76,7 +86,7 @@ test.describe('bootstrap onboarding without GitHub', () => {
     await page.goto('/settings?tab=account');
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Users', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Account' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Passkeys' })).toBeVisible();
     await saveE2eScreenshot(page, 'settings-account.png', { fullPage: true });
 
@@ -172,8 +182,8 @@ test.describe('bootstrap onboarding without GitHub', () => {
     await page.setViewportSize(WIDE_VIEWPORT);
     await devLogin(page);
     // exact: the TanStack devtools floating button's name also contains "dev"
-    await page.getByRole('button', { name: 'dev', exact: true }).click();
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    await accountMenuButton(page).click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
     await expect(page.getByRole('heading', { name: 'Baguette' })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Sign in with passkey' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Create account' })).toHaveCount(0);

@@ -1,5 +1,5 @@
 /** Saved secret still applies unless the user explicitly edited the secret field. */
-export function publicStorageHasSavedSecret(secretConfigured, secretAccessKey, secretDirty) {
+function publicStorageHasSavedSecret(secretConfigured, secretAccessKey, secretDirty) {
   if (secretDirty) return Boolean(String(secretAccessKey ?? '').trim());
   return secretConfigured;
 }

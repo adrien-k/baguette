@@ -94,7 +94,7 @@ export function toAcpMcpServers(
   return servers;
 }
 
-export function isAuthRequiredError(err: unknown): boolean {
+function isAuthRequiredError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const code = (err as { code?: unknown }).code;
   if (code === -32000) return true;

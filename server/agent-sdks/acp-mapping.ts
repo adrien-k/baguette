@@ -578,7 +578,7 @@ function resultToText(raw: unknown, isError: boolean): { content: string; isErro
   return { content: String(raw), isError };
 }
 
-export function mapAcpToolResult(
+function mapAcpToolResult(
   kind: ToolCallKind,
   rawResult: unknown,
   opts: { isError?: boolean } = {}

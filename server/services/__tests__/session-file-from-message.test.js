@@ -15,16 +15,25 @@ import {
   linkSessionFilesToOriginMessage,
   persistInitialFilesAsSessionFiles,
 } from '../session-file-from-message.js';
+import { sessionFileDiskPath } from '../session-home.js';
 import { extractUserTextFromUserPayload } from '../../../shared/user-message-content.js';
 
-const filesDirCfg = vi.hoisted(() => ({ filesDir: '' }));
+const filesDirCfg = vi.hoisted(() => ({ dataDir: '', filesDir: '' }));
 
 vi.mock('../../config.js', async (importOriginal) => {
   const actual = await importOriginal();
-  filesDirCfg.filesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bag-session-file-msg-'));
+  filesDirCfg.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bag-session-file-msg-'));
+  filesDirCfg.filesDir = path.join(filesDirCfg.dataDir, 'session-files');
+  fs.mkdirSync(filesDirCfg.filesDir, { recursive: true });
   return {
     ...actual,
+    DATA_DIR: filesDirCfg.dataDir,
     SESSION_FILES_DIR: filesDirCfg.filesDir,
+    resolveDataDirRelativePath: (p) => {
+      if (p == null || p === '') return p;
+      if (path.isAbsolute(p)) return path.resolve(p);
+      return path.join(filesDirCfg.dataDir, p);
+    },
   };
 });
 
@@ -84,7 +93,7 @@ describe('persist attachments as session files and link origin', () => {
   });
 
   afterAll(() => {
-    fs.rmSync(filesDirCfg.filesDir, { recursive: true, force: true });
+    fs.rmSync(filesDirCfg.dataDir, { recursive: true, force: true });
   });
 
   beforeEach(async () => {
@@ -147,7 +156,8 @@ describe('persist attachments as session files and link origin', () => {
     expect(row.filename).toBe('notes.txt');
     expect(row.source).toBe('user');
 
-    const diskPath = path.join(filesDirCfg.filesDir, String(sessionId), row.file_slug);
+    const session = await db('sessions').where({ id: sessionId }).first();
+    const diskPath = sessionFileDiskPath(session, row.file_slug);
     expect(fs.readFileSync(diskPath, 'utf8')).toBe('hello notes');
 
     const parsed = JSON.parse(created.message_json);

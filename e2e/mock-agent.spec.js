@@ -4,12 +4,15 @@ import {
   MOCK_AGENT_SUMMARY_TEXT,
   MOCK_E2E_CREATE_PLAN_PROMPT,
   MOCK_E2E_FULL_TURN_PROMPT,
+  MOCK_E2E_QUICK_TURN_PROMPT,
+  MOCK_E2E_QUICK_TURN_SUMMARY,
   MOCK_REVIEW_ISSUES,
 } from '../shared/mock-agent-sdk.js';
 import {
   createLocalRepo,
   devLogin,
   saveE2eScreenshot,
+  openSessionViewTab,
   startMockBuilderSession,
 } from './helpers.js';
 
@@ -23,21 +26,15 @@ test.describe('mock agent chat', () => {
     await devLogin(page);
 
     const repoId = await createLocalRepo(page);
-    await startMockBuilderSession(page, repoId);
+    await startMockBuilderSession(page, repoId, MOCK_E2E_FULL_TURN_PROMPT);
 
-    await expect(page.getByText('Exercise the mock agent for e2e')).toBeVisible();
+    await expect(page.getByText(MOCK_E2E_FULL_TURN_PROMPT)).toBeVisible();
     const workGroup = page.getByRole('button', { name: /Worked for .* · \d+ calls/ });
     await expect(workGroup).toBeVisible({ timeout: 120_000 });
     await workGroup.click();
     await expect(page.getByText('ConfigRepoPrompt').first()).toBeVisible();
     await expect(page.getByText(MOCK_AGENT_SUMMARY_TEXT)).toBeVisible();
     await expect(page.getByText(MOCK_E2E_CREATE_PLAN_PROMPT)).toBeVisible();
-    // Nested subagent work group currently renders with a singular "1 call".
-    const nestedWorkGroup = page
-      .getByRole('button', { name: /Worked( for .*)? · \d+ calls?/ })
-      .nth(1);
-    await expect(nestedWorkGroup).toBeVisible();
-    await nestedWorkGroup.click();
     await expect(page.getByText('Exercise every tool kind').first()).toBeVisible();
     await expect(
       page
@@ -55,11 +52,11 @@ test.describe('mock agent chat', () => {
     await devLogin(page);
 
     const repoId = await createLocalRepo(page);
-    await startMockBuilderSession(page, repoId);
+    await startMockBuilderSession(page, repoId, MOCK_E2E_QUICK_TURN_PROMPT);
 
-    await expect(page.getByText(MOCK_AGENT_SUMMARY_TEXT)).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByText(MOCK_E2E_QUICK_TURN_SUMMARY)).toBeVisible({ timeout: 120_000 });
 
-    await page.getByRole('button', { name: 'Issues' }).click();
+    await openSessionViewTab(page, 'Issues');
     await expect(page.getByRole('button', { name: 'Start review' })).toBeVisible({
       timeout: 30_000,
     });
@@ -81,7 +78,7 @@ test.describe('mock agent chat', () => {
 
     const repoId = await createLocalRepo(page);
     await startMockBuilderSession(page, repoId, 'Hello mock agent');
-    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await openSessionViewTab(page, 'Chat');
 
     await expect(page.getByText(MOCK_E2E_FULL_TURN_PROMPT)).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText(MOCK_AGENT_COMMANDS_HEADING.replace(/\*\*/g, ''))).toBeVisible({

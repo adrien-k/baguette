@@ -8,6 +8,7 @@ import {
   mockAgentFullTurnClosingMessage,
   MOCK_E2E_QUICK_TURN_PROMPT,
   MOCK_E2E_QUICK_TURN_SUMMARY,
+  MOCK_E2E_SLOW_TURN_SUMMARY,
   mockLoopContextReply,
   MOCK_E2E_SUBAGENT_NAME,
   MOCK_E2E_SUBAGENT_PRESET_DESCRIPTION,
@@ -42,6 +43,9 @@ import {
   mockAgentScenarioForPrompt,
 } from '../../../shared/mock-agent-sdk.js';
 import { createGitPushTool } from '../../services/mcp/tools/git-push.js';
+import { createSlackPostMessageTool } from '../../services/mcp/tools/slack-post-message.js';
+import { loadConfiguredSlackApps } from '../../services/mcp/lib/slack.js';
+import { postMessage as slackPostMessage } from '../../services/slack/slack.js';
 import { createTelegramSendMessageTool } from '../../services/mcp/tools/telegram-send-message.js';
 import { createListReposTool } from '../../services/mcp/tools/list-repos.js';
 import { createCreateSessionTool } from '../../services/mcp/tools/create-session.js';
@@ -54,7 +58,10 @@ import {
 } from '../../services/mcp/tools/session-files.js';
 import { createSessionAgentContext } from '../../services/mcp/lib/session-agent-context.js';
 import { createAccountContext } from '../../services/mcp/lib/account-context.js';
-import { loadConfiguredTelegramIntegrations } from '../../services/mcp/lib/telegram.js';
+import {
+  loadConfiguredTelegramIntegrations,
+  parseIntegrationContext,
+} from '../../services/mcp/lib/telegram.js';
 import { baguetteMcpToolSucceeded } from '../../services/baguette-mcp-tool-result.js';
 import {
   SUBAGENT_DEFAULT_PRESET,
@@ -171,10 +178,103 @@ async function persistMockTurnResult(
 /**
  * @param {import('../../shared/message-stream-writer.ts').MessageStreamWriter} writer
  */
-async function runMockQuickTurn({ writer, abortSignal }) {
+async function runMockQuickTurn({ session, app, agent, writer, abortSignal, turnId }) {
   await writer.appendThinking('E2E quick mock turn…');
   await delay(mockStepDelayMs(), abortSignal);
+  // Slack global sessions only post replies via SlackPostMessage (the bot does not echo
+  // assistant text). Call it here so e2e tagged-thread tests see the mock summary.
+  if (app && session?.id) {
+    const db = app.get('db');
+    let posted = false;
+    let toolArgs = { text: MOCK_E2E_QUICK_TURN_SUMMARY };
+    let rawResult = null;
+    for (let attempt = 0; attempt < 20 && !posted; attempt += 1) {
+      const freshSession = (await db('sessions').where({ id: session.id }).first()) ?? session;
+      // Slack thread sessions persist `integration_id` on create. Repo sessions and
+      // globals without an integration never grow one — waiting only adds 2s per turn.
+      if (!freshSession.integration_id) break;
+      const integration = await db('integrations')
+        .where({ id: freshSession.integration_id })
+        .first();
+      if (integration?.type !== 'slack') break;
+      const slackApps = await loadConfiguredSlackApps(app);
+      let slackApp =
+        slackApps.find((row) => Number(row.id) === Number(freshSession.integration_id)) ??
+        slackApps[0];
+      if (!slackApp?.bot_token && freshSession.integration_id) {
+        try {
+          slackApp = await app.service('admin/slack').get(freshSession.integration_id, {});
+        } catch {
+          slackApp = slackApp ?? null;
+        }
+      }
+      const slackContext = parseIntegrationContext(freshSession.integration_context_json);
+      const reply =
+        app.get('slackBot')?.replyTarget(freshSession.id, turnId) ??
+        app.get('slackBot')?.replyTarget(freshSession.id);
+      const channel = slackContext.channel_id || slackContext.chat_id || reply?.channel;
+      const threadTs = slackContext.thread_ts || slackContext.message_thread_id || reply?.threadTs;
+      if (!channel) {
+        await delay(100, abortSignal);
+        continue;
+      }
+      toolArgs = {
+        text: MOCK_E2E_QUICK_TURN_SUMMARY,
+        ...(channel ? { channel: String(channel) } : {}),
+        ...(threadTs ? { thread_ts: String(threadTs) } : {}),
+      };
+      if (slackApp?.bot_token && channel) {
+        try {
+          await slackPostMessage(slackApp.bot_token, {
+            channel: String(channel),
+            text: MOCK_E2E_QUICK_TURN_SUMMARY,
+            threadTs: threadTs ? String(threadTs) : undefined,
+          });
+          posted = true;
+          rawResult = { content: [{ type: 'text', text: JSON.stringify({ ok: true }) }] };
+        } catch (err) {
+          rawResult = {
+            content: [{ type: 'text', text: err?.message ?? 'SlackPostMessage failed' }],
+          };
+        }
+      } else {
+        const ctx = createSessionAgentContext(freshSession, app, {
+          slackApps: slackApp ? [slackApp, ...slackApps] : slackApps,
+          callerAgent: agent ? { ...agent, active_turn_id: turnId } : agent,
+        });
+        const tool = createSlackPostMessageTool(ctx);
+        rawResult = await tool.handler(toolArgs);
+        posted = baguetteMcpToolSucceeded(rawResult);
+      }
+      if (!posted) await delay(100, abortSignal);
+    }
+    if (rawResult != null) {
+      await runMockTool(writer, abortSignal, {
+        callId: turnId != null ? `mock-slack-post-${turnId}` : 'mock-slack-post',
+        name: 'mcp__baguette__SlackPostMessage',
+        args: toolArgs,
+        rawResult: unwrapMcpToolResultText(rawResult),
+        isError: !posted,
+      });
+    }
+  }
   await writer.appendAssistantText(MOCK_E2E_QUICK_TURN_SUMMARY);
+  await writer.flushAssistant();
+  await persistMockTurnResult(writer);
+  return {};
+}
+
+const MOCK_E2E_SLOW_TURN_DELAY_MS = 2500;
+
+/**
+ * Stays in running state briefly regardless of MOCK_AGENT_STEP_DELAY_MS so tests
+ * verifying in-flight UI (e.g. composer Running/Idle sections) observe the overlap.
+ * @param {import('../../shared/message-stream-writer.ts').MessageStreamWriter} writer
+ */
+async function runMockSlowTurn({ writer, abortSignal }) {
+  await writer.appendThinking('E2E slow mock turn…');
+  await delay(MOCK_E2E_SLOW_TURN_DELAY_MS, abortSignal);
+  await writer.appendAssistantText(MOCK_E2E_SLOW_TURN_SUMMARY);
   await writer.flushAssistant();
   await persistMockTurnResult(writer);
   return {};
@@ -385,7 +485,7 @@ async function findMockPresetId(db, userId, { context = 'subagent' } = {}) {
     .where({ 'p.user_id': userId, 'p.enabled': 1, 'c.sdk': 'mock' })
     .whereNull('c.deleted_at')
     .where(allowCol, 1)
-    .orderBy('p.id', 'asc')
+    .orderBy('p.id', 'desc')
     .select('p.id', 'p.description');
   const e2e = rows.find((r) =>
     String(r.description ?? '').includes(MOCK_E2E_SUBAGENT_PRESET_DESCRIPTION)
@@ -830,7 +930,10 @@ export async function runMockAgentTurn({
 }) {
   const scenario = mockAgentScenarioForPrompt(userPrompt);
   if (scenario === 'quick') {
-    return runMockQuickTurn({ writer, abortSignal });
+    return runMockQuickTurn({ session, app, agent, writer, abortSignal, turnId });
+  }
+  if (scenario === 'slow') {
+    return runMockSlowTurn({ writer, abortSignal });
   }
   if (scenario === 'commands') {
     return runMockSimpleTextTurn({

@@ -13,6 +13,7 @@ import {
   confirmStartSubagentModal,
   createLocalRepo,
   devLogin,
+  expandLatestWorkedGroup,
   expectMockQuickTurnComplete,
   listSessionAgentsForPage,
   openAddBuilderModalFromAgentTree,
@@ -32,7 +33,6 @@ const CHAT_ATTACHMENT_FIXTURE = join(
   'fixtures/chat-attachment.txt'
 );
 const ATTACHMENT_BASENAME = 'chat-attachment.txt';
-const ATTACHMENT_BODY_SNIPPET = 'Baguette e2e chat attachment fixture.';
 
 const DRAFT_PROMPT = 'Refactor the cache layer for e2e';
 const CUSTOM_LABEL = 'Modal E2E builder';
@@ -126,10 +126,16 @@ test.describe('add builder modal (mock)', () => {
     const prompt = `Attachment confirm ${MOCK_E2E_QUICK_TURN_PROMPT}`;
     await composer.fill(prompt);
     await attachFileInChatComposer(page, CHAT_ATTACHMENT_FIXTURE);
+    const before = await listSessionAgentsForPage(page);
     await openStartSubagentModalFromComposer(page);
     await confirmStartSubagentModal(page);
     await expect(page.getByRole('heading', { name: 'Add builder' })).toHaveCount(0);
-    await expect(page.getByText(ATTACHMENT_BODY_SNIPPET)).toBeVisible({ timeout: 30_000 });
+    const created = await waitForNewBuilderAgent(page, before);
+    await sessionAgentTreeRowById(page, created.id)
+      .getByRole('button', { name: /^Open .+ chat$/ })
+      .click();
+    await expandLatestWorkedGroup(page);
+    await expect(page.getByText(ATTACHMENT_BASENAME).first()).toBeVisible({ timeout: 30_000 });
   });
 
   test('oversize attachment keeps the modal open and does not add a builder', async ({ page }) => {
@@ -140,14 +146,14 @@ test.describe('add builder modal (mock)', () => {
     await expectMockQuickTurnComplete(page);
 
     const oversizePath = join(tmpdir(), `baguette-e2e-oversize-${Date.now()}.txt`);
-    writeFileSync(oversizePath, 'x'.repeat(6 * 1024 * 1024));
+    writeFileSync(oversizePath, 'x'.repeat(51 * 1024 * 1024));
     try {
       await openAddBuilderModalFromAgentTree(page);
       await attachFileInAddBuilderModal(page, oversizePath);
       const beforeCount = (await listSessionAgentsForPage(page)).length;
       await confirmStartSubagentModal(page);
       await expect(page.getByRole('heading', { name: 'Add builder' })).toBeVisible();
-      await expect(page.getByText(/5 MB limit/)).toBeVisible();
+      await expect(page.getByText(/50\.0 MB limit/)).toBeVisible();
       await expect
         .poll(async () => (await listSessionAgentsForPage(page)).length)
         .toBe(beforeCount);

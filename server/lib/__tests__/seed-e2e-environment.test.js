@@ -29,6 +29,8 @@ describe('seedE2eEnvironment', () => {
     expect(user?.username).toBe(DEV_SEED_USERNAME);
     expect(user?.onboarding_completed).toBe(1);
     expect(user?.agent_default_config_id).toBeTruthy();
+    expect(user?.global_default_config_id).toBe(user.agent_default_config_id);
+    expect(user?.subagent_default_mode).toBe('inherit');
 
     const mockConfig = await db('agent_configs')
       .where({ user_id: user.id, sdk: 'mock' })

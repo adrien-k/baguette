@@ -3,8 +3,8 @@ import RepoDropdown, { repoDropdownRepoSections } from '../RepoDropdown.jsx';
 import { repoDisplayName } from '../../utils/repoDisplayName.js';
 import { usesLatestSessionForDefaultRepo } from '@baguette/shared/default-repository.js';
 
-export const DEFAULT_REPO_MODE_LATEST = 'latest';
-export const DEFAULT_REPO_MODE_SPECIFIC = 'specific';
+const DEFAULT_REPO_MODE_LATEST = 'latest';
+const DEFAULT_REPO_MODE_SPECIFIC = 'specific';
 
 const RADIO_CARD_SELECTED = 'border-brand/50 bg-brand/10';
 const RADIO_CARD_IDLE = 'border-line';

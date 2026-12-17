@@ -18,7 +18,7 @@ function requestHostname(req) {
 }
 
 /** Same-origin with PUBLIC_HOST, or with the Host this request actually hit (nested preview). */
-export function originIsAllowed(origin, allowedOrigin, req) {
+function originIsAllowed(origin, allowedOrigin, req) {
   if (origin === allowedOrigin) return true;
   try {
     const originUrl = new URL(origin);

@@ -7,7 +7,7 @@ import {
 } from '../../mcp-server-config.js';
 import { ok, fail } from '../lib/result.js';
 
-export const REQUEST_MCP_SERVER_AWAITING_APPROVAL_INSTRUCTION =
+const REQUEST_MCP_SERVER_AWAITING_APPROVAL_INSTRUCTION =
   'RequestMcpServer is waiting for user approval. The chat card names the server. End your turn now. Do not retry RequestMcpServer. ' +
   'Baguette will message you when the user approves or rejects. After approval the server attaches on the next turn, not this one.';
 
@@ -32,7 +32,7 @@ export function publicMcpServerSummary(row) {
  * Resolve a configured server for this user by name (the MCP namespace).
  * @returns {Promise<{ server?: object, error?: string }>}
  */
-export async function findUserMcpServerByName(db, userId, name) {
+async function findUserMcpServerByName(db, userId, name) {
   let trimmed;
   try {
     trimmed = assertMcpServerName(name);

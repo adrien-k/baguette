@@ -23,7 +23,7 @@ test.describe('usage dashboard and model pricing', () => {
     await expect(page.getByRole('button', { name: '7d', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '30d', exact: true })).toBeVisible();
 
-    await page.getByPlaceholder('No users with usage').click();
+    await page.getByPlaceholder('All users').click();
     await expect(page.getByText('e2e-other')).toBeVisible();
     await page.keyboard.press('Escape');
 

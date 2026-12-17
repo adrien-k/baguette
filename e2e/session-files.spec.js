@@ -12,6 +12,7 @@ import {
   createLocalRepo,
   devLogin,
   expectMockQuickTurnComplete,
+  openSessionViewTab,
   saveE2eScreenshot,
   sendSessionChatMessage,
   startMockBuilderSession,
@@ -36,7 +37,7 @@ test.describe('session file upload and download', () => {
     await expectMockQuickTurnComplete(page);
 
     // Open Files tab and upload a file
-    await page.getByRole('button', { name: 'Files', exact: true }).first().click();
+    await openSessionViewTab(page, 'Files');
     await expect(page.getByRole('heading', { name: 'Session files' })).toBeVisible();
 
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bag-e2e-upload-'));
@@ -57,7 +58,7 @@ test.describe('session file upload and download', () => {
       await expect(page.getByText('input-data.txt')).toBeVisible();
 
       // Ask mock agent to read the uploaded file and save an output file
-      await page.getByRole('button', { name: 'Chat', exact: true }).click();
+      await openSessionViewTab(page, 'Chat');
       await sendSessionChatMessage(page, MOCK_E2E_SESSION_FILES_PROMPT);
 
       await expect(page.getByText(MOCK_E2E_SESSION_FILES_SUMMARY)).toBeVisible({
@@ -83,7 +84,7 @@ test.describe('session file upload and download', () => {
       expect(chatText).toContain('hello from e2e upload');
 
       // Switch to Files tab, reload, and verify persistence + download + delete
-      await page.getByRole('button', { name: 'Files', exact: true }).first().click();
+      await openSessionViewTab(page, 'Files');
       await expect(page.getByText('Ready for download (1)')).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText(MOCK_E2E_SESSION_FILES_OUTPUT_NAME)).toBeVisible();
 
@@ -121,9 +122,7 @@ test.describe('session file upload and download', () => {
     await expect(page).toHaveURL(/\/global\/sessions\/[a-f0-9]+/, { timeout: 30_000 });
     await expectMockQuickTurnComplete(page);
 
-    const filesTab = page.getByRole('button', { name: 'Files', exact: true }).first();
-    await expect(filesTab).toBeEnabled();
-    await filesTab.click();
+    await openSessionViewTab(page, 'Files');
 
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bag-e2e-global-upload-'));
     const inputPath = path.join(tmpDir, 'global-notes.txt');
@@ -137,7 +136,7 @@ test.describe('session file upload and download', () => {
       await fileChooser.setFiles(inputPath);
       await expect(page.getByText('global-notes.txt')).toBeVisible({ timeout: 30_000 });
 
-      await page.getByRole('button', { name: 'Chat', exact: true }).click();
+      await openSessionViewTab(page, 'Chat');
       await sendSessionChatMessage(page, MOCK_E2E_SESSION_FILES_PROMPT);
       await expect(page.getByText(MOCK_E2E_SESSION_FILES_SUMMARY)).toBeVisible({
         timeout: 120_000,

@@ -140,7 +140,6 @@ const handler = createTelegramApprovalHandler({
   },
 });
 
-export const parseGitPushCallbackData = handler.parseCallbackData;
 export const resetTelegramGitPushApprovalStateForTests = handler.resetForTests;
 export const sendGitPushApprovalToTelegram = handler.send;
 export const handleGitPushCallbackQuery = handler.handle;

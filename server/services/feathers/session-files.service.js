@@ -16,7 +16,7 @@ import { sessionFileDiskPath, sessionFilesDir } from '../session-home.js';
 
 export { sessionFileDiskPath, sessionFilesDir as sessionFileDir };
 
-export async function loadSessionForFiles(db, sessionId) {
+async function loadSessionForFiles(db, sessionId) {
   const id = Number(sessionId);
   if (!Number.isInteger(id) || id < 1) return null;
   return (await db('sessions').where({ id }).first()) ?? null;

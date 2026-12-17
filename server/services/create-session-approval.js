@@ -22,7 +22,7 @@ function createSessionResultData(payload) {
   return parseMcpJsonResult(payload?.result) ?? {};
 }
 
-export async function loadCreateSessionToolCallRowsForRequest(db, sessionId, requestId) {
+async function loadCreateSessionToolCallRowsForRequest(db, sessionId, requestId) {
   if (!sessionId || !requestId) return [];
   return db('session_messages')
     .where({ session_id: sessionId, type: 'tool_call' })
@@ -30,7 +30,7 @@ export async function loadCreateSessionToolCallRowsForRequest(db, sessionId, req
     .orderBy('id', 'desc');
 }
 
-export function findCreateSessionToolMessageRow(rows, requestId) {
+function findCreateSessionToolMessageRow(rows, requestId) {
   if (!requestId) return null;
   for (const row of rows) {
     let payload;

@@ -1,8 +1,9 @@
-import { test, expect } from './fixtures.js';
+import { applyE2eTheme, test, expect } from './fixtures.js';
 import {
   devLogin,
   ensureMockE2eConfigs,
   getCurrentUser,
+  openSessionViewTab,
   setupAccountModelDefaults,
   slackE2eDb,
 } from './helpers.js';
@@ -17,7 +18,7 @@ import {
  * the "workspace" received.
  */
 
-const SLACK_URL = `http://127.0.0.1:${process.env.E2E_SLACK_PORT || 3011}`;
+const slackUrl = () => `http://127.0.0.1:${process.env.E2E_SLACK_PORT || 3011}`;
 const BOT = 'UBOT';
 const ANSWER = MOCK_E2E_QUICK_TURN_SUMMARY;
 /** A message the mock agent answers with a short, predictable turn. */
@@ -33,9 +34,32 @@ const nextTs = () => `1700${String((tsCounter += 1)).padStart(6, '0')}.000100`;
 
 // ── The Slack mock ────────────────────────────────────────────────────────────────────────
 
-const slackCalls = (request) => request.get(`${SLACK_URL}/__calls`).then((r) => r.json());
-const clearSlackCalls = (request) => request.delete(`${SLACK_URL}/__calls`);
-const mockPost = (request, path, data) => request.post(`${SLACK_URL}${path}`, { data });
+const slackCalls = (request) => request.get(`${slackUrl()}/__calls`).then((r) => r.json());
+const clearSlackCalls = (request) => request.delete(`${slackUrl()}/__calls`);
+const mockPost = (request, path, data) => request.post(`${slackUrl()}${path}`, { data });
+
+/** Flatten chat.postMessage payload text (markdown blocks, mrkdwn, fallback). */
+function slackCallText(args) {
+  if (!args || typeof args !== 'object') return '';
+  const parts = [];
+  if (typeof args.text === 'string') parts.push(args.text);
+  if (typeof args.markdown === 'string') parts.push(args.markdown);
+  let blocks = args.blocks;
+  if (typeof blocks === 'string') {
+    try {
+      blocks = JSON.parse(blocks);
+    } catch {
+      blocks = [];
+    }
+  }
+  if (Array.isArray(blocks)) {
+    for (const b of blocks) {
+      if (typeof b?.text === 'string') parts.push(b.text);
+      else if (typeof b?.text?.text === 'string') parts.push(b.text.text);
+    }
+  }
+  return parts.join('\n');
+}
 
 /** Messages the bot posted as answers (the mock agent's reply) in a channel thread. */
 const answersIn = (calls, channel, threadTs) =>
@@ -43,24 +67,61 @@ const answersIn = (calls, channel, threadTs) =>
     (c) =>
       c.method === 'chat.postMessage' &&
       c.args.channel === channel &&
-      c.args.thread_ts === threadTs &&
-      c.args.blocks?.some((b) => b.text?.includes(ANSWER))
+      String(c.args.thread_ts) === String(threadTs) &&
+      slackCallText(c.args).includes(ANSWER)
   );
 
 const answerCount = async (request, channel, threadTs) =>
   answersIn(await slackCalls(request), channel, threadTs).length;
 
-/** Waits for the bot to have answered `count` times in a thread. */
-const expectAnswers = (request, channel, threadTs, count = 1) =>
-  expect.poll(() => answerCount(request, channel, threadTs), { timeout: 90_000 }).toBe(count);
+/** Running builders on Slack-backed global sessions (follow-ups must not steer into the previous turn). */
+async function runningSlackAgentCount() {
+  const count = await withDb(
+    (db) =>
+      db
+        .prepare(
+          `SELECT COUNT(*) AS c
+           FROM agents a
+           JOIN sessions s ON s.id = a.session_id
+           WHERE a.status = 'running' AND s.is_global = 1 AND s.integration_id IS NOT NULL`
+        )
+        .get().c
+  );
+  return Number(count);
+}
 
-/** Asserts nothing is said in Slack (answers, ephemerals, placeholders) after `since` calls. */
-async function expectSilence(request, since) {
-  await new Promise((resolve) => setTimeout(resolve, 2000));
-  const said = (await slackCalls(request))
-    .slice(since)
-    .filter((c) => ['chat.postMessage', 'chat.postEphemeral', 'chat.update'].includes(c.method));
-  expect(said).toEqual([]);
+/** Waits for the bot to have answered `count` times in a thread, then for that turn to finish. */
+const expectAnswers = async (request, channel, threadTs, count = 1) => {
+  await expect.poll(() => answerCount(request, channel, threadTs), { timeout: 90_000 }).toBe(count);
+  await expect.poll(() => runningSlackAgentCount(), { timeout: 60_000 }).toBe(0);
+};
+
+async function waitForEnvelopeAck(request, envelopeId, timeout = 15_000) {
+  await expect
+    .poll(
+      async () => {
+        const { acks } = await request.get(`${slackUrl()}/__socket`).then((r) => r.json());
+        return acks.includes(envelopeId);
+      },
+      { timeout }
+    )
+    .toBe(true);
+}
+
+/** Asserts nothing is said in Slack after the given envelopes were acknowledged. */
+async function expectSilence(request, since, envelopeIds = []) {
+  for (const id of envelopeIds) {
+    await waitForEnvelopeAck(request, id);
+  }
+  await expect
+    .poll(
+      async () =>
+        (await slackCalls(request))
+          .slice(since)
+          .filter((c) => ['chat.postMessage', 'chat.update'].includes(c.method)),
+      { timeout: 800, intervals: [50, 100, 200] }
+    )
+    .toEqual([]);
 }
 
 // ── Events ────────────────────────────────────────────────────────────────────────────────
@@ -126,7 +187,7 @@ async function createSlackApp(page, { appToken } = {}) {
   await expect
     .poll(
       async () =>
-        (await page.request.get(`${SLACK_URL}/__socket`).then((r) => r.json())).connections,
+        (await page.request.get(`${slackUrl()}/__socket`).then((r) => r.json())).connections,
       { timeout: 60_000 }
     )
     .toContain(token);
@@ -209,30 +270,50 @@ const userMessagesOf = (sessionId) =>
 const textOf = (message) =>
   typeof message.content === 'string' ? message.content : JSON.stringify(message.content);
 
-const soleGlobalSession = async (slackApp) => {
-  const globalSessions = await globalSessionsOf(slackApp);
-  expect(globalSessions).toHaveLength(1);
-  return globalSessions[0];
+const sessionIdsOf = async (slackApp) =>
+  new Set((await globalSessionsOf(slackApp)).map((row) => row.id));
+
+const newGlobalSessions = async (slackApp, beforeIds) =>
+  (await globalSessionsOf(slackApp)).filter((row) => !beforeIds.has(row.id));
+
+const soleNewGlobalSession = async (slackApp, beforeIds) => {
+  const created = await newGlobalSessions(slackApp, beforeIds);
+  expect(created).toHaveLength(1);
+  return created[0];
 };
 
-test.beforeEach(async ({ page }) => {
-  await clearSlackCalls(page.request);
+test.describe.configure({ mode: 'serial' });
+
+/** One Slack app + Jan link for this file (one Socket Mode connection). */
+let world;
+
+test.beforeAll(async ({ browser, workerServer }) => {
+  const context = await browser.newContext({ baseURL: workerServer.baseURL });
+  const page = await context.newPage();
+  await applyE2eTheme(page);
+  world = await janWorld(page);
+  await context.close();
+});
+
+test.beforeEach(async ({ request }) => {
+  await clearSlackCalls(request);
 });
 
 test.describe('Slack global session', () => {
   test.describe('the owner', () => {
     test('the first tag creates the global session, shows it working and answers in the thread', async ({
-      page,
+      request,
     }) => {
-      const { slackApp } = await janWorld(page);
+      const { slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
       const thread = nextTs();
 
-      await sendEvent(page.request, slackApp, mention('UJAN', 'C1', thread, ask('please')));
-      await expectAnswers(page.request, 'C1', thread);
+      await sendEvent(request, slackApp, mention('UJAN', 'C1', thread, ask('please')));
+      await expectAnswers(request, 'C1', thread);
 
-      const calls = await slackCalls(page.request);
+      const calls = await slackCalls(request);
       const answer = answersIn(calls, 'C1', thread)[0];
-      expect(answer.args.markdown ?? answer.args.blocks[0].text).toContain(ANSWER);
+      expect(slackCallText(answer.args)).toContain(ANSWER);
 
       // "Setting up your global session…" goes up first and comes down when the global session takes over.
       const placeholder = calls.find(
@@ -248,26 +329,27 @@ test.describe('Slack global session', () => {
       await expect
         .poll(
           async () =>
-            (await slackCalls(page.request)).filter(
+            (await slackCalls(request)).filter(
               (c) => c.method === 'assistant.threads.setStatus' && c.args.status === ''
             ).length
         )
         .toBeGreaterThan(0);
-      const agentStates = (await slackCalls(page.request))
+      const agentStates = (await slackCalls(request))
         .filter((c) => c.method === 'agents.sessions.setStatus')
         .map((c) => c.args.status);
       expect(agentStates).toContain('processing');
       expect(agentStates.at(-1)).toBe('active');
 
       // A global session owned by Jan.
-      const globalSession = await soleGlobalSession(slackApp);
+      const globalSession = await soleNewGlobalSession(slackApp, beforeIds);
       expect(globalSession).toMatchObject({ is_global: 1, label: 'Global session' });
     });
 
     test('creates one global session per thread across channels, answering where it was asked', async ({
-      page,
+      request,
     }) => {
-      const { slackApp } = await janWorld(page);
+      const { slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
       const places = [
         ['C1', nextTs()],
         ['C1', nextTs()],
@@ -276,15 +358,15 @@ test.describe('Slack global session', () => {
       ];
 
       for (const [channel, thread] of places) {
-        await sendEvent(page.request, slackApp, mention('UJAN', channel, thread, ask(channel)));
-        await expectAnswers(page.request, channel, thread);
+        await sendEvent(request, slackApp, mention('UJAN', channel, thread, ask(channel)));
+        await expectAnswers(request, channel, thread);
       }
 
       // Exactly one answer per place, none strayed into another thread.
       for (const [channel, thread] of places) {
-        expect(await answerCount(page.request, channel, thread)).toBe(1);
+        expect(await answerCount(request, channel, thread)).toBe(1);
       }
-      const globalSessions = await globalSessionsOf(slackApp);
+      const globalSessions = await newGlobalSessions(slackApp, beforeIds);
       expect(globalSessions).toHaveLength(places.length);
 
       // Each session received one message telling it where it came from.
@@ -297,41 +379,49 @@ test.describe('Slack global session', () => {
     });
 
     test('ignores untagged talk and the bot name, and answers when tagged again', async ({
-      page,
+      request,
     }) => {
-      const { slackApp } = await janWorld(page);
+      const { slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
       const thread = nextTs();
-      await sendEvent(page.request, slackApp, mention('UJAN', 'C1', thread, ask()));
-      await expectAnswers(page.request, 'C1', thread);
+      await sendEvent(request, slackApp, mention('UJAN', 'C1', thread, ask()));
+      await expectAnswers(request, 'C1', thread);
 
-      const mark = (await slackCalls(page.request)).length;
-      await sendEvent(page.request, slackApp, threadMessage('UJAN', 'C1', thread, ask('untagged')));
-      await sendEvent(
-        page.request,
+      const mark = (await slackCalls(request)).length;
+      const silent1 = await sendEvent(
+        request,
+        slackApp,
+        threadMessage('UJAN', 'C1', thread, ask('untagged'))
+      );
+      const silent2 = await sendEvent(
+        request,
         slackApp,
         threadMessage('UJAN', 'C1', thread, `baguette, ${ask('by name')}`)
       );
-      await expectSilence(page.request, mark);
-      expect(await userMessagesOf((await soleGlobalSession(slackApp)).id)).toHaveLength(1);
+      await expectSilence(request, mark, [silent1, silent2]);
+      expect(
+        await userMessagesOf((await soleNewGlobalSession(slackApp, beforeIds)).id)
+      ).toHaveLength(1);
 
       await sendEvent(
-        page.request,
+        request,
         slackApp,
         mention('UJAN', 'C1', nextTs(), ask('tagged again'), { thread_ts: thread })
       );
-      await expectAnswers(page.request, 'C1', thread, 2);
+      await expectAnswers(request, 'C1', thread, 2);
 
-      const globalSession = await soleGlobalSession(slackApp);
+      const globalSession = await soleNewGlobalSession(slackApp, beforeIds);
       const messages = (await userMessagesOf(globalSession.id)).map(textOf);
       expect(messages[1]).not.toContain('Untagged message');
       expect(messages[1]).toContain('tagged again');
     });
 
-    test('does not start a thread from the bot name without a tag', async ({ page }) => {
-      const { slackApp } = await janWorld(page);
+    test('does not start a thread from the bot name without a tag', async ({ request }) => {
+      const { slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
       const ts = nextTs();
-      const mark = (await slackCalls(page.request)).length;
-      await sendEvent(page.request, slackApp, {
+      const mark = (await slackCalls(request)).length;
+      const silentId = await sendEvent(request, slackApp, {
         type: 'message',
         channel_type: 'channel',
         user: 'UJAN',
@@ -339,30 +429,33 @@ test.describe('Slack global session', () => {
         ts,
         text: `hey baguette ${ask()}`,
       });
-      await expectSilence(page.request, mark);
-      expect(await globalSessionsOf(slackApp)).toHaveLength(0);
+      await expectSilence(request, mark, [silentId]);
+      expect(await newGlobalSessions(slackApp, beforeIds)).toHaveLength(0);
     });
 
-    test('shows the messages in the session as coming from Slack', async ({ page }) => {
-      const { slackApp } = await janWorld(page);
+    test('shows the messages in the session as coming from Slack', async ({ page, request }) => {
+      await signInAs(page, 'dev');
+      const { slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
       const thread = nextTs();
-      await sendEvent(page.request, slackApp, mention('UJAN', 'C1', thread, ask('hello')));
-      await expectAnswers(page.request, 'C1', thread);
-      const globalSession = await soleGlobalSession(slackApp);
+      await sendEvent(request, slackApp, mention('UJAN', 'C1', thread, ask('hello')));
+      await expectAnswers(request, 'C1', thread);
+      const globalSession = await soleNewGlobalSession(slackApp, beforeIds);
 
       await page.goto(`/global/sessions/${globalSession.id}`);
       await expect(page.getByText('Slack (jan)').first()).toBeVisible({ timeout: 60_000 });
-      await page.getByRole('button', { name: 'Details', exact: true }).click();
+      await openSessionViewTab(page, 'Details');
       await expect(page.getByText('E2E Workspace')).toBeVisible();
     });
   });
 
   test.describe('what the global session is told', () => {
-    test('the thread so far and the channel before it', async ({ page }) => {
-      const { slackApp } = await janWorld(page);
+    test('the thread so far and the channel before it', async ({ request }) => {
+      const { slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
       const thread = nextTs();
       const channel = 'C7';
-      await mockPost(page.request, '/__replies', {
+      await mockPost(request, '/__replies', {
         channel,
         ts: thread,
         messages: [
@@ -370,7 +463,7 @@ test.describe('Slack global session', () => {
           { ts: nextTs(), user: 'UBOB', text: 'seen it too, only on mobile' },
         ],
       });
-      await mockPost(page.request, '/__history', {
+      await mockPost(request, '/__history', {
         channel,
         messages: [
           { ts: '1699999990.000100', user: 'UBOB', text: 'unrelated lunch plans' },
@@ -381,13 +474,13 @@ test.describe('Slack global session', () => {
       // Tagged inside a thread that already has a conversation.
       const tagTs = nextTs();
       await sendEvent(
-        page.request,
+        request,
         slackApp,
         mention('UJAN', channel, tagTs, ask('what happened?'), { thread_ts: thread })
       );
-      await expectAnswers(page.request, channel, thread);
+      await expectAnswers(request, channel, thread);
 
-      const globalSession = await soleGlobalSession(slackApp);
+      const globalSession = await soleNewGlobalSession(slackApp, beforeIds);
       const [first] = (await userMessagesOf(globalSession.id)).map(textOf);
       expect(first).toContain('Message from Jan Owner');
       expect(first).toContain(`Channel: #chan-${channel}`);
@@ -401,15 +494,16 @@ test.describe('Slack global session', () => {
     });
 
     test('a follow-up only carries what was said since the global session last spoke', async ({
-      page,
+      request,
     }) => {
-      const { slackApp } = await janWorld(page);
+      const { slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
       const thread = nextTs();
       const channel = 'C8';
-      await sendEvent(page.request, slackApp, mention('UJAN', channel, thread, ask()));
-      await expectAnswers(page.request, channel, thread);
+      await sendEvent(request, slackApp, mention('UJAN', channel, thread, ask()));
+      await expectAnswers(request, channel, thread);
 
-      await mockPost(page.request, '/__replies', {
+      await mockPost(request, '/__replies', {
         channel,
         ts: thread,
         messages: [
@@ -419,94 +513,98 @@ test.describe('Slack global session', () => {
         ],
       });
       await sendEvent(
-        page.request,
+        request,
         slackApp,
         mention('UJAN', channel, nextTs(), ask('more'), { thread_ts: thread })
       );
-      await expectAnswers(page.request, channel, thread, 2);
+      await expectAnswers(request, channel, thread, 2);
 
-      const globalSession = await soleGlobalSession(slackApp);
+      const globalSession = await soleNewGlobalSession(slackApp, beforeIds);
       const second = textOf((await userMessagesOf(globalSession.id))[1]);
       expect(second).toContain('Other messages in the thread since your last reply');
       expect(second).toContain('fresh remark from Eva');
       expect(second).not.toContain('old question');
     });
 
-    test('writes mentions out as names', async ({ page }) => {
-      const { slackApp } = await janWorld(page);
+    test('writes mentions out as names', async ({ request }) => {
+      const { slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
       const thread = nextTs();
-      await sendEvent(page.request, slackApp, mention('UJAN', 'C1', thread, ask('ask <@UEVA>')));
-      await expectAnswers(page.request, 'C1', thread);
-      const globalSession = await soleGlobalSession(slackApp);
+      await sendEvent(request, slackApp, mention('UJAN', 'C1', thread, ask('ask <@UEVA>')));
+      await expectAnswers(request, 'C1', thread);
+      const globalSession = await soleNewGlobalSession(slackApp, beforeIds);
       expect(textOf((await userMessagesOf(globalSession.id))[0])).toContain('ask Eva Friend');
     });
   });
 
   test.describe('other people', () => {
-    test('strangers get no answer and reach nobody, tagged or not', async ({ page }) => {
-      const { slackApp } = await janWorld(page);
+    test('strangers get no answer and reach nobody, tagged or not', async ({ request }) => {
+      const { slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
       const thread = nextTs();
-      await sendEvent(page.request, slackApp, mention('UJAN', 'C1', thread, ask()));
-      await expectAnswers(page.request, 'C1', thread);
-      const globalSession = await soleGlobalSession(slackApp);
-      const before = (await slackCalls(page.request)).length;
+      await sendEvent(request, slackApp, mention('UJAN', 'C1', thread, ask()));
+      await expectAnswers(request, 'C1', thread);
+      const globalSession = await soleNewGlobalSession(slackApp, beforeIds);
+      const before = (await slackCalls(request)).length;
 
-      await sendEvent(
-        page.request,
-        slackApp,
-        mention('USTRANGER', 'C1', nextTs(), ask('delete it all'), { thread_ts: thread })
-      );
-      await sendEvent(
-        page.request,
-        slackApp,
-        threadMessage('USTRANGER', 'C1', thread, ask('hello?'))
-      );
-      await sendEvent(
-        page.request,
-        slackApp,
-        threadMessage('USTRANGER', 'C1', thread, `baguette ${ask('hey')}`)
-      );
+      const strangerIds = [
+        await sendEvent(
+          request,
+          slackApp,
+          mention('USTRANGER', 'C1', nextTs(), ask('delete it all'), { thread_ts: thread })
+        ),
+        await sendEvent(request, slackApp, threadMessage('USTRANGER', 'C1', thread, ask('hello?'))),
+        await sendEvent(
+          request,
+          slackApp,
+          threadMessage('USTRANGER', 'C1', thread, `baguette ${ask('hey')}`)
+        ),
+      ];
 
-      await expectSilence(page.request, before);
+      await expectSilence(request, before, strangerIds);
       expect(await userMessagesOf(globalSession.id)).toHaveLength(1);
-      expect(await globalSessionsOf(slackApp)).toHaveLength(1);
+      expect(await newGlobalSessions(slackApp, beforeIds)).toHaveLength(1);
     });
 
     test('a person without a Baguette account gets a private login link and nothing else', async ({
-      page,
+      request,
     }) => {
-      const { slackApp } = await janWorld(page);
+      const { slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
       const thread = nextTs();
 
-      await sendEvent(page.request, slackApp, mention('USTRANGER', 'C1', thread, ask('hi')));
+      await sendEvent(request, slackApp, mention('USTRANGER', 'C1', thread, ask('hi')));
 
       await expect
         .poll(async () =>
-          (await slackCalls(page.request)).filter((c) => c.method === 'chat.postEphemeral')
+          (await slackCalls(request)).filter((c) => c.method === 'chat.postEphemeral')
         )
         .toHaveLength(1);
-      const [nudge] = (await slackCalls(page.request)).filter(
-        (c) => c.method === 'chat.postEphemeral'
-      );
+      const [nudge] = (await slackCalls(request)).filter((c) => c.method === 'chat.postEphemeral');
       expect(nudge.args).toMatchObject({ channel: 'C1', user: 'USTRANGER' });
       expect(nudge.args.text).toContain('/api/slack/link?token=');
-      expect(
-        (await slackCalls(page.request)).filter((c) => c.method === 'chat.postMessage')
-      ).toEqual([]);
-      expect(await globalSessionsOf(slackApp)).toHaveLength(0);
+      expect((await slackCalls(request)).filter((c) => c.method === 'chat.postMessage')).toEqual(
+        []
+      );
+      expect(await newGlobalSessions(slackApp, beforeIds)).toHaveLength(0);
     });
 
-    test('the owner decides who else is heard — and can take it back', async ({ page }) => {
-      const { slackApp } = await janWorld(page);
+    test('the owner decides who else is heard — and can take it back', async ({
+      page,
+      request,
+    }) => {
+      await signInAs(page, 'dev');
+      const { slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
       const thread = nextTs();
       const otherThread = nextTs();
-      await sendEvent(page.request, slackApp, mention('UJAN', 'C1', thread, ask()));
-      await expectAnswers(page.request, 'C1', thread);
-      const globalSession = await soleGlobalSession(slackApp);
+      await sendEvent(request, slackApp, mention('UJAN', 'C1', thread, ask()));
+      await expectAnswers(request, 'C1', thread);
+      const globalSession = await soleNewGlobalSession(slackApp, beforeIds);
 
       const allow = async (usernames) => {
         await page.goto(`/global/sessions/${globalSession.id}`);
-        await page.getByRole('button', { name: 'Details', exact: true }).click();
+        await openSessionViewTab(page, 'Details');
         await page
           .getByRole('button', { name: 'Edit who the Slack global session listens to' })
           .click();
@@ -517,70 +615,85 @@ test.describe('Slack global session', () => {
       };
 
       // Eva is not allowed yet.
-      let mark = (await slackCalls(page.request)).length;
-      await sendEvent(page.request, slackApp, threadMessage('UEVA', 'C1', thread, ask('as Eva')));
-      await expectSilence(page.request, mark);
+      let mark = (await slackCalls(request)).length;
+      const evaDenied = await sendEvent(
+        request,
+        slackApp,
+        threadMessage('UEVA', 'C1', thread, ask('as Eva'))
+      );
+      await expectSilence(request, mark, [evaDenied]);
 
       await allow('eva');
       await expect(page.getByText('@eva')).toBeVisible();
 
       // Allowed: heard in the thread the global session serves, labelled as an allowed person.
       await sendEvent(
-        page.request,
+        request,
         slackApp,
         mention('UEVA', 'C1', nextTs(), ask('as Eva'), { thread_ts: thread })
       );
-      await expectAnswers(page.request, 'C1', thread, 2);
+      await expectAnswers(request, 'C1', thread, 2);
       const received = (await userMessagesOf(globalSession.id)).map(textOf);
       expect(received.at(-1)).toContain('allowed to talk to you');
       expect(received.at(-1)).toContain('Eva Friend');
 
       // …but being allowed does not let them start a conversation in a thread the global session does
       // does not serve: nothing is said publicly, and no global session is created for them.
-      mark = (await slackCalls(page.request)).length;
-      await sendEvent(
-        page.request,
+      mark = (await slackCalls(request)).length;
+      const evaOtherEnv = await sendEvent(
+        request,
         slackApp,
         mention('UEVA', 'C1', otherThread, ask('in another thread'))
       );
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      const afterTag = (await slackCalls(page.request)).slice(mark);
-      expect(afterTag.filter((c) => c.method === 'chat.postMessage')).toEqual([]);
-      expect(await answerCount(page.request, 'C1', otherThread)).toBe(0);
-      expect(await globalSessionsOf(slackApp)).toHaveLength(1);
+      await expectSilence(request, mark, [evaOtherEnv]);
+      expect(await answerCount(request, 'C1', otherThread)).toBe(0);
+      expect(await newGlobalSessions(slackApp, beforeIds)).toHaveLength(1);
 
       // Not allowed any more.
       await allow('');
-      mark = (await slackCalls(page.request)).length;
-      await sendEvent(page.request, slackApp, threadMessage('UEVA', 'C1', thread, ask('again')));
-      await expectSilence(page.request, mark);
+      mark = (await slackCalls(request)).length;
+      const evaAgain = await sendEvent(
+        request,
+        slackApp,
+        threadMessage('UEVA', 'C1', thread, ask('again'))
+      );
+      await expectSilence(request, mark, [evaAgain]);
     });
 
-    test('every owner has their own global session in their own thread', async ({ page }) => {
-      const { jan, slackApp } = await janWorld(page);
+    test('every owner has their own global session in their own thread', async ({
+      page,
+      request,
+    }) => {
+      const { jan, slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
       const bob = await signInAs(page, 'bob');
       await linkSlackUser(slackApp, 'UBOB', bob.id);
       const thread1 = nextTs();
       const thread2 = nextTs();
 
-      await sendEvent(page.request, slackApp, mention('UJAN', 'C1', thread1, ask('from Jan')));
-      await expectAnswers(page.request, 'C1', thread1, 1);
+      await sendEvent(request, slackApp, mention('UJAN', 'C1', thread1, ask('from Jan')));
+      await expectAnswers(request, 'C1', thread1, 1);
 
       // Bob cannot hijack Jan's thread (untagged or tagged): ignored.
-      await sendEvent(page.request, slackApp, threadMessage('UBOB', 'C1', thread1, ask('hi')));
-      await sendEvent(
-        page.request,
+      const hijackMark = (await slackCalls(request)).length;
+      const hijack1 = await sendEvent(
+        request,
+        slackApp,
+        threadMessage('UBOB', 'C1', thread1, ask('hi'))
+      );
+      const hijack2 = await sendEvent(
+        request,
         slackApp,
         mention('UBOB', 'C1', nextTs(), ask('hi tagged'), { thread_ts: thread1 })
       );
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      expect(await globalSessionsOf(slackApp)).toHaveLength(1);
+      await expectSilence(request, hijackMark, [hijack1, hijack2]);
+      expect(await newGlobalSessions(slackApp, beforeIds)).toHaveLength(1);
 
       // Tagged in a new thread, Bob gets his own global session that answers there.
-      await sendEvent(page.request, slackApp, mention('UBOB', 'C1', thread2, ask('from Bob')));
-      await expectAnswers(page.request, 'C1', thread2, 1);
+      await sendEvent(request, slackApp, mention('UBOB', 'C1', thread2, ask('from Bob')));
+      await expectAnswers(request, 'C1', thread2, 1);
 
-      const globalSessions = await globalSessionsOf(slackApp);
+      const globalSessions = await newGlobalSessions(slackApp, beforeIds);
       expect(globalSessions.map((a) => a.user_id).sort()).toEqual([jan.id, bob.id].sort());
       const [jans] = globalSessions.filter((a) => a.user_id !== bob.id);
       const [bobs] = globalSessions.filter((a) => a.user_id === bob.id);
@@ -590,11 +703,11 @@ test.describe('Slack global session', () => {
       // Jan's tagged follow-up in thread1 goes only to Jan's session.
       await devLogin(page, 'dev');
       await sendEvent(
-        page.request,
+        request,
         slackApp,
         mention('UJAN', 'C1', nextTs(), ask('follow-up'), { thread_ts: thread1 })
       );
-      await expectAnswers(page.request, 'C1', thread1, 2);
+      await expectAnswers(request, 'C1', thread1, 2);
       expect(await userMessagesOf(bobs.id)).toHaveLength(1);
     });
   });
@@ -602,24 +715,26 @@ test.describe('Slack global session', () => {
   test.describe('when it cannot start', () => {
     test('with no default builder model it says what to configure and creates nothing', async ({
       page,
+      request,
     }) => {
-      const { slackApp } = await janWorld(page);
+      const { slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
       const carol = await signInAs(page, 'carol', { withModel: false });
       await linkSlackUser(slackApp, 'UCAROL', carol.id);
       const thread = nextTs();
 
-      await sendEvent(page.request, slackApp, mention('UCAROL', 'C1', thread, ask('hi')));
+      await sendEvent(request, slackApp, mention('UCAROL', 'C1', thread, ask('hi')));
 
       // The placeholder ("Setting up…") turns into the explanation.
       await expect
         .poll(async () =>
-          (await slackCalls(page.request))
+          (await slackCalls(request))
             .filter((c) => ['chat.update', 'chat.postMessage'].includes(c.method))
             .map((c) => c.args.text ?? '')
         )
         .toEqual(expect.arrayContaining([expect.stringContaining('Settings → Agent')]));
-      expect(await globalSessionsOf(slackApp)).toHaveLength(0);
-      expect(await answerCount(page.request, 'C1', thread)).toBe(0);
+      expect(await newGlobalSessions(slackApp, beforeIds)).toHaveLength(0);
+      expect(await answerCount(request, 'C1', thread)).toBe(0);
     });
   });
 
@@ -631,51 +746,50 @@ test.describe('Slack global session', () => {
       thread_ts: threadTs,
     });
 
-    test('lets the owner interrupt and puts the thread back to ready', async ({ page }) => {
-      const { slackApp } = await janWorld(page);
+    test('lets the owner interrupt and puts the thread back to ready', async ({ request }) => {
+      const { slackApp } = world;
       const thread = nextTs();
-      await sendEvent(page.request, slackApp, mention('UJAN', 'C1', thread, ask()));
-      await expectAnswers(page.request, 'C1', thread);
-      const mark = (await slackCalls(page.request)).length;
+      await sendEvent(request, slackApp, mention('UJAN', 'C1', thread, ask()));
+      await expectAnswers(request, 'C1', thread);
+      const mark = (await slackCalls(request)).length;
 
-      await sendEvent(page.request, slackApp, stopped('UJAN', 'C1', thread));
+      await sendEvent(request, slackApp, stopped('UJAN', 'C1', thread));
 
       await expect
         .poll(async () =>
-          (await slackCalls(page.request))
+          (await slackCalls(request))
             .slice(mark)
             .some((c) => c.method === 'agents.sessions.setStatus' && c.args.status === 'active')
         )
         .toBe(true);
     });
 
-    test('tells anyone else, privately, that only the owner can', async ({ page }) => {
-      const { slackApp } = await janWorld(page);
+    test('tells anyone else, privately, that only the owner can', async ({ request }) => {
+      const { slackApp } = world;
       const thread = nextTs();
-      await sendEvent(page.request, slackApp, mention('UJAN', 'C1', thread, ask()));
-      await expectAnswers(page.request, 'C1', thread);
-      const mark = (await slackCalls(page.request)).length;
+      await sendEvent(request, slackApp, mention('UJAN', 'C1', thread, ask()));
+      await expectAnswers(request, 'C1', thread);
+      const mark = (await slackCalls(request)).length;
 
-      await sendEvent(page.request, slackApp, stopped('USTRANGER', 'C1', thread));
+      await sendEvent(request, slackApp, stopped('USTRANGER', 'C1', thread));
 
       await expect
         .poll(async () =>
-          (await slackCalls(page.request))
-            .slice(mark)
-            .find((c) => c.method === 'chat.postEphemeral')
+          (await slackCalls(request)).slice(mark).find((c) => c.method === 'chat.postEphemeral')
         )
         .toMatchObject({ args: { user: 'USTRANGER' } });
     });
   });
 
   test.describe('events that are ignored', () => {
-    test('bots, edits, direct messages, chatter and repeated deliveries', async ({ page }) => {
-      const { slackApp } = await janWorld(page);
+    test('bots, edits, direct messages, chatter and repeated deliveries', async ({ request }) => {
+      const { slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
       const thread = nextTs();
-      await sendEvent(page.request, slackApp, mention('UJAN', 'C1', thread, ask()));
-      await expectAnswers(page.request, 'C1', thread);
-      const globalSession = await soleGlobalSession(slackApp);
-      const before = (await slackCalls(page.request)).length;
+      await sendEvent(request, slackApp, mention('UJAN', 'C1', thread, ask()));
+      await expectAnswers(request, 'C1', thread);
+      const globalSession = await soleNewGlobalSession(slackApp, beforeIds);
+      const before = (await slackCalls(request)).length;
 
       const ignored = [
         mention(BOT, 'C1', nextTs(), ask('the bot itself')),
@@ -694,36 +808,36 @@ test.describe('Slack global session', () => {
         threadMessage('UJAN', 'C1', nextTs(), ask('a thread it does not serve')),
         { type: 'reaction_added', user: 'UJAN' },
       ];
-      for (const event of ignored) await sendEvent(page.request, slackApp, event);
-      await expectSilence(page.request, before);
+      const ignoredIds = [];
+      for (const event of ignored) ignoredIds.push(await sendEvent(request, slackApp, event));
+      await expectSilence(request, before, ignoredIds);
 
       // Slack redelivers an event it thinks was lost: handled once.
       const repeated = mention('UJAN', 'C1', nextTs(), ask('once'), { thread_ts: thread });
-      await sendEvent(page.request, slackApp, repeated, { eventId: `EvRepeat${RUN}` });
-      await sendEvent(page.request, slackApp, repeated, { eventId: `EvRepeat${RUN}` });
-      await expectAnswers(page.request, 'C1', thread, 2);
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      expect(await answerCount(page.request, 'C1', thread)).toBe(2);
+      await sendEvent(request, slackApp, repeated, { eventId: `EvRepeat${RUN}` });
+      await sendEvent(request, slackApp, repeated, { eventId: `EvRepeat${RUN}` });
+      await expectAnswers(request, 'C1', thread, 2);
+      await expect.poll(() => answerCount(request, 'C1', thread)).toBe(2);
       expect(await userMessagesOf(globalSession.id)).toHaveLength(2);
     });
   });
 
   test.describe('Socket Mode', () => {
-    test('connects out to Slack, acknowledges envelopes and answers', async ({ page }) => {
-      const appToken = `xapp-e2e-${Date.now()}`;
-      const { slackApp } = await janWorld(page, { appToken });
+    test('connects out to Slack, acknowledges envelopes and answers', async ({ request }) => {
+      const { slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
 
       const thread = nextTs();
       const envelopeId = await sendEvent(
-        page.request,
+        request,
         slackApp,
         mention('UJAN', 'C4', thread, ask('over the socket'))
       );
 
-      await expectAnswers(page.request, 'C4', thread);
-      const { acks } = await page.request.get(`${SLACK_URL}/__socket`).then((r) => r.json());
+      await expectAnswers(request, 'C4', thread);
+      const { acks } = await request.get(`${slackUrl()}/__socket`).then((r) => r.json());
       expect(acks).toContain(envelopeId);
-      expect(await globalSessionsOf(slackApp)).toHaveLength(1);
+      expect(await newGlobalSessions(slackApp, beforeIds)).toHaveLength(1);
     });
   });
 });

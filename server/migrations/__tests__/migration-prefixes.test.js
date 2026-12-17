@@ -1,8 +1,8 @@
 /**
  * Guard against duplicate Knex migration prefixes.
  *
- * Prefixes <= 120 are legacy and may collide (execution order then falls back
- * to alphabetical filename sort). New migrations must use a unique prefix > 120.
+ * Prefixes <= 131 are legacy and may collide (execution order then falls back
+ * to alphabetical filename sort). New migrations must use a unique prefix > 131.
  * Filenames are never renamed: Knex records applied names in knex_migrations.
  */
 import fs from 'fs';
@@ -12,8 +12,11 @@ import { describe, expect, it } from 'vitest';
 
 const migrationsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Highest prefix that is allowed to collide. Newer prefixes must be unique. */
-export const LEGACY_PREFIX_MAX = 120;
+/**
+ * Highest prefix that is allowed to collide. Newer prefixes must be unique.
+ * 130/131 already shipped from parallel PRs (filenames are never renamed).
+ */
+export const LEGACY_PREFIX_MAX = 131;
 
 /**
  * @param {string[]} filenames basenames or paths of migration files
@@ -52,23 +55,23 @@ function listMigrationFiles(dir) {
   return fs.readdirSync(dir).filter((name) => name.endsWith('.js'));
 }
 
-describe('migration prefixes > 120 are unique', () => {
-  it('current server/migrations files have unique prefixes above 120', () => {
+describe('migration prefixes > 131 are unique', () => {
+  it('current server/migrations files have unique prefixes above 131', () => {
     const files = listMigrationFiles(migrationsDir);
     expect(duplicatePrefixesAbove(files)).toEqual([]);
     expect(() => assertUniqueMigrationPrefixes(files)).not.toThrow();
   });
 
-  it('fails when two 127_*.js files share a prefix', () => {
+  it('fails when two 132_*.js files share a prefix', () => {
     const simulated = [
       '121_telegram_user_id.js',
       '126_encrypt_secrets_value.js',
-      '127_first.js',
-      '127_second.js',
-      '120_legacy_a.js',
-      '120_legacy_b.js',
+      '132_first.js',
+      '132_second.js',
+      '131_legacy_a.js',
+      '131_legacy_b.js',
     ];
-    expect(duplicatePrefixesAbove(simulated)).toEqual([127]);
-    expect(() => assertUniqueMigrationPrefixes(simulated)).toThrow(/127/);
+    expect(duplicatePrefixesAbove(simulated)).toEqual([132]);
+    expect(() => assertUniqueMigrationPrefixes(simulated)).toThrow(/132/);
   });
 });

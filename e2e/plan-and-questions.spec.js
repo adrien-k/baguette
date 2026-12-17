@@ -11,7 +11,9 @@ import {
 import {
   createLocalRepo,
   devLogin,
+  expandLatestWorkedGroup,
   expectChatTextWithReload,
+  openSessionViewTab,
   saveE2eScreenshot,
   seedE2eSessionPlan,
   settleForScreenshot,
@@ -27,7 +29,10 @@ test.describe('mock agent plan and questions', () => {
     const repoId = await createLocalRepo(page);
     await startMockBuilderSession(page, repoId, MOCK_E2E_CREATE_PLAN_PROMPT);
 
-    await expect(page.getByText('Plan created')).toBeVisible({ timeout: 120_000 });
+    await expect(async () => {
+      await expandLatestWorkedGroup(page);
+      await expect(page.getByText('Plan created')).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 120_000 });
     await expect(page.getByRole('heading', { name: 'E2E mock plan' })).toBeVisible();
     await saveE2eScreenshot(page, 'plan-review-card.png', { fullPage: true });
 
@@ -43,15 +48,23 @@ test.describe('mock agent plan and questions', () => {
     await settleForScreenshot(page);
     await saveE2eScreenshot(page, 'chat-plan-footer-links.png', { fullPage: true });
 
-    await page.getByRole('button', { name: 'Plan', exact: true }).click();
+    await openSessionViewTab(page, 'Plan');
     await expect(page.getByRole('button', { name: 'Run the plan' })).toBeVisible();
     await settleForScreenshot(page);
     await saveE2eScreenshot(page, 'plan-tab-run-button.png', { fullPage: true });
 
-    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await openSessionViewTab(page, 'Chat');
     await page.getByRole('button', { name: 'Run the plan' }).click();
 
-    await expect(page.getByText(MOCK_E2E_PLAN_RUN_SUMMARY)).toBeVisible({ timeout: 120_000 });
+    await expect
+      .poll(
+        async () => {
+          await expandLatestWorkedGroup(page);
+          return page.getByText(MOCK_E2E_PLAN_RUN_SUMMARY).count();
+        },
+        { timeout: 120_000 }
+      )
+      .toBeGreaterThan(0);
   });
 
   test('CreatePlan with interactive false continues turn without Run the plan', async ({
@@ -65,7 +78,10 @@ test.describe('mock agent plan and questions', () => {
     await expect(page.getByText(MOCK_E2E_PLAN_NON_INTERACTIVE_SUMMARY)).toBeVisible({
       timeout: 120_000,
     });
-    await expect(page.getByText('Plan created')).toBeVisible();
+    await expect(async () => {
+      await expandLatestWorkedGroup(page);
+      await expect(page.getByText('Plan created')).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 90_000 });
     await expect(page.getByRole('heading', { name: 'E2E mock orchestration plan' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Run the plan' })).toHaveCount(0);
     await saveE2eScreenshot(page, 'plan-orchestration.png', { fullPage: true });

@@ -41,10 +41,21 @@ describe('shouldHydrateLoopScheduleFields', () => {
 });
 
 describe('loopScheduleHydrationKey', () => {
-  it('joins id and updated_at', () => {
+  it('joins id, updated_at, and schedule fields so a stub row can hydrate later', () => {
     expect(loopScheduleHydrationKey({ id: 9, updated_at: '2026-01-01T00:00:00.000Z' })).toBe(
-      '9:2026-01-01T00:00:00.000Z'
+      '9:2026-01-01T00:00:00.000Z::::null::0'
     );
+    expect(
+      loopScheduleHydrationKey({
+        id: 9,
+        updated_at: '2026-01-01T00:00:00.000Z',
+        schedule_type: 'daily',
+        time_of_day: '09:00',
+        days_of_week: [0, 1, 2, 3, 4, 5, 6],
+        timezone: 'UTC',
+        create_new_branch: true,
+      })
+    ).toBe('9:2026-01-01T00:00:00.000Z:daily::09:00:[0,1,2,3,4,5,6]:UTC:1');
     expect(loopScheduleHydrationKey(null)).toBe('');
   });
 });

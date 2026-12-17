@@ -40,7 +40,7 @@ export async function assertNotifyParentAgent(db, { parentAgentId, observedAgent
  * Matches a queued row (by id or origin_queued_message_id) or a sent user message
  * (by id or origin_queued_message_id).
  */
-export async function resolveEndOfMessageTurn(db, { sessionId, agentId, messageId }) {
+async function resolveEndOfMessageTurn(db, { sessionId, agentId, messageId }) {
   const id = Number(messageId);
   if (!Number.isFinite(id)) return { error: 'end_of_message_turn is invalid' };
 
@@ -108,12 +108,6 @@ export async function isEndOfMessageTurnFinished(db, { sessionId, agentId, messa
   if (turnId == null) return true;
   const open = agent.status === 'running' || agent.status === 'approval';
   return !(open && Number(agent.active_turn_id) === Number(turnId));
-}
-
-/** Prefer the original queued id (scheduled → turn-queue) over the current row's id. */
-export function originQueuedMessageIdForFlush(queued) {
-  if (queued?.origin_queued_message_id != null) return queued.origin_queued_message_id;
-  return queued?.id ?? null;
 }
 
 export function copyNotifyParentAgentId(row) {

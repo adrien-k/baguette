@@ -165,7 +165,7 @@ function userMessageText(parsed) {
 }
 
 /** Who sent a user message, for the watcher ping. */
-export function userMessageSourceLabel(parsed) {
+function userMessageSourceLabel(parsed) {
   if (isMcpUserMessage(parsed)) {
     const sender = parsed.mcp_sender;
     if (sender?.kind === 'session') {

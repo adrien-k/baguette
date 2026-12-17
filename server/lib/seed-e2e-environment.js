@@ -35,6 +35,11 @@ async function seedE2eMockAgentDefaults(db, userId) {
     agent_default_model: defaultModelJson,
     reviewer_default_config_id: mockConfigId,
     reviewer_default_model: defaultModelJson,
+    global_default_config_id: mockConfigId,
+    global_default_model: defaultModelJson,
+    // insertDevUser seeds Settings → Agent as preset-only; e2e has no presets unless a
+    // spec creates one, so inherit so mock StartSubagent can spawn without extra setup.
+    subagent_default_mode: 'inherit',
   });
   return mockConfigId;
 }

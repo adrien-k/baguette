@@ -13,6 +13,7 @@ import {
   createPresetModel,
   devLogin,
   e2eNumericSessionId,
+  openSessionViewTab,
   parseSessionIdFromUrl,
   sendSessionChatMessage,
 } from './helpers.js';
@@ -46,7 +47,7 @@ test.describe('global session -> subagent follow-up notification (mock)', () => 
     await page.getByRole('button', { name: 'Start on a new branch' }).click();
 
     await expect(page).toHaveURL(/\/global\/sessions\/[a-f0-9]+/, { timeout: 60_000 });
-    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await openSessionViewTab(page, 'Chat');
     const globalSessionId = await e2eNumericSessionId(parseSessionIdFromUrl(page.url()));
 
     // 2. Approve the CreateSession tool call in the global chat.

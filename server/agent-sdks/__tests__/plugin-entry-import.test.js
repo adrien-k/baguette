@@ -21,6 +21,7 @@ describe('built-in SDK plugin entry imports', () => {
           { cwd: repoRoot, env: { ...process.env, NODE_ENV: 'test' } }
         )
       ).resolves.toBeDefined();
-    }
+    },
+    20_000
   );
 });

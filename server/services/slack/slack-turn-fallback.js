@@ -4,11 +4,8 @@
  */
 import logger from '../../logger.js';
 import { postMessage } from './slack.js';
-import { resetSlackAskUserStateForTests, sendAskUserQuestionsToSlack } from './slack-ask-user.js';
-import {
-  resetSlackCreateSessionApprovalStateForTests,
-  sendCreateSessionApprovalToSlack,
-} from './slack-create-session-approval.js';
+import { sendAskUserQuestionsToSlack } from './slack-ask-user.js';
+import { sendCreateSessionApprovalToSlack } from './slack-create-session-approval.js';
 import {
   extractAskUserQuestionsPayload,
   extractPendingMcpToolApproval,
@@ -39,11 +36,6 @@ async function resolveSlackTarget(app, session, turnId) {
     return { slackApp, channel: reply.channel, threadTs: reply.threadTs };
   }
   return null;
-}
-
-export function resetSlackTurnFallbackStateForTests() {
-  resetSlackAskUserStateForTests();
-  resetSlackCreateSessionApprovalStateForTests();
 }
 
 /**

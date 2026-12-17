@@ -55,7 +55,7 @@ export function decodeInitialFileToBytes(file) {
   return null;
 }
 
-export async function persistDecodedSessionFile(app, { sessionId, decoded, user }) {
+async function persistDecodedSessionFile(app, { sessionId, decoded, user }) {
   if (decoded.bytes.length > MAX_SESSION_FILE_BYTES) {
     throw new BadRequest(`File exceeds maximum allowed size of ${MAX_SESSION_FILE_BYTES} bytes`);
   }

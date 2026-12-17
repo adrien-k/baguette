@@ -83,7 +83,6 @@ const handler = createTelegramApprovalHandler({
   },
 });
 
-export const parseRequestMcpServerCallbackData = handler.parseCallbackData;
 export const resetTelegramRequestMcpServerApprovalStateForTests = handler.resetForTests;
 export const sendRequestMcpServerApprovalToTelegram = handler.send;
 export const handleRequestMcpServerCallbackQuery = handler.handle;

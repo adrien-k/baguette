@@ -23,7 +23,7 @@ function isRequestMcpServerToolPayload(payload) {
   return short === 'RequestMcpServer' || argTool === 'RequestMcpServer';
 }
 
-export async function loadRequestMcpServerToolCallRows(db, sessionId, requestId) {
+async function loadRequestMcpServerToolCallRows(db, sessionId, requestId) {
   if (!sessionId || !requestId) return [];
   return db('session_messages')
     .where({ session_id: sessionId, type: 'tool_call' })
@@ -31,7 +31,7 @@ export async function loadRequestMcpServerToolCallRows(db, sessionId, requestId)
     .orderBy('id', 'desc');
 }
 
-export function findRequestMcpServerToolMessageRow(rows, requestId) {
+function findRequestMcpServerToolMessageRow(rows, requestId) {
   if (!requestId) return null;
   for (const row of rows) {
     let payload;

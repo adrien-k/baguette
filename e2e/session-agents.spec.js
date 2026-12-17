@@ -1,9 +1,10 @@
 import { test, expect } from './fixtures.js';
-import { MOCK_AGENT_SUMMARY_TEXT } from '../shared/mock-agent-sdk.js';
+import { MOCK_E2E_SLOW_TURN_PROMPT, MOCK_E2E_SLOW_TURN_SUMMARY } from '../shared/mock-agent-sdk.js';
 import {
   addManualBuilderAgent,
   createLocalRepo,
   devLogin,
+  expandLatestWorkedGroup,
   expectMcpReadonlyComposer,
   MOCK_E2E_QUICK_TURN_PROMPT,
   MOCK_E2E_QUICK_TURN_SUMMARY,
@@ -19,13 +20,13 @@ import {
   sessionAgentTreeRow,
   expectMockQuickTurnComplete,
   sendSessionChatMessage,
+  waitForNamedSessionAgent,
   sessionChatComposer,
   settleForScreenshot,
   startMockBuilderSession,
 } from './helpers.js';
 
 const MANUAL_BUILDER_NAME = 'Manual E2E builder';
-const FULL_MOCK_TURN_PROMPT = 'Exercise the mock agent for e2e';
 
 test.describe('session agents (mock)', () => {
   test('composer switcher separates running and idle agents', async ({ page }) => {
@@ -38,7 +39,10 @@ test.describe('session agents (mock)', () => {
     const manualName = await addManualBuilderAgent(page, MANUAL_BUILDER_NAME);
     // The primary builder has no subagent children yet, so it has no tree row — use the composer switcher.
     await selectAgentViaComposer(page, 'Builder');
-    await sendSessionChatMessage(page, FULL_MOCK_TURN_PROMPT);
+    await sendSessionChatMessage(page, MOCK_E2E_SLOW_TURN_PROMPT);
+    await expect(page.getByText(MOCK_E2E_SLOW_TURN_PROMPT, { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
 
     const dialog = await expectComposerAgentSwitcherSections(page);
     await expect(dialog.getByRole('button', { name: new RegExp(manualName) })).toBeVisible();
@@ -46,7 +50,18 @@ test.describe('session agents (mock)', () => {
     await saveE2eScreenshot(page, 'composer-agent-switcher-sections.png');
 
     await page.keyboard.press('Escape');
-    await expect(page.getByText(MOCK_AGENT_SUMMARY_TEXT)).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByRole('dialog', { name: 'Switch agent' })).toHaveCount(0);
+    // The switcher can leave a different agent selected; the slow turn ran on Builder.
+    await selectAgentViaComposer(page, 'Builder');
+    await expect
+      .poll(
+        async () => {
+          await expandLatestWorkedGroup(page);
+          return page.getByText(MOCK_E2E_SLOW_TURN_SUMMARY).count();
+        },
+        { timeout: 120_000 }
+      )
+      .toBeGreaterThan(0);
   });
 
   test('sidebar highlights the open session while a subagent chat is selected', async ({
@@ -59,7 +74,9 @@ test.describe('session agents (mock)', () => {
     await expectMockQuickTurnComplete(page);
 
     await sendSessionChatMessage(page, MOCK_E2E_SUBAGENT_PROMPT);
-    await expect(page.getByText(MOCK_E2E_SUBAGENT_SUMMARY)).toBeVisible({ timeout: 120_000 });
+    await waitForNamedSessionAgent(page, MOCK_E2E_SUBAGENT_NAME);
+    await expandLatestWorkedGroup(page);
+    await expect(page.getByText(MOCK_E2E_SUBAGENT_SUMMARY)).toBeVisible({ timeout: 30_000 });
 
     await sessionAgentTreeRow(page, 'Builder').getByTestId('builder-subagents-toggle').click();
     await selectAgentInTree(page, MOCK_E2E_SUBAGENT_NAME);
@@ -101,7 +118,9 @@ test.describe('session agents (mock)', () => {
     // The primary builder has no subagent children yet — switch via the composer.
     await selectAgentViaComposer(page, 'Builder');
     await sendSessionChatMessage(page, MOCK_E2E_SUBAGENT_PROMPT);
-    await expect(page.getByText(MOCK_E2E_SUBAGENT_SUMMARY)).toBeVisible({ timeout: 120_000 });
+    await waitForNamedSessionAgent(page, MOCK_E2E_SUBAGENT_NAME);
+    await expandLatestWorkedGroup(page);
+    await expect(page.getByText(MOCK_E2E_SUBAGENT_SUMMARY)).toBeVisible({ timeout: 30_000 });
 
     // The MCP subagent sits nested under its parent builder behind the subagents toggle.
     await sessionAgentTreeRow(page, 'Builder').getByTestId('builder-subagents-toggle').click();

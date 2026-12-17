@@ -277,6 +277,11 @@ export function useBuilderFormDraft({
     scheduleFieldsDirtyRef.current = true;
     scheduleFieldsEditGenRef.current += 1;
   };
+
+  useEffect(() => {
+    scheduleFieldsDirtyRef.current = false;
+    hydratedLoopKeyRef.current = null;
+  }, [editingLoop?.id]);
   const setScheduleFromUser = (next) => {
     markScheduleFieldsDirty();
     setSchedule(next);

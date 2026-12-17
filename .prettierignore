@@ -8,3 +8,6 @@ package-lock.json
 .kamal
 config/deploy.yml
 .data
+.data-e2e
+test-results
+playwright-report

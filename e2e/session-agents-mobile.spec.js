@@ -9,6 +9,7 @@ import {
   MOCK_E2E_SUBAGENT_SUMMARY,
   sendSessionChatMessage,
   sessionAgentTreeRow,
+  waitForNamedSessionAgent,
   startMockBuilderSession,
 } from './helpers.js';
 
@@ -37,7 +38,8 @@ test.describe('session agents in the session list (mock)', () => {
 
     // Spawn an MCP subagent from the primary builder (active by default on mobile).
     await sendSessionChatMessage(page, MOCK_E2E_SUBAGENT_PROMPT);
-    await expect(page.getByText(MOCK_E2E_SUBAGENT_SUMMARY)).toBeVisible({ timeout: 120_000 });
+    await waitForNamedSessionAgent(page, MOCK_E2E_SUBAGENT_NAME);
+    await expect(page.getByText(MOCK_E2E_SUBAGENT_SUMMARY)).toBeVisible({ timeout: 30_000 });
 
     // Back to the mobile list: the last-opened session auto-expands its agent tree.
     await page.locator('main a[href^="/repos/"]').first().click();

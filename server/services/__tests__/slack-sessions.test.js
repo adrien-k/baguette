@@ -152,7 +152,17 @@ describe('ensureSlackThreadSession', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].args).toEqual({ is_global: true, initial_prompt: 'first message' });
     expect(calls[0].context.resolveBuilderModel).toBeTypeOf('function');
-    expect(calls[0].context).toMatchObject({ integrationId: appId, initialMessageMeta: meta });
+    expect(calls[0].context).toMatchObject({
+      integrationId: appId,
+      initialMessageMeta: meta,
+      integrationContext: {
+        type: 'slack',
+        channel_id: 'C1',
+        thread_ts: '9.9',
+        chat_id: 'C1',
+        message_thread_id: '9.9',
+      },
+    });
     // It serves its thread from the start.
     const serving = await findLiveThreadSessions(db, appId, 'C1', '9.9');
     expect(serving.map((s) => s.id)).toEqual([session.id]);

@@ -2,8 +2,8 @@ import path from 'node:path';
 import { DATA_DIR, resolveDataDirRelativePath } from '../config.js';
 import { isGlobalSession } from '../../shared/session-scope.js';
 
-export const GLOBAL_SESSIONS_DIRNAME = 'global-sessions';
-export const SESSION_FILES_SUBDIR = 'files';
+const GLOBAL_SESSIONS_DIRNAME = 'global-sessions';
+const SESSION_FILES_SUBDIR = 'files';
 export const SESSION_AGENT_EVENTS_SUBDIR = 'agent-events';
 
 function resolveStoredPath(storedPath, dataDir) {

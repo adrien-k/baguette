@@ -11,7 +11,7 @@ import { codexReasoningEffortFromModelParams } from './model-params.js';
 import { CODEX_ACP_AUTH_METHOD } from './meta.js';
 import { recordCodexTurnUsage } from './record-turn-usage.js';
 
-export async function applyCodexSessionModel({
+async function applyCodexSessionModel({
   client,
   sessionId,
   model,

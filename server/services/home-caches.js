@@ -7,7 +7,7 @@ import { directorySize } from './storage-hygiene.js';
  * Known toolchain caches under the process home directory.
  * Paths are relative to `$HOME`. Install bins (Cargo `bin`, mise shims) are omitted.
  */
-export const HOME_CACHE_CATALOG = [
+const HOME_CACHE_CATALOG = [
   {
     id: 'mise',
     label: 'mise',
@@ -59,7 +59,7 @@ function stripTrailingSep(value) {
   return value;
 }
 
-export function isInside(parent, child) {
+function isInside(parent, child) {
   const rel = path.relative(parent, child);
   if (rel === '') return true;
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;

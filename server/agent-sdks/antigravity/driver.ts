@@ -8,7 +8,7 @@ import {
 } from './model-params.js';
 import { recordAntigravityTurnUsage } from './record-turn-usage.js';
 
-export async function applyAntigravitySessionModel({
+async function applyAntigravitySessionModel({
   client,
   sessionId,
   sessionResult,

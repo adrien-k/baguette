@@ -44,7 +44,10 @@ import { getGithubToken } from '../agent-settings.js';
 import { buildSystemPromptAppend } from '../session-prompt.js';
 
 import { buildLoopUserMessageJson } from '../../../shared/loop-user-message.js';
-import { sessionMessageIdentity } from '../feathers/message-create-fields.js';
+import {
+  buildUserTurnMessageJson,
+  sessionMessageIdentity,
+} from '../feathers/message-create-fields.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -546,12 +549,16 @@ async function createFirstMessage(context) {
         return context;
       }
     }
-    messageJson = JSON.stringify({
-      type: 'user',
-      // Where the prompt came from (e.g. Slack), for the chat to show.
-      ...context.params.initialMessageMeta,
-      content,
-    });
+    if (Array.isArray(content)) {
+      messageJson = JSON.stringify({
+        type: 'user',
+        // Where the prompt came from (e.g. Slack), for the chat to show.
+        ...context.params.initialMessageMeta,
+        content,
+      });
+    } else {
+      messageJson = buildUserTurnMessageJson(content, context.params.initialMessageMeta);
+    }
   }
 
   await context.app.service('messages').create(

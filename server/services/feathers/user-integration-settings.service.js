@@ -46,7 +46,7 @@ function parseJsonSafe(raw) {
   }
 }
 
-export function formatUserIntegrationSettingsRow(row, userId = null, integrationId = null) {
+function formatUserIntegrationSettingsRow(row, userId = null, integrationId = null) {
   if (!row) {
     return {
       id: null,

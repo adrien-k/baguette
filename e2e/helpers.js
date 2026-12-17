@@ -41,6 +41,59 @@ export function localRepoName() {
   return `e2e-mock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** Session workspace tabs (Chat / Issues / Diff / …) live in `tablist="Session"`. */
+export function sessionViewTab(page, name) {
+  return page.getByRole('tablist', { name: 'Session' }).getByRole('tab', { name });
+}
+
+export async function openSessionViewTab(page, name) {
+  const tab = sessionViewTab(page, name);
+  await expect(tab).toBeVisible({ timeout: 30_000 });
+  await tab.click();
+}
+
+export function accountMenuButton(page) {
+  return page.getByRole('button', { name: 'Account menu' });
+}
+
+export function sessionSidePanel(page) {
+  return page.locator('[aria-label="Resize side panel"]').locator('..');
+}
+
+export async function openSessionSidePanelTab(page, name) {
+  const hide = page.getByRole('button', { name: 'Hide side panel' });
+  if ((await hide.count()) === 0) {
+    await page.getByRole('button', { name: 'Show side panel' }).click();
+  }
+  await expect(hide).toBeVisible({ timeout: 15_000 });
+  await sessionSidePanel(page).getByRole('button', { name, exact: true }).click();
+}
+
+/** Mock turns with 0 delay often collapse the Worked group immediately. */
+/** Expand every Worked group, including nested ones that only exist after the parent opens. */
+export async function expandAllWorkedGroups(page) {
+  for (let pass = 0; pass < 8; pass += 1) {
+    const workGroups = page.getByRole('button', { name: /^Worked/ });
+    const n = await workGroups.count();
+    let clicked = false;
+    for (let i = 0; i < n; i += 1) {
+      const workGroup = workGroups.nth(i);
+      if ((await workGroup.getAttribute('aria-expanded')) !== 'true') {
+        await workGroup.click();
+        clicked = true;
+      }
+    }
+    if (!clicked) break;
+  }
+}
+
+export async function expandLatestWorkedGroup(page) {
+  await expandAllWorkedGroups(page);
+  const workGroup = page.getByRole('button', { name: /^Worked/ }).last();
+  if ((await workGroup.count()) === 0) return null;
+  return workGroup;
+}
+
 const execFileAsync = promisify(execFile);
 
 async function runGit(cwd, args) {
@@ -69,9 +122,9 @@ async function runGit(cwd, args) {
 export async function seedGitPushOriginRepo(page, repoName = localRepoName()) {
   const repoId = await createLocalRepo(page, repoName);
 
-  const dataDir = dirname(E2E_DB_PATH);
+  const dataDir = dirname(getE2eDbPath());
   const { default: Database } = await import('better-sqlite3');
-  const db = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  const db = new Database(getE2eDbPath(), { timeout: 10_000, fileMustExist: true });
   let repoRow;
   try {
     repoRow = db.prepare('SELECT repo_path, default_branch FROM repos WHERE id = ?').get(repoId);
@@ -93,7 +146,7 @@ export async function seedGitPushOriginRepo(page, repoName = localRepoName()) {
   await runGit(mainCloneDir, ['push', '-q', 'origin', `${baseBranch}:development`]);
   await runGit(mainCloneDir, ['fetch', 'origin']);
 
-  const dbWrite = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  const dbWrite = new Database(getE2eDbPath(), { timeout: 10_000, fileMustExist: true });
   try {
     dbWrite
       .prepare("UPDATE repos SET origin = ?, access_mode = 'github' WHERE id = ?")
@@ -117,9 +170,9 @@ export async function gitRemoteBranchSha(originPath, branch) {
 
 /** Main clone directory for a local repo (where `.baguette.yaml` is stored). */
 export async function e2eRepoMainClonePath(repoId) {
-  const dataDir = dirname(E2E_DB_PATH);
+  const dataDir = dirname(getE2eDbPath());
   const { default: Database } = await import('better-sqlite3');
-  const db = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  const db = new Database(getE2eDbPath(), { timeout: 10_000, fileMustExist: true });
   let repoRow;
   try {
     repoRow = db.prepare('SELECT repo_path FROM repos WHERE id = ?').get(repoId);
@@ -151,7 +204,7 @@ export async function writeE2eRepoBaguetteYaml(repoId, config) {
 /** Read a session's worktree path from the webServer sqlite. */
 export async function e2eSessionWorktreePath(sessionId) {
   const { default: Database } = await import('better-sqlite3');
-  const db = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  const db = new Database(getE2eDbPath(), { timeout: 10_000, fileMustExist: true });
   let row;
   try {
     row = db.prepare('SELECT session_path FROM sessions WHERE id = ?').get(sessionId);
@@ -159,7 +212,7 @@ export async function e2eSessionWorktreePath(sessionId) {
     db.close();
   }
   expect(row?.session_path).toBeTruthy();
-  return join(dirname(E2E_DB_PATH), row.session_path);
+  return join(dirname(getE2eDbPath()), row.session_path);
 }
 
 /**
@@ -204,7 +257,7 @@ export async function listRepos(page) {
 export async function createLocalRepo(page, repoName = localRepoName()) {
   await page.goto('/settings?tab=repos');
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('button', { name: 'Repositories' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Repositories', exact: true })).toBeVisible();
 
   const nameInput = page.getByPlaceholder('Repository name (e.g. my-project)');
   await expect(nameInput).toBeVisible({ timeout: 60_000 });
@@ -234,7 +287,7 @@ async function waitForMockModelPicker(page) {
 export async function startMockBuilderSession(
   page,
   repoId,
-  prompt = 'Exercise the mock agent for e2e',
+  prompt = MOCK_E2E_QUICK_TURN_PROMPT,
   options = {}
 ) {
   await page.goto(`/repos/${repoId}`);
@@ -274,7 +327,7 @@ async function waitForSessionProvisioningDone(page) {
 
 export async function expectMockQuickTurnComplete(page) {
   await waitForSessionProvisioningDone(page);
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await openSessionViewTab(page, 'Chat');
   await expect(page.getByText(MOCK_E2E_QUICK_TURN_SUMMARY)).toBeVisible({ timeout: 120_000 });
 }
 
@@ -289,10 +342,19 @@ export function sessionAgentTreeRow(page, name) {
  * Open an agent's chat from the sidebar agent tree. Clicks the row’s stretched
  * overlay (first button in the row, not the subagent disclosure toggle).
  */
+/** Dismiss the “make this builder primary?” confirm if it is covering the session chrome. */
+export async function dismissMakePrimaryBuilderModal(page) {
+  const dialog = page.getByRole('dialog', { name: 'Make primary builder?' });
+  if (!(await dialog.isVisible().catch(() => false))) return;
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 export async function selectAgentInTree(page, name) {
   const row = sessionAgentTreeRow(page, name);
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.locator('button:not([data-testid="builder-subagents-toggle"])').first().click();
+  await row.getByRole('button', { name: /^Open .+ chat$/ }).click({ force: true });
+  await dismissMakePrimaryBuilderModal(page);
 }
 
 export async function hoverAgentTreeRow(page, agentName) {
@@ -357,7 +419,7 @@ export async function waitForNewBuilderAgent(page, previousAgents, timeout = 30_
 async function selectAgentInTreeById(page, id) {
   const row = sessionAgentTreeRowById(page, id);
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.locator('button:not([data-testid="builder-subagents-toggle"])').first().click();
+  await row.getByRole('button', { name: /^Open .+ chat$/ }).click({ force: true });
 }
 
 /** Open **Add builder** from the composer Send (Schedule) menu; composer text must already be set. */
@@ -487,6 +549,18 @@ export function parseSessionIdFromUrl(url) {
   return match?.[1] ?? null;
 }
 
+export async function waitForNamedSessionAgent(page, name, timeout = 120_000) {
+  await expect
+    .poll(
+      async () => {
+        const agents = await listSessionAgentsForPage(page);
+        return agents.some((agent) => agent.name === name);
+      },
+      { timeout }
+    )
+    .toBe(true);
+}
+
 export async function listSessionAgentsForPage(page) {
   const sessionId = parseSessionIdFromUrl(page.url());
   expect(sessionId).toBeTruthy();
@@ -543,7 +617,12 @@ export async function waitForRunningAndIdleAgents(page, timeout = 60_000) {
 
 export async function openComposerAgentSwitcher(page) {
   const trigger = page.getByRole('button', { name: 'Switch agent' });
-  await expect(trigger).toBeVisible({ timeout: 30_000 });
+  await expect(async () => {
+    await dismissMakePrimaryBuilderModal(page);
+    const chatTab = sessionViewTab(page, 'Chat');
+    if (await chatTab.isVisible()) await chatTab.click();
+    await expect(trigger).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
   await trigger.click();
   const dialog = page.getByRole('dialog', { name: 'Switch agent' });
   await expect(dialog).toBeVisible();
@@ -552,7 +631,7 @@ export async function openComposerAgentSwitcher(page) {
 
 /** Select an agent through the composer switcher (works even when it has no tree row). */
 export async function selectAgentViaComposer(page, name) {
-  const chatTab = page.getByRole('button', { name: 'Chat', exact: true });
+  const chatTab = sessionViewTab(page, 'Chat');
   if (await chatTab.isVisible()) await chatTab.click();
   const dialog = await openComposerAgentSwitcher(page);
   // Option label: "[#{ref} ]{name}[ ({type})][ (${cost})]".
@@ -579,7 +658,8 @@ export async function expectComposerAgentSwitcherSections(page, { timeout = 120_
         const idle = agents.filter((a) => a.status !== 'running').length;
         if (running < 1 || idle < 1) return false;
 
-        const chatTab = page.getByRole('button', { name: 'Chat', exact: true });
+        await dismissMakePrimaryBuilderModal(page);
+        const chatTab = sessionViewTab(page, 'Chat');
         if (await chatTab.isVisible()) {
           await chatTab.click();
         }
@@ -603,11 +683,22 @@ export async function expectComposerAgentSwitcherSections(page, { timeout = 120_
   return page.getByRole('dialog', { name: 'Switch agent' });
 }
 
+/** True when this run should write PNGs / wait for screenshot settle (themed or capture CI). */
+export function shouldCaptureE2eScreenshots() {
+  return (
+    process.env.E2E_CAPTURE_SCREENSHOTS === '1' ||
+    Boolean(E2E_THEME) ||
+    Boolean(process.env.E2E_SCREENSHOT_PATH)
+  );
+}
+
 /**
  * Write a Playwright screenshot under `e2e/screenshots/` (gitignored), or to
  * `E2E_SCREENSHOT_PATH` when that env var is set (single-file override).
+ * No-op unless a capture env var is set — assertions never depend on the PNG.
  */
 export async function saveE2eScreenshot(page, fileName, options = {}) {
+  if (!shouldCaptureE2eScreenshots()) return null;
   const path = process.env.E2E_SCREENSHOT_PATH
     ? withE2eThemeSuffix(process.env.E2E_SCREENSHOT_PATH)
     : saveE2eScreenshotPath(fileName);
@@ -618,21 +709,35 @@ export async function saveE2eScreenshot(page, fileName, options = {}) {
 
 /** Screenshot a single locator (e.g. a panel or list) under `e2e/screenshots/`. */
 export async function saveE2eLocatorScreenshot(locator, fileName, options = {}) {
+  if (!shouldCaptureE2eScreenshots()) return null;
   const path = process.env.E2E_SCREENSHOT_PATH
     ? withE2eThemeSuffix(process.env.E2E_SCREENSHOT_PATH)
     : saveE2eScreenshotPath(fileName);
   await mkdir(dirname(path), { recursive: true });
-  await locator.screenshot({ path, ...options });
+  try {
+    await locator.screenshot({ path, ...options });
+  } catch {
+    await locator.page().screenshot({ path, ...options });
+  }
   return path;
 }
 
-const E2E_DATA_DIR = join(fileURLToPath(new URL('..', import.meta.url)), '.data-e2e');
-const E2E_DB_PATH = join(E2E_DATA_DIR, 'baguette.sqlite3');
+const DEFAULT_E2E_DATA_DIR = join(fileURLToPath(new URL('..', import.meta.url)), '.data-e2e');
+
+/** Active worker's DATA_DIR (set by the workerServer fixture in e2e/fixtures.js). */
+export function getE2eDataDir() {
+  return process.env.E2E_DATA_DIR || DEFAULT_E2E_DATA_DIR;
+}
+
+/** Active worker's SQLite DB path. */
+export function getE2eDbPath() {
+  return join(getE2eDataDir(), 'baguette.sqlite3');
+}
 
 /** Numeric session id from a session route segment (`/sessions/<id>` uses DB id). */
 export async function e2eNumericSessionId(routeId) {
   const { default: Database } = await import('better-sqlite3');
-  const db = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  const db = new Database(getE2eDbPath(), { timeout: 10_000, fileMustExist: true });
   try {
     const asNumber = Number(routeId);
     if (Number.isFinite(asNumber)) {
@@ -668,7 +773,7 @@ export async function seedE2eMcpUserMessage({ targetSessionId, content, mcpSende
     await import('../server/services/mcp/lib/session-resolution.js');
   const message_json = buildMcpUserMessageJson(content, mcpSender);
   const { default: Database } = await import('better-sqlite3');
-  const db = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  const db = new Database(getE2eDbPath(), { timeout: 10_000, fileMustExist: true });
   try {
     const agent = db
       .prepare('SELECT id, agent_sdk, model FROM agents WHERE session_id = ? AND is_primary = 1')
@@ -700,7 +805,7 @@ export async function seedE2eCreateAgentMessageToolCall({
   resultExtra = {},
 }) {
   const { default: Database } = await import('better-sqlite3');
-  const db = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  const db = new Database(getE2eDbPath(), { timeout: 10_000, fileMustExist: true });
   try {
     const agent = db
       .prepare('SELECT id, agent_sdk, model FROM agents WHERE session_id = ? AND is_primary = 1')
@@ -768,7 +873,7 @@ export async function seedE2eBaguetteUserMessage({ sessionId, title, content, mc
     message: { role: 'user', content },
   });
   const { default: Database } = await import('better-sqlite3');
-  const db = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  const db = new Database(getE2eDbPath(), { timeout: 10_000, fileMustExist: true });
   try {
     const agent = db
       .prepare('SELECT id, agent_sdk, model FROM agents WHERE session_id = ? AND is_primary = 1')
@@ -795,12 +900,12 @@ export async function seedE2eBaguetteUserMessage({ sessionId, title, content, mc
 /** The e2e server's database, for seeding Slack rows the API cannot set. Close it when done. */
 export async function slackE2eDb() {
   const { default: Database } = await import('better-sqlite3');
-  return new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  return new Database(getE2eDbPath(), { timeout: 10_000, fileMustExist: true });
 }
 
 export async function e2eSessionRow(sessionId) {
   const { default: Database } = await import('better-sqlite3');
-  const db = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  const db = new Database(getE2eDbPath(), { timeout: 10_000, fileMustExist: true });
   try {
     return db
       .prepare('SELECT id, short_id, label, repo_id, is_global FROM sessions WHERE id = ?')
@@ -817,7 +922,7 @@ export async function e2eSessionRow(sessionId) {
  */
 export async function getE2eSessionWorktreePath(sessionId) {
   const { default: Database } = await import('better-sqlite3');
-  const db = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  const db = new Database(getE2eDbPath(), { timeout: 10_000, fileMustExist: true });
   let sessionPath = null;
   try {
     const row = db.prepare('SELECT session_path FROM sessions WHERE id = ?').get(sessionId);
@@ -827,7 +932,7 @@ export async function getE2eSessionWorktreePath(sessionId) {
   }
   if (!sessionPath) return null;
   if (isAbsolute(sessionPath)) return sessionPath;
-  return join(E2E_DATA_DIR, sessionPath);
+  return join(getE2eDataDir(), sessionPath);
 }
 
 /**
@@ -861,7 +966,7 @@ export async function commitWorktreeFiles(worktreePath, files, message = 'Add sa
 export async function setE2eUserColorScheme(userId, scheme) {
   const value = scheme === 'light' ? 'light' : 'dark';
   const { default: Database } = await import('better-sqlite3');
-  const db = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  const db = new Database(getE2eDbPath(), { timeout: 10_000, fileMustExist: true });
   try {
     db.prepare('UPDATE users SET color_scheme = ? WHERE id = ?').run(value, userId);
   } finally {
@@ -877,7 +982,7 @@ export async function setE2eUserApproved(page, approved) {
 
   const value = approved ? 'approved' : 'pending';
   const { default: Database } = await import('better-sqlite3');
-  const db = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  const db = new Database(getE2eDbPath(), { timeout: 10_000, fileMustExist: true });
   try {
     db.prepare('UPDATE users SET status = ? WHERE id = ?').run(value, userId);
   } finally {
@@ -892,7 +997,7 @@ export async function seedE2ePasskey(page) {
   expect(userId).toBeTruthy();
 
   const { default: Database } = await import('better-sqlite3');
-  const db = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  const db = new Database(getE2eDbPath(), { timeout: 10_000, fileMustExist: true });
   try {
     db.prepare(
       `INSERT INTO user_passkeys (user_id, credential_id, public_key, counter)
@@ -914,7 +1019,7 @@ export async function seedE2eUsageDashboard(page) {
   expect(userId).toBeTruthy();
 
   const { default: Database } = await import('better-sqlite3');
-  const db = new Database(E2E_DB_PATH, { timeout: 10_000, fileMustExist: true });
+  const db = new Database(getE2eDbPath(), { timeout: 10_000, fileMustExist: true });
   try {
     const existingOther = db.prepare('SELECT id FROM users WHERE username = ?').get('e2e-other');
     const otherUserId = existingOther
@@ -1003,15 +1108,33 @@ async function waitForPrimaryBuilderIdle(page) {
 /** Primary builder MCP subagent phrase; waits for a new summary line and subagent row. */
 export async function sendSubagentPromptAndWait(page) {
   await waitForPrimaryBuilderIdle(page);
+  await dismissMakePrimaryBuilderModal(page);
+  await expect
+    .poll(async () => (await listSessionAgentsForPage(page)).length, { timeout: 30_000 })
+    .toBeGreaterThan(1);
+  await selectAgentViaComposer(page, 'Builder');
+  await expect(page.getByPlaceholder(/Message Builder/)).toBeVisible({ timeout: 15_000 });
   const summaryLocator = page.getByText(MOCK_E2E_SUBAGENT_SUMMARY);
   const summariesBefore = await summaryLocator.count();
   await sendSessionChatMessage(page, MOCK_E2E_SUBAGENT_PROMPT);
+  await waitForNamedSessionAgent(page, MOCK_E2E_SUBAGENT_NAME);
+  await expandLatestWorkedGroup(page);
   await expect
-    .poll(async () => summaryLocator.count(), { timeout: 120_000 })
+    .poll(async () => summaryLocator.count(), { timeout: 30_000 })
     .toBeGreaterThan(summariesBefore);
   await waitForAgentNotRunning(page, MOCK_E2E_SUBAGENT_NAME);
   const row = sessionAgentTreeRow(page, MOCK_E2E_SUBAGENT_NAME);
-  await expect(row).toBeVisible({ timeout: 120_000 });
+  await expect(async () => {
+    const toggles = page.getByTestId('builder-subagents-toggle');
+    const n = await toggles.count();
+    for (let i = 0; i < n; i += 1) {
+      const toggle = toggles.nth(i);
+      if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+        await toggle.click();
+      }
+    }
+    await expect(row).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 120_000 });
 }
 
 export async function expectMcpReadonlyComposer(page) {
@@ -1097,6 +1220,7 @@ export async function createPresetModel(page, { description, configId, model }) 
  * never land mid-fade (a stray half-faded pill can read like a second active tab).
  */
 export async function settleForScreenshot(page, ms = 300) {
+  if (!shouldCaptureE2eScreenshots()) return;
   await page.mouse.move(4, 4);
   await page.waitForTimeout(ms);
 }
@@ -1251,7 +1375,7 @@ export async function expectComposerModelMenuLists(page, { show = [], hide = [] 
 }
 
 export async function startMockReviewFromIssuesTab(page) {
-  await page.getByRole('button', { name: 'Issues' }).click();
+  await openSessionViewTab(page, 'Issues');
   await expect(page.getByRole('button', { name: 'Start review' })).toBeVisible({
     timeout: 30_000,
   });
@@ -1267,7 +1391,7 @@ export async function startMockReviewFromIssuesTab(page) {
 
 /** Issues tab controls shown when a reviewer agent exists and is idle. */
 export async function expectIssuesTabReviewerControls(page) {
-  await page.getByRole('button', { name: 'Issues' }).click();
+  await openSessionViewTab(page, 'Issues');
   await expect(page.getByRole('button', { name: 'Review latest changes' })).toBeVisible({
     timeout: 30_000,
   });
@@ -1288,11 +1412,11 @@ export async function screenshotIssuesTabReviewerControls(
   screenshotPath,
   { closeMobilePanel = false } = {}
 ) {
-  if (!screenshotPath) return;
+  if (!screenshotPath || !shouldCaptureE2eScreenshots()) return;
   const path = withE2eThemeSuffix(screenshotPath);
   if (closeMobilePanel) {
     await ensureMobileSidePanelClosed(page);
-    await page.getByRole('button', { name: 'Issues' }).click();
+    await openSessionViewTab(page, 'Issues');
     await expect(page.getByRole('button', { name: 'Review latest changes' })).toBeVisible({
       timeout: 30_000,
     });
@@ -1308,7 +1432,7 @@ export async function confirmClearReviewerChatModal(page) {
   await expect(modal).toBeVisible();
   await modal.getByRole('button', { name: 'Clear reviewer chat', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Clear reviewer chat?' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Issues' }).click();
+  await openSessionViewTab(page, 'Issues');
   await expect(page.getByRole('button', { name: 'Start review' })).toBeVisible({
     timeout: 30_000,
   });

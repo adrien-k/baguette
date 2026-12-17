@@ -14,6 +14,7 @@ export function mockAgentCommandsMessage() {
 
 - \`${MOCK_E2E_FULL_TURN_PROMPT}\` — full tool tour (file, shell, todo, task, MCP, subagent, and generic tools)
 - \`${MOCK_E2E_QUICK_TURN_PROMPT}\` — short turn (no tool tour)
+- \`${MOCK_E2E_SLOW_TURN_PROMPT}\` — slow turn that stays running briefly (for in-flight UI tests)
 - \`${MOCK_E2E_LOOP_CONTEXT_PROMPT}\` — repeat the initial message (single-session loop context)
 - \`${MOCK_E2E_SUBAGENT_PROMPT}\` — StartSubagent via MCP
 - \`${MOCK_E2E_SUBAGENT_NOTIFY_PROMPT}\` — StartSubagent with \`notify_parent: true\`
@@ -61,6 +62,10 @@ export const MOCK_E2E_SUBAGENT_PRESET_DESCRIPTION = 'e2e subagent preset';
 
 /** E2e / dev: short mock turn (manual extra builders, subagent initial prompt). */
 export const MOCK_E2E_QUICK_TURN_PROMPT = 'e2e quick mock turn';
+
+/** E2e: turn that stays running briefly even when MOCK_AGENT_STEP_DELAY_MS=0. */
+export const MOCK_E2E_SLOW_TURN_PROMPT = 'e2e slow mock turn';
+export const MOCK_E2E_SLOW_TURN_SUMMARY = 'E2E slow mock turn complete.';
 
 /**
  * E2e: single-session loop context. The reply is the text before this phrase
@@ -193,7 +198,7 @@ export function mockLoopContextReply(modelPrompt, storedPrompt = modelPrompt) {
   return MOCK_E2E_LOOP_CONTEXT_FALLBACK_REPLY;
 }
 
-/** @returns {'full' | 'quick' | 'loop-context' | 'subagent-e2e' | 'plan-create-non-interactive' | 'plan-create' | 'plan-run' | 'ask-question' | 'ask-answer' | 'gitpush-session-e2e' | 'gitpush-e2e' | 'gitpush-force-e2e' | 'gitpush-outcome' | 'create-session-outcome' | 'telegram-send-e2e' | 'telegram-inbound-mcp-e2e'} */
+/** @returns {'full' | 'quick' | 'slow' | 'loop-context' | 'subagent-e2e' | 'plan-create-non-interactive' | 'plan-create' | 'plan-run' | 'ask-question' | 'ask-answer' | 'gitpush-session-e2e' | 'gitpush-e2e' | 'gitpush-force-e2e' | 'gitpush-outcome' | 'create-session-outcome' | 'telegram-send-e2e' | 'telegram-inbound-mcp-e2e'} */
 export function mockAgentScenarioForPrompt(promptText) {
   const text = (promptText ?? '').trim().toLowerCase();
   if (text.includes(MOCK_E2E_SUBAGENT_NOTIFY_PROMPT.toLowerCase())) return 'subagent-notify-e2e';
@@ -218,11 +223,14 @@ export function mockAgentScenarioForPrompt(promptText) {
   if (text.includes(MOCK_E2E_SUBAGENT_PROMPT.toLowerCase())) return 'subagent-e2e';
   if (text.includes(MOCK_E2E_LOOP_CONTEXT_PROMPT.toLowerCase())) return 'loop-context';
   if (text.includes(MOCK_E2E_QUICK_TURN_PROMPT.toLowerCase())) return 'quick';
+  if (text.includes(MOCK_E2E_SLOW_TURN_PROMPT.toLowerCase())) return 'slow';
   if (text.includes(MOCK_E2E_CREATE_PLAN_NON_INTERACTIVE_PROMPT.toLowerCase())) {
     return 'plan-create-non-interactive';
   }
   if (text.includes(MOCK_E2E_CREATE_PLAN_PROMPT.toLowerCase())) return 'plan-create';
-  if (text === 'proceed with the plan.') return 'plan-run';
+  if (text === 'proceed with the plan.' || /^proceed with plan #\d+\.$/.test(text)) {
+    return 'plan-run';
+  }
   if (text.includes(MOCK_E2E_ASK_QUESTION_PROMPT.toLowerCase())) return 'ask-question';
   if (text.includes(MOCK_E2E_ASK_QUESTION_TEXT.toLowerCase())) return 'ask-answer';
   if (text.includes('gitpush approval resolved.')) return 'gitpush-outcome';

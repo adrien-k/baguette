@@ -1,10 +1,16 @@
 import { test, expect } from './fixtures.js';
-import { MOCK_AGENT_SUMMARY_TEXT, MOCK_REVIEW_ISSUES } from '../shared/mock-agent-sdk.js';
+import {
+  MOCK_E2E_QUICK_TURN_PROMPT,
+  MOCK_E2E_QUICK_TURN_SUMMARY,
+  MOCK_REVIEW_ISSUES,
+} from '../shared/mock-agent-sdk.js';
 import {
   createLocalRepo,
   devLogin,
+  openSessionViewTab,
   parseSessionIdFromUrl,
   saveE2eScreenshot,
+  sessionViewTab,
   startMockBuilderSession,
 } from './helpers.js';
 
@@ -21,10 +27,10 @@ test.describe('Issue decision options', () => {
     await devLogin(page);
 
     const repoId = await createLocalRepo(page);
-    await startMockBuilderSession(page, repoId);
-    await expect(page.getByText(MOCK_AGENT_SUMMARY_TEXT)).toBeVisible({ timeout: 120_000 });
+    await startMockBuilderSession(page, repoId, MOCK_E2E_QUICK_TURN_PROMPT);
+    await expect(page.getByText(MOCK_E2E_QUICK_TURN_SUMMARY)).toBeVisible({ timeout: 120_000 });
 
-    await page.getByRole('button', { name: 'Issues' }).click();
+    await openSessionViewTab(page, 'Issues');
     await expect(page.getByRole('button', { name: 'Start review' })).toBeVisible({
       timeout: 30_000,
     });
@@ -54,7 +60,7 @@ test.describe('Issue decision options', () => {
     const decisionHeading = page.getByRole('heading', { name: /Needs your decision/ });
     const headingVisible = await decisionHeading.isVisible({ timeout: 15_000 }).catch(() => false);
     if (!headingVisible) {
-      await page.getByRole('button', { name: 'Issues' }).click();
+      await openSessionViewTab(page, 'Issues');
     }
     await expect(decisionHeading).toBeVisible({ timeout: 30_000 });
 
@@ -64,7 +70,7 @@ test.describe('Issue decision options', () => {
 
     await expect(page.getByRole('button', { name: 'Fix all opened (1)' })).toBeVisible();
 
-    const issuesTab = page.getByRole('button', { name: 'Issues' });
+    const issuesTab = sessionViewTab(page, 'Issues');
     const tabBadge = issuesTab.locator('span.rounded-full');
     await expect(tabBadge).toBeVisible();
     const badgeCount = Number.parseInt(await tabBadge.textContent(), 10);

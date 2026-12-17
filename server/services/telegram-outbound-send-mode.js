@@ -28,7 +28,7 @@ export function normalizeTelegramOutboundSendMode(value) {
 }
 
 /** @param {{ outbound_send_mode?: unknown } | null | undefined} record */
-export function telegramOutboundSendModeFromRecord(record) {
+function telegramOutboundSendModeFromRecord(record) {
   try {
     return normalizeTelegramOutboundSendMode(record?.outbound_send_mode);
   } catch {
@@ -100,7 +100,7 @@ export async function resolveTelegramOutboundSendMode({ app, db, session } = {})
  * @param {{ user?: { id?: unknown } }} [opts]
  * @returns {Promise<'all_messages' | 'mcp'>}
  */
-export async function persistTelegramOutboundSendMode(app, session, mode, { user } = {}) {
+async function persistTelegramOutboundSendMode(app, session, mode, { user } = {}) {
   const normalized = normalizeTelegramOutboundSendMode(mode);
   const context = parseIntegrationContext(session?.integration_context_json);
   if (context.outbound_send_mode === normalized) return normalized;

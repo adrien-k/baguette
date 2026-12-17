@@ -7,6 +7,7 @@ import {
   MOCK_E2E_FULL_TURN_PROMPT,
   MOCK_E2E_LOOP_CONTEXT_FALLBACK_REPLY,
   MOCK_E2E_LOOP_CONTEXT_PROMPT,
+  MOCK_E2E_SLOW_TURN_PROMPT,
   mockAgentCommandsMessage,
   mockAgentScenarioForPrompt,
   mockLoopContextReply,
@@ -42,10 +43,16 @@ describe('mockAgentScenarioForPrompt', () => {
     );
   });
 
+  it('matches Run the plan follow-ups with or without a plan ref', () => {
+    expect(mockAgentScenarioForPrompt('Proceed with the plan.')).toBe('plan-run');
+    expect(mockAgentScenarioForPrompt('Proceed with plan #3.')).toBe('plan-run');
+  });
+
   it('defaults to commands list and requires explicit prompt for full tool tour', () => {
     expect(mockAgentScenarioForPrompt('Hello mock agent')).toBe('commands');
     expect(mockAgentScenarioForPrompt('')).toBe('commands');
     expect(mockAgentScenarioForPrompt(MOCK_E2E_FULL_TURN_PROMPT)).toBe('full');
+    expect(mockAgentScenarioForPrompt(MOCK_E2E_SLOW_TURN_PROMPT)).toBe('slow');
     expect(mockAgentCommandsMessage()).toContain(MOCK_E2E_FULL_TURN_PROMPT);
   });
 });

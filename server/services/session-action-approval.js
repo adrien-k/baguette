@@ -40,7 +40,7 @@ function mergeApprovalIntoMcpContent(contentText, patch) {
 }
 
 /** Load candidate session-action tool_call rows for a session approval `request_id`. */
-export async function loadSessionActionToolCallRowsForRequest(db, sessionId, requestId) {
+async function loadSessionActionToolCallRowsForRequest(db, sessionId, requestId) {
   if (!sessionId || !requestId) return [];
   return db('session_messages')
     .where({ session_id: sessionId, type: 'tool_call' })
@@ -48,7 +48,7 @@ export async function loadSessionActionToolCallRowsForRequest(db, sessionId, req
     .orderBy('id', 'desc');
 }
 
-export function findSessionActionToolMessageRow(rows, requestId) {
+function findSessionActionToolMessageRow(rows, requestId) {
   if (!requestId) return null;
   for (const row of rows) {
     let payload;
@@ -75,7 +75,7 @@ function buildOutcomeTitle(tool, outcome) {
 /**
  * Agent-facing text when a CreateSession / CreateSessionMessage approval resolves.
  */
-export function buildSessionActionOutcomeAgentText({
+function buildSessionActionOutcomeAgentText({
   tool,
   outcome,
   prevData,
@@ -132,7 +132,7 @@ export function buildSessionActionOutcomeAgentText({
 /**
  * Post a Baguette user message to the calling agent with the approval outcome.
  */
-export async function deliverSessionActionOutcomeToAgent(
+async function deliverSessionActionOutcomeToAgent(
   app,
   session,
   { row, tool, prevData, outcome, executedResult, errorMessage }

@@ -5,6 +5,7 @@ import {
   devLogin,
   e2eNumericSessionId,
   e2eSessionRow,
+  openSessionViewTab,
   parseSessionIdFromUrl,
   saveE2eScreenshot,
   seedE2eMcpUserMessage,
@@ -19,7 +20,7 @@ test.describe('MCP agent message source subtitle', () => {
 
     const sourcePrompt = `E2E MCP source session ${Date.now()}`;
     await startMockBuilderSession(page, repoId, sourcePrompt);
-    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await openSessionViewTab(page, 'Chat');
     const sourceId = await e2eNumericSessionId(parseSessionIdFromUrl(page.url()));
     const sourceLabel = titleFromPrompt(sourcePrompt);
     const sourceRow = await e2eSessionRow(sourceId);
@@ -31,7 +32,7 @@ test.describe('MCP agent message source subtitle', () => {
     const targetPrompt = `E2E MCP target session ${Date.now()}`;
     await page.goto(`/repos/${repoId}`);
     await startMockBuilderSession(page, repoId, targetPrompt);
-    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await openSessionViewTab(page, 'Chat');
     const targetId = await e2eNumericSessionId(parseSessionIdFromUrl(page.url()));
 
     await seedE2eMcpUserMessage({

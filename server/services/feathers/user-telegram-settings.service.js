@@ -21,7 +21,7 @@ function parsePositiveInt(value) {
   return n;
 }
 
-export function normalizeTelegramUsername(value) {
+function normalizeTelegramUsername(value) {
   if (value === null || value === undefined) return null;
   if (typeof value !== 'string') {
     throw new BadRequest('telegram_username must be a string or null');
@@ -91,7 +91,7 @@ function parseJsonSafe(raw) {
   }
 }
 
-export function formatUserTelegramSettingsRow(row, userId = null) {
+function formatUserTelegramSettingsRow(row, userId = null) {
   if (!row) {
     return {
       id: null,

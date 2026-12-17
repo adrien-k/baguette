@@ -11,7 +11,7 @@ export const WEEKDAYS = [
   { value: 6, label: 'Sat' },
 ];
 
-export const ALL_WEEK_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const ALL_WEEK_DAYS = [0, 1, 2, 3, 4, 5, 6];
 
 export const INTERVAL_PRESETS = [
   { value: 15, label: 'Every 15 minutes' },
@@ -109,7 +109,16 @@ export function shouldHydrateLoopScheduleFields({ recordKey, lastHydratedKey, di
 
 export function loopScheduleHydrationKey(loop) {
   if (!loop?.id) return '';
-  return `${loop.id}:${loop.updated_at ?? ''}`;
+  return [
+    loop.id,
+    loop.updated_at ?? '',
+    loop.schedule_type ?? '',
+    loop.interval_minutes ?? '',
+    loop.time_of_day ?? '',
+    JSON.stringify(loop.days_of_week ?? null),
+    loop.timezone ?? '',
+    loop.create_new_branch ? '1' : '0',
+  ].join(':');
 }
 
 export function isScheduleComplete(schedule) {

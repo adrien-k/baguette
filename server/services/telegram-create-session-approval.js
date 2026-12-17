@@ -47,7 +47,6 @@ const handler = createTelegramApprovalHandler({
   },
 });
 
-export const parseCreateSessionCallbackData = handler.parseCallbackData;
 export const resetTelegramCreateSessionApprovalStateForTests = handler.resetForTests;
 export const sendCreateSessionApprovalToTelegram = handler.send;
 export const handleCreateSessionCallbackQuery = handler.handle;
