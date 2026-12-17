@@ -197,15 +197,26 @@ export default function SessionModelSelect({
       selectedModelObj?.display_name || selectedModelId || (models.length ? 'Model' : '…');
   }
 
-  const { customPricingByModel } = useUsageModelPricing({
+  const {
+    getPricingRow,
+    loading: pricingLoading,
+    error: pricingError,
+  } = useUsageModelPricing({
     enabled: usesAgentPricingTable && Boolean(selectedModelId),
   });
 
+  const serverPricingRow = selectedModelId ? getPricingRow(selectedModelId) : null;
+  const serverPricingKnown =
+    serverPricingRow != null &&
+    (serverPricingRow.source === 'custom' || serverPricingRow.source === 'builtin');
+
   const pricingKnown =
     !usesAgentPricingTable ||
-    (selectedModelId &&
-      (hasAgentModelPricing(selectedModelId, currentParams) ||
-        customPricingByModel.has(selectedModelId)));
+    !selectedModelId ||
+    hasAgentModelPricing(selectedModelId, currentParams) ||
+    serverPricingKnown ||
+    pricingLoading ||
+    pricingError;
 
   const modelOptions = useMemo(() => {
     const opts = models.map((m) => ({

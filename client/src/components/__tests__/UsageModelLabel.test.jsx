@@ -123,4 +123,27 @@ describe('UsageModelLabel', () => {
     expect(screen.queryByTestId('tooltip-content')).toBeNull();
     expect(screen.getByText('unknown-model').getAttribute('title')).toBe('unknown-model');
   });
+
+  it('renders custom pricing tooltip for provider-prefixed model using bare custom override', async () => {
+    mockFind.mockResolvedValue({
+      data: [
+        {
+          model_id: 'muse-ember-1.1',
+          source: 'custom',
+          price_input: 0.4,
+          price_cache_write: null,
+          price_cache_read: 0.04,
+          price_output: 1.6,
+        },
+      ],
+      total: 1,
+    });
+
+    renderLabel({ model: 'opencode-go/muse-ember-1.1' });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('tooltip-content').textContent).toContain('$0.4');
+    });
+    expect(screen.getByTestId('tooltip-content').textContent).toContain('$1.6');
+  });
 });
