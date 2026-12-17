@@ -28,87 +28,6 @@ function formatUserLastIpLine(user) {
   return ipPart;
 }
 
-function UserSpendBudgetFields({ user, onSaved }) {
-  const [daily, setDaily] = useState(user.daily_budget_usd ?? '');
-  const [monthly, setMonthly] = useState(user.monthly_budget_usd ?? '');
-  const [alertPct, setAlertPct] = useState(user.budget_alert_pct ?? 80);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    setDaily(user.daily_budget_usd ?? '');
-    setMonthly(user.monthly_budget_usd ?? '');
-    setAlertPct(user.budget_alert_pct ?? 80);
-  }, [user.id, user.daily_budget_usd, user.monthly_budget_usd, user.budget_alert_pct]);
-
-  const save = async () => {
-    setSaving(true);
-    try {
-      await usersService.patch(user.id, {
-        daily_budget_usd: daily === '' ? null : Number(daily),
-        monthly_budget_usd: monthly === '' ? null : Number(monthly),
-        budget_alert_pct: Number(alertPct),
-      });
-      onSaved();
-    } catch (err) {
-      toastError('Failed to update spend budget', err);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="flex flex-wrap items-end gap-2">
-      <label className="flex flex-col gap-1 text-xs text-faint">
-        Daily USD
-        <TextInput
-          aria-label={`Daily budget for ${user.username}`}
-          type="number"
-          min="0.01"
-          step="0.01"
-          value={daily}
-          onChange={(event) => setDaily(event.target.value)}
-          placeholder="No cap"
-          className="w-28"
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-xs text-faint">
-        Monthly USD
-        <TextInput
-          aria-label={`Monthly budget for ${user.username}`}
-          type="number"
-          min="0.01"
-          step="0.01"
-          value={monthly}
-          onChange={(event) => setMonthly(event.target.value)}
-          placeholder="No cap"
-          className="w-28"
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-xs text-faint">
-        Alert %
-        <TextInput
-          aria-label={`Budget alert percent for ${user.username}`}
-          type="number"
-          min="1"
-          max="100"
-          step="1"
-          value={alertPct}
-          onChange={(event) => setAlertPct(event.target.value)}
-          className="w-20"
-        />
-      </label>
-      <button
-        type="button"
-        disabled={saving}
-        onClick={() => void save()}
-        className={PRIMARY_BUTTON_SIZED}
-      >
-        {saving ? 'Saving…' : 'Save budget'}
-      </button>
-    </div>
-  );
-}
-
 export function UsersTab() {
   const { github } = useAuth();
   const { currentUser, refetch: refetchCurrentUser } = useCurrentUser();
@@ -292,7 +211,6 @@ export function UsersTab() {
                   <ConfigListItem
                     key={u.id}
                     leading={<UserAvatar user={u} size="lg" />}
-                    footer={<UserSpendBudgetFields user={u} onSaved={load} />}
                     actions={
                       <>
                         {accountStatus === 'pending' ? (

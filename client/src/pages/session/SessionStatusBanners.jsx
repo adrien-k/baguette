@@ -10,8 +10,6 @@ import { BANNER_DANGER, BANNER_WARN } from '../../utils/ui.js';
 const SCOPE_LABELS = {
   session: 'Session budget',
   loop: 'Loop budget',
-  user_daily: 'Daily user budget',
-  user_monthly: 'Monthly user budget',
 };
 
 function formatMoney(value) {

@@ -15,9 +15,6 @@ describe('evaluateSpendBudgets', () => {
     const [id] = await db('users').insert({
       github_id: 'gh-budget',
       username: 'budget-user',
-      daily_budget_usd: 10,
-      monthly_budget_usd: 30,
-      budget_alert_pct: 80,
     });
     userId = id;
     const [createdLoopId] = await db('loops').insert({
@@ -43,7 +40,7 @@ describe('evaluateSpendBudgets', () => {
     });
   });
 
-  it('scopes session, loop, and user windows from usage.cost_usd', async () => {
+  it('scopes session and loop windows from usage.cost_usd', async () => {
     const now = new Date('2026-06-15T12:00:00.000Z');
     await db('usage').insert([
       {
@@ -69,16 +66,12 @@ describe('evaluateSpendBudgets', () => {
       },
     ]);
 
-    const snapshot = await evaluateSpendBudgets(db, { userId, sessionId, loopId, now });
+    const snapshot = await evaluateSpendBudgets(db, { sessionId, loopId, now });
 
     expect(snapshot.session_spent_usd).toBe(16);
     expect(snapshot.session_limit_usd).toBe(6);
     expect(snapshot.loop_spent_usd).toBe(4);
     expect(snapshot.loop_limit_usd).toBe(8);
-    expect(snapshot.user_daily_spent_usd).toBe(4);
-    expect(snapshot.user_daily_limit_usd).toBe(10);
-    expect(snapshot.user_monthly_spent_usd).toBe(7);
-    expect(snapshot.user_monthly_limit_usd).toBe(30);
     expect(snapshot.exceeded).toBe(true);
     expect(snapshot.exceeded_scopes.map((scope) => scope.scope)).toEqual(['session']);
     expect(snapshot.warnings).toEqual([]);
@@ -98,9 +91,8 @@ describe('evaluateSpendBudgets', () => {
       cost_usd: 2,
       created_at: '2026-01-01T00:00:00.000Z',
     });
-    const snapshot = await evaluateSpendBudgets(db, { userId, sessionId, loopId, now });
+    const snapshot = await evaluateSpendBudgets(db, { sessionId, loopId, now });
     expect(snapshot.loop_spent_usd).toBe(2);
-    expect(snapshot.user_daily_spent_usd).toBe(0);
   });
 });
 
@@ -116,8 +108,6 @@ describe('emitBudgetAlertsAfterUsage', () => {
     const [id] = await db('users').insert({
       github_id: `gh-alert-${Date.now()}`,
       username: `alert-${Date.now()}`,
-      daily_budget_usd: 10,
-      budget_alert_pct: 80,
     });
     userId = id;
     sessionId = await insertTestSession(db, {
@@ -153,9 +143,7 @@ describe('emitBudgetAlertsAfterUsage', () => {
     expect(warning.code).toBe('budget_warning');
     expect(warning.session_id).toBe(sessionId);
     expect(warning.budget_alert_pct).toBe(80);
-    expect(warning.scopes.map((scope) => scope.scope)).toEqual(
-      expect.arrayContaining(['session', 'user_daily'])
-    );
+    expect(warning.scopes.map((scope) => scope.scope)).toEqual(['session']);
     expect(emitted).toHaveLength(1);
     expect(emitted[0].event).toBe('budget:alert');
     expect(emitted[0].payload.session_spent_usd).toBeCloseTo(8.5);

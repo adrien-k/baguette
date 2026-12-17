@@ -21,13 +21,6 @@ const mocks = vi.hoisted(() => ({
   byLoop: vi.fn(async () => [
     { loop_id: 3, name: 'Nightly', budget_period: 'monthly', cost_usd: 12.5 },
   ]),
-  budgetStatus: vi.fn(async () => ({
-    user_daily_spent_usd: 4,
-    user_daily_limit_usd: 10,
-    user_monthly_spent_usd: 12.5,
-    user_monthly_limit_usd: 40,
-    budget_alert_pct: 80,
-  })),
 }));
 
 vi.mock('../../feathers.js', () => ({
@@ -38,7 +31,6 @@ vi.mock('../../feathers.js', () => ({
     activeAgents: mocks.activeAgents,
     topSessions: mocks.topSessions,
     byLoop: mocks.byLoop,
-    budgetStatus: mocks.budgetStatus,
   },
   usersService: { get: vi.fn() },
   sessionsService: { on: vi.fn(), off: vi.fn() },
@@ -72,13 +64,9 @@ afterEach(() => {
 });
 
 describe('Usage drilldowns', () => {
-  it('renders user budget meters and session and loop cost tables', async () => {
+  it('renders session and loop cost tables', async () => {
     renderUsage();
 
-    expect(await screen.findByText('Daily budget')).toBeTruthy();
-    expect(screen.getByText('Monthly budget')).toBeTruthy();
-    expect(screen.getByText('$4.00 / $10.00')).toBeTruthy();
-    expect(screen.getByText('$12.50 / $40.00')).toBeTruthy();
     expect(await screen.findByText('Top sessions by cost')).toBeTruthy();
     expect(screen.getByText('Expensive session')).toBeTruthy();
     expect(screen.getByText('Spend by loop')).toBeTruthy();
@@ -88,7 +76,6 @@ describe('Usage drilldowns', () => {
     await waitFor(() => {
       expect(mocks.topSessions).toHaveBeenCalled();
       expect(mocks.byLoop).toHaveBeenCalled();
-      expect(mocks.budgetStatus).toHaveBeenCalled();
     });
   });
 });

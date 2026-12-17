@@ -97,26 +97,6 @@ function FilterField({ label, children, className = '' }) {
   );
 }
 
-function BudgetMeter({ label, spent, limit }) {
-  if (limit == null || limit <= 0) return null;
-  const pct = Math.min(100, (Number(spent) / Number(limit)) * 100);
-  const over = Number(spent) >= Number(limit);
-  const barClass = over ? 'bg-danger' : 'bg-brand';
-  return (
-    <div className="rounded-xl border border-line bg-inset/50 px-4 py-3 min-w-0">
-      <div className="flex items-baseline justify-between gap-3 text-xs text-faint">
-        <span>{label}</span>
-        <span className="tabular-nums text-fg">
-          {formatUsd(spent)} / {formatUsd(limit)}
-        </span>
-      </div>
-      <div className="mt-2 h-1.5 rounded-full bg-control overflow-hidden">
-        <div className={`h-full rounded-full ${barClass}`} style={{ width: `${pct}%` }} />
-      </div>
-    </div>
-  );
-}
-
 function DrilldownTable({ title, loading, empty, columns, rows, rowKey }) {
   return (
     <section className="rounded-xl border border-line bg-inset/50 overflow-hidden">
@@ -353,10 +333,6 @@ export default function Usage() {
     () => usageFilterPayload({ days, repo, agentType, userId, model }),
     [days, repo, agentType, userId, model]
   );
-  const budgetQuery = useQuery({
-    queryKey: usageKeys.budgetStatus({ user_id: userId || null }),
-    queryFn: () => usageService.budgetStatus(userId ? { user_id: Number(userId) } : {}),
-  });
   const topSessionsQuery = useQuery({
     queryKey: usageKeys.topSessions(filterPayload),
     queryFn: () => usageService.topSessions(filterPayload),
@@ -423,22 +399,6 @@ export default function Usage() {
       </div>
 
       <ActiveAgentsSection userId={userId || null} showUser={!userId} />
-
-      {(budgetQuery.data?.user_daily_limit_usd != null ||
-        budgetQuery.data?.user_monthly_limit_usd != null) && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <BudgetMeter
-            label="Daily budget"
-            spent={budgetQuery.data?.user_daily_spent_usd}
-            limit={budgetQuery.data?.user_daily_limit_usd}
-          />
-          <BudgetMeter
-            label="Monthly budget"
-            spent={budgetQuery.data?.user_monthly_spent_usd}
-            limit={budgetQuery.data?.user_monthly_limit_usd}
-          />
-        </div>
-      )}
 
       <div className="flex flex-wrap items-end gap-3">
         <FilterField label="User">

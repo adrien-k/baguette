@@ -490,11 +490,6 @@ describe('usage spend drilldowns', () => {
       budget_period: 'monthly',
     });
     await db('sessions').where({ id: sessionA }).update({ loop_id: loopId, max_budget_usd: 3 });
-    await db('users').where({ id: USER }).update({
-      daily_budget_usd: 10,
-      monthly_budget_usd: 100,
-      budget_alert_pct: 40,
-    });
     await db('usage').insert([
       {
         session_id: sessionA,
@@ -553,14 +548,10 @@ describe('usage spend drilldowns', () => {
     expect(status.session_limit_usd).toBe(3);
     expect(status.loop_spent_usd).toBeCloseTo(4);
     expect(status.loop_limit_usd).toBe(20);
-    expect(status.user_daily_spent_usd).toBeCloseTo(5);
-    expect(status.user_daily_limit_usd).toBe(10);
-    expect(status.user_monthly_spent_usd).toBeCloseTo(5);
-    expect(status.user_monthly_limit_usd).toBe(100);
-    expect(status.budget_alert_pct).toBe(40);
+    expect(status.budget_alert_pct).toBe(80);
     expect(status.exceeded).toBe(true);
     expect(status.exceeded_scopes.map((scope) => scope.scope)).toEqual(['session']);
-    expect(status.warnings.map((scope) => scope.scope)).toEqual(['user_daily']);
+    expect(status.warnings).toEqual([]);
 
     await expect(svc.budgetStatus({ session_id: sessionA }, params(OTHER_USER))).rejects.toThrow(
       'Not allowed'

@@ -348,35 +348,6 @@ describe('Users service - patch', () => {
     ).rejects.toThrow('Can only patch own user');
   });
 
-  it('non-admin cannot raise their own daily or monthly spend budget', async () => {
-    await expect(
-      app.service('users').patch(user2.id, { daily_budget_usd: 25 }, params(user2))
-    ).rejects.toThrow('Only an admin can change spend budgets');
-    await expect(
-      app.service('users').patch(user2.id, { monthly_budget_usd: 100 }, params(user2))
-    ).rejects.toThrow('Only an admin can change spend budgets');
-    const row = await db('users').where({ id: user2.id }).first();
-    expect(row.daily_budget_usd).toBeNull();
-    expect(row.monthly_budget_usd).toBeNull();
-    const self = await app.service('users').get(user2.id, params(user2));
-    expect(self.daily_budget_usd).toBeNull();
-    expect(self.monthly_budget_usd).toBeNull();
-    expect(self.budget_alert_pct).toBe(80);
-  });
-
-  it('admin can set another user spend budget', async () => {
-    const updated = await app
-      .service('users')
-      .patch(
-        user2.id,
-        { daily_budget_usd: 5, monthly_budget_usd: 40, budget_alert_pct: 90 },
-        params(user1)
-      );
-    expect(updated.daily_budget_usd).toBe(5);
-    expect(updated.monthly_budget_usd).toBe(40);
-    expect(updated.budget_alert_pct).toBe(90);
-  });
-
   it('external patch cannot set admin', async () => {
     await app
       .service('users')

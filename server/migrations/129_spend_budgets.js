@@ -1,5 +1,5 @@
 /**
- * USD spend caps for sessions, loops, and users.
+ * USD spend caps for sessions and loops (user daily/monthly caps dropped in 132).
  * Native ADD COLUMN only (no table rebuild — sessions/usage/loops reference these tables).
  */
 export async function up(knex) {

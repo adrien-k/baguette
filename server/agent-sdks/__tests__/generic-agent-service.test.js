@@ -18,9 +18,6 @@ function makeFakeApp({
 } = {}) {
   const budget = budgetState ?? {
     sessionLimit: null,
-    userDailyLimit: null,
-    userMonthlyLimit: null,
-    alertPct: 80,
     spent: 0,
   };
   const services = new Map();
@@ -77,9 +74,6 @@ function makeFakeApp({
           return {
             id: state.conds?.id ?? 10,
             owner: 1,
-            budget_alert_pct: budget.alertPct ?? 80,
-            daily_budget_usd: budget.userDailyLimit ?? null,
-            monthly_budget_usd: budget.userMonthlyLimit ?? null,
           };
         }
         if (table === 'sessions') {
@@ -281,9 +275,6 @@ describe('GenericAgentService', () => {
   it('stops before the driver when a USD budget is spent and resumes after the cap is raised', async () => {
     const budget = {
       sessionLimit: 1,
-      userDailyLimit: null,
-      userMonthlyLimit: null,
-      alertPct: 80,
       spent: 5,
     };
     const { app, agentsPatched, emitted } = makeFakeApp({ budgetState: budget });
@@ -320,33 +311,6 @@ describe('GenericAgentService', () => {
       expect(fakeDriver.prompt).toHaveBeenCalledTimes(1);
     });
     expect(createDriver).toHaveBeenCalledTimes(1);
-  });
-
-  it('stops before the driver when the user daily cap is spent', async () => {
-    const { app, agentsPatched } = makeFakeApp({
-      budgetState: {
-        sessionLimit: null,
-        userDailyLimit: 2,
-        userMonthlyLimit: null,
-        spent: 3,
-      },
-    });
-    const createDriver = vi.fn(() => fakeDriver);
-    const service = new GenericAgentService({
-      key: 'fake',
-      label: 'Fake',
-      servicePath: 'fake-agent',
-      createDriver,
-    });
-    service.setup(app);
-
-    await service.handleMessageCreated(userTurn(62));
-    await vi.waitFor(() => {
-      expect(agentsPatched.some((patch) => patch.patch.status === 'failed')).toBe(true);
-    });
-    expect(createDriver).not.toHaveBeenCalled();
-    expect(fakeDriver.start).not.toHaveBeenCalled();
-    expect(fakeDriver.prompt).not.toHaveBeenCalled();
   });
 
   it('delegates completeText to driver and returns empty string if unsupported', async () => {

@@ -39,17 +39,13 @@ import {
   formatBudgetExceededMessage,
 } from '../spend-budget.js';
 
-/** Pause a loop when its own cap or the owner's daily/monthly cap is already spent. */
+/** Pause a loop when its own spend cap is already spent. */
 async function pauseLoopIfBudgetExceeded(app, loop, params) {
   const budget = await evaluateSpendBudgets(app.get('db'), {
-    userId: loop.user_id,
     sessionId: loop.session_id ?? null,
     loopId: loop.id,
   });
-  const blocking = budget.exceeded_scopes.filter(
-    (scope) =>
-      scope.scope === 'loop' || scope.scope === 'user_daily' || scope.scope === 'user_monthly'
-  );
+  const blocking = budget.exceeded_scopes.filter((scope) => scope.scope === 'loop');
   if (blocking.length === 0) return null;
   const message = formatBudgetExceededMessage({ ...budget, exceeded_scopes: blocking });
   await app.service('loops').patch(loop.id, { enabled: false, last_error: message }, params);

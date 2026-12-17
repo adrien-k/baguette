@@ -220,7 +220,6 @@ export async function emitBudgetAlertsAfterUsage(app, { session, costUsd = 0 } =
   if (!app || !session?.id) return null;
   const db = app.get('db');
   const snapshot = await evaluateSpendBudgets(db, {
-    userId: session.user_id,
     sessionId: session.id,
     loopId: session.loop_id ?? null,
   });

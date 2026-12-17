@@ -327,7 +327,7 @@ export class GenericAgentService {
         const userId = session.user_id;
         const db = this.app.get('db') as DbLike;
 
-        const budget = await evaluateSpendBudgets(db as never, { userId, sessionId });
+        const budget = await evaluateSpendBudgets(db as never, { sessionId });
         if (budget.exceeded) {
           const message = formatBudgetExceededMessage(budget);
           await this._recordTurnError(writer, message);

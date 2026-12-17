@@ -26,7 +26,6 @@ import { parseAgentDefaultModelJson } from '../../../shared/agent-default-model.
 import { normalizeUserAgentDefaultsPatch } from '../../services/user-agent-defaults.js';
 import { normalizeUserDefaultRepoPatch } from '../../services/user-default-repo.js';
 import { userDefaultUsageLimitsPatchError } from '../../lib/usage-limit.js';
-import { coerceBudgetAlertPct, coerceOptionalPositiveUsd } from '../spend-budget.js';
 import { parseAutoLoadSkillLabels, serializeAutoLoadSkillLabels } from '../skill-resolution.js';
 import {
   buildPasskeyRegistrationOptions,
@@ -338,18 +337,7 @@ const USER_EXTERNAL_PATCH_FIELDS = [
   'global_default_model',
   'default_usage_limit_action',
   'default_usage_limit',
-  'daily_budget_usd',
-  'monthly_budget_usd',
-  'budget_alert_pct',
 ];
-
-const SPEND_BUDGET_PATCH_FIELDS = ['daily_budget_usd', 'monthly_budget_usd', 'budget_alert_pct'];
-
-function isSpendBudgetOnlyPatch(data) {
-  if (!data || typeof data !== 'object') return false;
-  const keys = Object.keys(data);
-  return keys.length > 0 && keys.every((key) => SPEND_BUDGET_PATCH_FIELDS.includes(key));
-}
 
 async function normalizeDefaultUsageLimitsPatch(context) {
   const error = userDefaultUsageLimitsPatchError(context.data || {});
@@ -468,33 +456,7 @@ const decryptUserSecrets = decryptFields({
 function restrictPatchToSelf(context) {
   if (!context.params.provider) return context; // internal calls are trusted
   if (String(context.params.user?.id) === String(context.id)) return context;
-  if (context.params.user?.admin && isSpendBudgetOnlyPatch(context.data)) return context;
   throw new NotAuthenticated('Can only patch own user');
-}
-
-function assignOptionalUsd(data, field) {
-  if (!(field in data)) return;
-  const parsed = coerceOptionalPositiveUsd(data[field], field);
-  if (parsed.error) throw new BadRequest(parsed.error);
-  if (!parsed.skip) data[field] = parsed.value;
-}
-
-function normalizeSpendBudgetPatch(context) {
-  const data = context.data;
-  if (!data) return context;
-  const touchesBudget = SPEND_BUDGET_PATCH_FIELDS.some((field) => field in data);
-  if (!touchesBudget) return context;
-  if (context.params.provider && !context.params.user?.admin) {
-    throw new Forbidden('Only an admin can change spend budgets');
-  }
-  assignOptionalUsd(data, 'daily_budget_usd');
-  assignOptionalUsd(data, 'monthly_budget_usd');
-  if ('budget_alert_pct' in data) {
-    const parsed = coerceBudgetAlertPct(data.budget_alert_pct);
-    if (parsed.error) throw new BadRequest(parsed.error);
-    if (!parsed.skip) data.budget_alert_pct = parsed.value;
-  }
-  return context;
 }
 
 async function clearGithubPickerCacheOnTokenPatch(context) {
@@ -554,7 +516,6 @@ const usersHooks = {
     patch: [
       restrictPatchToSelf,
       only(USER_EXTERNAL_PATCH_FIELDS),
-      normalizeSpendBudgetPatch,
       normalizeUserStatusWrite,
       normalizeColorSchemePatch,
       normalizeCursorModelPrefsPatch,

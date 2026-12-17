@@ -629,36 +629,6 @@ describe('Loops service', () => {
       expect(row.last_error).toMatch(/Loop budget/);
     });
 
-    it('auto-pauses when the owner daily budget is already spent', async () => {
-      await db('users').where({ id: aliceId }).update({ daily_budget_usd: 1 });
-      const loop = await makeDueLoop({ name: 'Owner cap' });
-      const sessionId = await insertTestSession(db, {
-        user_id: aliceId,
-        repo_full_name: 'test/repo',
-        base_branch: 'main',
-        short_id: 'cap002',
-        status: 'completed',
-        initial_prompt: 'x',
-      });
-      await db('usage').insert({
-        session_id: sessionId,
-        user_id: aliceId,
-        repo_full_name: 'test/repo',
-        cost_usd: 3,
-        agent_sdk: 'claude',
-        created_at: new Date().toISOString(),
-      });
-      sessionsCreate.mockClear();
-
-      const results = await app.service('loops').runDue();
-
-      expect(results[0].error).toMatch(/Daily user budget/);
-      expect(sessionsCreate).not.toHaveBeenCalled();
-      const row = await db('loops').where({ id: loop.id }).first();
-      expect(row.enabled).toBeFalsy();
-      expect(row.last_error).toMatch(/Daily user budget/);
-    });
-
     it('creates a session from the loop template and re-arms it', async () => {
       const cursorConfigId = await insertTestAgentConfig(db, aliceId, {
         sdk: 'cursor',

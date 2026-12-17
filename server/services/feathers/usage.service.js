@@ -110,8 +110,7 @@ class UsageService {
   }
 
   /**
-   * Current spend versus configured USD caps for the caller, or for a session they can see.
-   * Admins may pass `user_id` when no session is given.
+   * Current spend versus session/loop USD caps for a session the caller can see.
    */
   async budgetStatus(data = {}, params = {}) {
     const caller = params.user;
@@ -119,20 +118,15 @@ class UsageService {
     const db = this.app.get('db');
     const sessionId = finiteId(data.session_id ?? params.query?.session_id);
     const loopId = finiteId(data.loop_id ?? params.query?.loop_id);
-    let userId = caller.id;
 
     if (sessionId != null) {
       const session = await db('sessions').where({ id: sessionId }).first();
       if (!session) throw new NotFound('Session not found');
       const owns = String(session.user_id) === String(caller.id);
       if (!owns && !caller.admin && !session.is_shared) throw new Forbidden('Not allowed');
-      userId = session.user_id;
-    } else if (caller.admin) {
-      const requested = finiteId(data.user_id ?? params.query?.user_id);
-      if (requested != null) userId = requested;
     }
 
-    return evaluateSpendBudgets(db, { userId, sessionId, loopId });
+    return evaluateSpendBudgets(db, { sessionId, loopId });
   }
 }
 
