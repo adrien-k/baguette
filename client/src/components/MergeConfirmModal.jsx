@@ -15,7 +15,7 @@ export default function MergeConfirmModal({
   onCancel,
   loading,
   error,
-  onFixConflicts,
+  onAskAgentToFix,
 }) {
   const [archiveSession, setArchiveSession] = useState(true);
   const hasUnpushed = !localMerge && commitsToPush > 0;
@@ -37,13 +37,13 @@ export default function MergeConfirmModal({
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
-          {onFixConflicts && (
+          {onAskAgentToFix && (
             <button
               type="button"
-              onClick={onFixConflicts}
+              onClick={onAskAgentToFix}
               className="w-full px-3 py-2 text-xs text-left text-secondary hover:text-fg bg-control hover:bg-control-hover border border-strong rounded-lg transition-colors"
             >
-              Ask the agent to fix merge conflicts
+              Ask the agent to fix
             </button>
           )}
         </div>

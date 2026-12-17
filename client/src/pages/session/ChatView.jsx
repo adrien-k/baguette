@@ -4,7 +4,10 @@ import { useStickToBottomScroll } from '../../hooks/useStickToBottomScroll.js';
 import toast from 'react-hot-toast';
 import { messagesService, sessionsService } from '../../feathers.js';
 import { toastFeathersError } from '../../utils/toastError.jsx';
-import { mergeFailureToastLabel } from '../../utils/mergeSessionErrors.js';
+import {
+  buildMergeFailureFixMessage,
+  mergeFailureToastLabel,
+} from '../../utils/mergeSessionErrors.js';
 import { isLocalRepo } from '../../utils/repoDisplayName.js';
 import ChatMessagesViewport from '../../components/ChatMessagesViewport.jsx';
 import MergeConfirmModal from '../../components/MergeConfirmModal.jsx';
@@ -230,20 +233,19 @@ export default function ChatView({
     return () => observer.disconnect();
   }, [handleLoadMore, hasMore, scrollContainerRef]);
 
-  const fixConflictsLocally = () => {
+  const askAgentToFixMerge = () => {
+    if (!session?.id) return;
+    const content = buildMergeFailureFixMessage({
+      error: mergeError,
+      localMerge: localMergeRepo,
+      prNumber: session?.pr_number,
+      baseBranch: session?.base_branch,
+    });
     setShowMergeModal(false);
     setMergeError(null);
-    handleQuickSend(
-      'Merge the session branch into the base branch locally. If there are merge conflicts, resolve them in the worktree.'
-    );
-  };
-
-  const fixConflictsOnRemote = () => {
-    setShowMergeModal(false);
-    setMergeError(null);
-    handleQuickSend(
-      'Please run GitPull to sync with the latest changes from the remote branch. Merge the base branch. If there are any merge conflicts, resolve them.'
-    );
+    sessionsService
+      .createDefaultBuilderMessage({ id: session.id, content })
+      .catch((err) => toastFeathersError('Failed to send message', err));
   };
 
   return (
@@ -332,7 +334,7 @@ export default function ChatView({
           }}
           loading={merging}
           error={mergeError}
-          onFixConflicts={localMergeRepo ? fixConflictsLocally : fixConflictsOnRemote}
+          onAskAgentToFix={askAgentToFixMerge}
         />
       )}
     </>

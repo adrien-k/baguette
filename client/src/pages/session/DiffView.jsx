@@ -30,7 +30,10 @@ import { useAgentConfigModels } from '../../hooks/useAgentConfigModels.js';
 import { defaultModelForSdk, paramsJsonForModelChange } from '../../utils/models.js';
 import { SECONDARY_BUTTON_CLASS } from '../../utils/buttonStyles.js';
 import { toastFeathersError } from '../../utils/toastError.jsx';
-import { mergeFailureToastLabel } from '../../utils/mergeSessionErrors.js';
+import {
+  buildMergeFailureFixMessage,
+  mergeFailureToastLabel,
+} from '../../utils/mergeSessionErrors.js';
 import { diffFileDisplayPath, diffFileScrollId } from '../../utils/paths.js';
 import { filterDiffFiles } from '../../utils/fileFilters.js';
 const DIFF_CONTENT_MAX_WIDTH_CLASS = 'w-full max-w-5xl mx-auto';
@@ -653,6 +656,21 @@ export default function DiffView({
     }
   };
 
+  const askAgentToFixMerge = () => {
+    if (!session?.id) return;
+    const content = buildMergeFailureFixMessage({
+      error: mergeError,
+      localMerge: localMergeRepo,
+      prNumber: session?.pr_number,
+      baseBranch: session?.base_branch,
+    });
+    setShowMergeModal(false);
+    setMergeError(null);
+    sessionsService
+      .createDefaultBuilderMessage({ id: session.id, content })
+      .catch((err) => toastFeathersError('Failed to send message', err));
+  };
+
   const hasDiff = diff && diff.trim().length > 0;
   const hasPr = !!session?.pr_number;
   const showMergeButton = !isMerged && canMerge && !readonly && canManageSession;
@@ -969,6 +987,7 @@ export default function DiffView({
           }}
           loading={merging}
           error={mergeError}
+          onAskAgentToFix={askAgentToFixMerge}
         />
       )}
     </div>
