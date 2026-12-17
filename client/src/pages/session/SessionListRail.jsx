@@ -1,14 +1,48 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MessageSquare, Plus, Repeat, Search, X } from 'lucide-react';
 import MiniLoopEntry from '../../components/MiniLoopEntry.jsx';
 import MiniSessionEntry from '../../components/MiniSessionEntry.jsx';
+import CardRepoBadge from '../../components/CardRepoBadge.jsx';
 import SessionListFiltersMenu from '../../components/SessionListFiltersMenu.jsx';
 import Tooltip from '../../components/Tooltip.jsx';
 import { LIST_SCOPE_MINE, LIST_SCOPE_SHARED } from '@baguette/shared/session-sharing.js';
+import { groupSessionsByIntegration } from './sessionListDisplay.js';
 
 const HEADER_ICON_BUTTON_CLASS =
   'flex h-8 w-8 md:h-7 md:w-7 items-center justify-center rounded-md transition-colors';
+
+function SidebarSessionEntry({
+  session,
+  inIntegrationGroup = false,
+  mobilePreferListForHighlight,
+  isNewSessionRoute,
+  routeSessionId,
+  suppressOpenSessionUnread,
+  listScope,
+  routeAgentId,
+  autoExpandId,
+  isMobileList,
+  onAddBuilder,
+  showAddBuilder,
+}) {
+  return (
+    <MiniSessionEntry
+      session={session}
+      inIntegrationGroup={inIntegrationGroup}
+      currentId={mobilePreferListForHighlight || isNewSessionRoute ? null : routeSessionId}
+      suppressUnreadWhenOpen={
+        String(session.id) === String(routeSessionId) && suppressOpenSessionUnread
+      }
+      listScope={listScope}
+      routeAgentId={routeAgentId}
+      autoExpandId={autoExpandId}
+      isMobileList={isMobileList}
+      onAddBuilder={onAddBuilder}
+      showAddBuilder={showAddBuilder}
+    />
+  );
+}
 
 export default function SessionListRail({
   sessionsSidebarElRef,
@@ -49,9 +83,30 @@ export default function SessionListRail({
   sessionListFilters = null,
   sessionListSearchQ = '',
   sessionsLoading = false,
+  groupIntegrations = false,
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const searchInputRef = useRef(null);
+
+  const sessionListItems = useMemo(() => {
+    if (!groupIntegrations) {
+      return sidebarSessions.map((session) => ({ type: 'session', session }));
+    }
+    return groupSessionsByIntegration(sidebarSessions);
+  }, [groupIntegrations, sidebarSessions]);
+
+  const sidebarSessionEntryProps = {
+    mobilePreferListForHighlight,
+    isNewSessionRoute,
+    routeSessionId,
+    suppressOpenSessionUnread,
+    listScope,
+    routeAgentId,
+    autoExpandId,
+    isMobileList,
+    onAddBuilder,
+    showAddBuilder,
+  };
 
   const canSearchSessions = !isLoopsView && !isIntegrationRoute && Boolean(sessionListFilters);
   const hasSearchText = Boolean(sessionListFilters?.searchText);
@@ -262,24 +317,37 @@ export default function SessionListRail({
                     No sessions match your search.
                   </p>
                 )}
-              {sidebarSessions.map((s) => (
-                <MiniSessionEntry
-                  key={s.id}
-                  session={s}
-                  currentId={
-                    mobilePreferListForHighlight || isNewSessionRoute ? null : routeSessionId
-                  }
-                  suppressUnreadWhenOpen={
-                    String(s.id) === String(routeSessionId) && suppressOpenSessionUnread
-                  }
-                  listScope={listScope}
-                  routeAgentId={routeAgentId}
-                  autoExpandId={autoExpandId}
-                  isMobileList={isMobileList}
-                  onAddBuilder={onAddBuilder}
-                  showAddBuilder={showAddBuilder}
-                />
-              ))}
+              {sessionListItems.map((item) => {
+                if (item.type === 'integration') {
+                  return (
+                    <div key={`integration-${item.integrationId}`}>
+                      <Link
+                        to={`/integrations/${item.integrationId}`}
+                        data-testid="session-integration-group"
+                        data-integration-id={item.integrationId}
+                        className="sticky top-0 z-[1] flex items-center border-b border-line bg-nav px-3 py-1.5 hover:bg-control/40"
+                      >
+                        <CardRepoBadge show integrationId={item.integrationId} />
+                      </Link>
+                      {item.sessions.map((s) => (
+                        <SidebarSessionEntry
+                          key={s.id}
+                          session={s}
+                          inIntegrationGroup
+                          {...sidebarSessionEntryProps}
+                        />
+                      ))}
+                    </div>
+                  );
+                }
+                return (
+                  <SidebarSessionEntry
+                    key={item.session.id}
+                    session={item.session}
+                    {...sidebarSessionEntryProps}
+                  />
+                );
+              })}
               {hasMoreSessions && sessionsLength > 0 && (
                 <button
                   onClick={onLoadMoreSessions}

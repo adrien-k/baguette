@@ -80,6 +80,7 @@ export default function MiniSessionEntry({
   isMobileList = false,
   onAddBuilder = null,
   showAddBuilder = false,
+  inIntegrationGroup = false,
 }) {
   const navigate = useNavigate();
   const { currentUser } = useCurrentUser();
@@ -96,7 +97,8 @@ export default function MiniSessionEntry({
     promptPreview ||
     (isGlobalSession(s) ? 'Global session' : s.repo_full_name) ||
     'Session';
-  const showRepo = showRepoDetails || (!isGlobalSession(s) && s.integration_id == null);
+  const showRepo =
+    !inIntegrationGroup && (showRepoDetails || (!isGlobalSession(s) && s.integration_id == null));
   const activeLabel = formatCompactRelativeTime(s.last_activity_at ?? s.updated_at ?? s.created_at);
 
   const agentChatUrl = (agentId) => {
@@ -143,7 +145,7 @@ export default function MiniSessionEntry({
                   {title}
                 </span>
                 {s.loop_id && <SessionLoopIcon />}
-                {s.integration_id != null && !showRepo && (
+                {s.integration_id != null && !showRepo && !inIntegrationGroup && (
                   <SessionIntegrationIcon integrationId={s.integration_id} />
                 )}
                 {isReviewInProgress(s) && !isArchiving && <ReviewInProgressBadge compact />}

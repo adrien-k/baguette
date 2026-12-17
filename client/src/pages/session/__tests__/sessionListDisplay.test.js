@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sessionListPromptPreview } from '../sessionListDisplay.js';
+import { groupSessionsByIntegration, sessionListPromptPreview } from '../sessionListDisplay.js';
 
 describe('sessionListPromptPreview', () => {
   it('prefers pr_description over initial_prompt', () => {
@@ -26,5 +26,22 @@ describe('sessionListPromptPreview', () => {
     });
     expect(preview).toContain('Dark/light parity');
     expect(preview).not.toContain('{{image:');
+  });
+});
+
+describe('groupSessionsByIntegration', () => {
+  it('clusters integration sessions at their first occurrence', () => {
+    const slackA = { id: 1, integration_id: 7, label: 'Slack A' };
+    const repo = { id: 2, integration_id: null, label: 'Repo' };
+    const slackB = { id: 3, integration_id: 7, label: 'Slack B' };
+    const telegram = { id: 4, integration_id: 9, label: 'Telegram' };
+    const global = { id: 5, integration_id: null, is_global: true, label: 'Global' };
+
+    expect(groupSessionsByIntegration([slackA, repo, slackB, telegram, global])).toEqual([
+      { type: 'integration', integrationId: 7, sessions: [slackA, slackB] },
+      { type: 'session', session: repo },
+      { type: 'integration', integrationId: 9, sessions: [telegram] },
+      { type: 'session', session: global },
+    ]);
   });
 });

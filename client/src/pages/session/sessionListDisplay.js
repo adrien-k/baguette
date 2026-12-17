@@ -18,6 +18,37 @@ export function sessionHeaderTitle(session, isMdUp) {
   return 'Session';
 }
 
+/**
+ * Cluster integration sessions under one group at the first occurrence in the
+ * already-sorted list. Non-integration rows stay in place.
+ */
+export function groupSessionsByIntegration(sessions) {
+  const items = [];
+  const groupsById = new Map();
+
+  for (const session of sessions) {
+    if (session?.integration_id == null) {
+      items.push({ type: 'session', session });
+      continue;
+    }
+    const key = String(session.integration_id);
+    const existing = groupsById.get(key);
+    if (existing) {
+      existing.sessions.push(session);
+      continue;
+    }
+    const group = {
+      type: 'integration',
+      integrationId: session.integration_id,
+      sessions: [session],
+    };
+    groupsById.set(key, group);
+    items.push(group);
+  }
+
+  return items;
+}
+
 export function nextVisibleSession({
   sessions,
   sessionId,

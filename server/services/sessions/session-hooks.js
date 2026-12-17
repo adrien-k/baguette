@@ -37,8 +37,6 @@ import {
 import { assertAgentConfigOnCreate } from '../agent-config-resolver.js';
 import { isGlobalSession } from '../../../shared/session-scope.js';
 
-import { LIST_SCOPE_SHARED, normalizeListScope } from '../../../shared/session-sharing.js';
-
 import { isLocalRepo } from '../../../shared/repo-origin.js';
 
 import { touchPrMetadataUpdatedAtOnPatch } from '../session-git-status.js';
@@ -343,7 +341,6 @@ function sanitizeSessionFindQuery(context) {
 
 function applySessionListFilters(context) {
   const filters = context.params.sessionListFilters || {};
-  const query = context.params.query || {};
   const knex = context.params.knex ?? context.service.createQuery(context.params);
   if (queryFlagDisabled(filters.include_archived)) {
     knex.whereNull('archived_at');
@@ -359,10 +356,6 @@ function applySessionListFilters(context) {
   }
   if (queryFlagEnabled(filters.all_sessions)) {
     const userId = context.params.user?.id;
-    const listScope = context.params.listScope ?? filters.list_scope ?? query.list_scope;
-    if (normalizeListScope(listScope) !== LIST_SCOPE_SHARED) {
-      knex.whereNull('integration_id');
-    }
     knex.where(function hideOptedOutRepos() {
       this.where('is_global', 1).orWhereNotExists(function () {
         const sub = this.select(1)

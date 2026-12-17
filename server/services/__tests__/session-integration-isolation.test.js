@@ -329,7 +329,7 @@ describe('sessions.service integration relation and filter isolation', () => {
     ).rejects.toThrow('Integration not found');
   });
 
-  it('hides integration sessions from all_sessions, includes them in is_global, and filters by integration_id', async () => {
+  it('includes integration sessions in all_sessions and is_global, and filters by integration_id', async () => {
     const repoSessionId = await seedSession({
       user_id: aliceId,
       repo_id: repoId,
@@ -359,7 +359,6 @@ describe('sessions.service integration relation and filter isolation', () => {
 
     const params = { user: { id: aliceId } };
 
-    // All sessions excludes integration sessions
     const allRes = await app.service('sessions').find({
       ...params,
       query: { all_sessions: true, include_archived: true, include_loop_runs: true },
@@ -367,8 +366,8 @@ describe('sessions.service integration relation and filter isolation', () => {
     const allIds = allRes.data.map((s) => s.id);
     expect(allIds).toContain(repoSessionId);
     expect(allIds).toContain(plainGlobalId);
-    expect(allIds).not.toContain(botASessionId);
-    expect(allIds).not.toContain(botBSessionId);
+    expect(allIds).toContain(botASessionId);
+    expect(allIds).toContain(botBSessionId);
 
     // Global includes plain global and integration global sessions
     const globalRes = await app.service('sessions').find({
@@ -403,7 +402,7 @@ describe('sessions.service integration relation and filter isolation', () => {
     expect(botBRes.data.map((s) => s.id)).toEqual([botBSessionId]);
   });
 
-  it('returns shared integration sessions in Shared with me (list_scope=shared) and owner is_global while excluding them from owner all_sessions', async () => {
+  it('returns shared integration sessions in Shared with me, owner all_sessions, and owner is_global', async () => {
     const sharedIntegrationSessionId = await seedSession({
       user_id: aliceId,
       is_global: 1,
@@ -436,7 +435,6 @@ describe('sessions.service integration relation and filter isolation', () => {
     expect(bobSharedIds).toContain(sharedIntegrationSessionId);
     expect(bobSharedIds).not.toContain(privateIntegrationSessionId);
 
-    // Owner's All sessions and Global views still exclude the shared integration session
     const aliceAllRes = await app.service('sessions').find({
       ...aliceParams,
       query: {
@@ -445,7 +443,7 @@ describe('sessions.service integration relation and filter isolation', () => {
         include_loop_runs: true,
       },
     });
-    expect(aliceAllRes.data.map((s) => s.id)).not.toContain(sharedIntegrationSessionId);
+    expect(aliceAllRes.data.map((s) => s.id)).toContain(sharedIntegrationSessionId);
 
     const aliceGlobalRes = await app.service('sessions').find({
       ...aliceParams,

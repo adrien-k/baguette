@@ -246,13 +246,22 @@ test.describe('Telegram integration e2e', () => {
       .filter((m) => m.text.includes(MOCK_E2E_TELEGRAM_INBOUND_REPLY));
     expect(repliesSent).toHaveLength(1);
 
-    // 6. Session isolation & dedicated filter UI.
+    // 6. All sessions and Global group integration sessions under the integration header.
     await page.goto('/');
     await expect(
       page.locator(`[data-testid="mini-session-entry"][data-session-id="${repoSessionId}"]`)
     ).toBeVisible({ timeout: 30_000 });
+    const allSessionsTelegramEntry = page.locator(
+      `[data-testid="mini-session-entry"][data-session-id="${telegramSessionId}"]`
+    );
+    await expect(allSessionsTelegramEntry).toBeVisible({ timeout: 30_000 });
     await expect(
-      page.locator(`[data-testid="mini-session-entry"][data-session-id="${telegramSessionId}"]`)
+      page.locator(
+        `[data-testid="session-integration-group"][data-integration-id="${integrationId}"]`
+      )
+    ).toBeVisible();
+    await expect(
+      allSessionsTelegramEntry.locator('[data-testid="session-integration-icon"]')
     ).toHaveCount(0);
 
     await page.goto('/global');
@@ -264,8 +273,13 @@ test.describe('Telegram integration e2e', () => {
     );
     await expect(globalTelegramEntry).toBeVisible({ timeout: 30_000 });
     await expect(
-      globalTelegramEntry.locator('[data-testid="session-integration-icon"]')
+      page.locator(
+        `[data-testid="session-integration-group"][data-integration-id="${integrationId}"]`
+      )
     ).toBeVisible();
+    await expect(
+      globalTelegramEntry.locator('[data-testid="session-integration-icon"]')
+    ).toHaveCount(0);
 
     // Clicking the integration session in Global opens it under /global/sessions/:id
     // with a clickable integration badge in the header and an Integration section in Details.

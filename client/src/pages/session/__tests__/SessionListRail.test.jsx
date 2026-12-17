@@ -3,6 +3,19 @@ import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+
+vi.mock('../../../components/MiniSessionEntry.jsx', () => ({
+  default: ({ session }) => (
+    <div data-testid="mini-session-entry" data-session-id={session.id}>
+      {session.label}
+    </div>
+  ),
+}));
+
+vi.mock('../../../components/CardRepoBadge.jsx', () => ({
+  default: ({ integrationId }) => <span>Integration {integrationId}</span>,
+}));
+
 import SessionListRail from '../SessionListRail.jsx';
 
 afterEach(cleanup);
@@ -116,6 +129,26 @@ describe('SessionListRail', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'New loop' }));
     expect(onNewLoop).toHaveBeenCalledTimes(1);
+  });
+
+  it('groups integration sessions under a header when groupIntegrations is on', () => {
+    render(
+      <StatefulRail
+        groupIntegrations
+        sidebarSessions={[
+          { id: 1, label: 'Slack A', integration_id: 7 },
+          { id: 2, label: 'Repo', integration_id: null },
+          { id: 3, label: 'Slack B', integration_id: 7 },
+        ]}
+      />
+    );
+
+    const group = screen.getByTestId('session-integration-group');
+    expect(group.getAttribute('href')).toBe('/integrations/7');
+    expect(group.textContent).toContain('Integration 7');
+    expect(screen.getByText('Slack A')).toBeTruthy();
+    expect(screen.getByText('Slack B')).toBeTruthy();
+    expect(screen.getByText('Repo')).toBeTruthy();
   });
 
   it('omits Loops tab and action toolbar on integration routes', () => {

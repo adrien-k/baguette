@@ -7,8 +7,11 @@ describe('isSessionShownInAllSessionsView', () => {
     { id: 2, full_name: 'acme/hidden', show_in_all_sessions: false },
   ];
 
-  it('always shows global sessions', () => {
+  it('always shows global and integration sessions', () => {
     expect(isSessionShownInAllSessionsView({ is_global: true }, repos)).toBe(true);
+    expect(isSessionShownInAllSessionsView({ is_global: true, integration_id: 5 }, repos)).toBe(
+      true
+    );
   });
 
   it('respects per-repo show_in_all_sessions', () => {

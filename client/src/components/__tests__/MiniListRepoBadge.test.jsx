@@ -127,6 +127,31 @@ describe('MiniSessionEntry and MiniLoopEntry repo label visibility', () => {
     expect(screen.getByTestId('session-integration-icon')).toBeTruthy();
   });
 
+  it('hides per-row integration badge when the session is in an integration group', () => {
+    mocks.selectedRepo = '__all__';
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <MiniSessionEntry
+          session={{
+            id: 99,
+            label: 'Telegram chat',
+            repo_id: null,
+            repo_full_name: null,
+            is_global: true,
+            integration_id: 7,
+            user_id: 1,
+            status: 'completed',
+          }}
+          currentId={null}
+          inIntegrationGroup
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByTestId('session-integration-icon')).toBeNull();
+    expect(screen.queryByText('Telegram Adrien')).toBeNull();
+  });
+
   it('shows agent toggle on desktop for unselected sessions and expands/collapses on click', () => {
     render(
       <MemoryRouter initialEntries={['/repos/10']}>

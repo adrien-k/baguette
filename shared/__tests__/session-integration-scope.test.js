@@ -125,8 +125,8 @@ describe('integration session filter isolation', () => {
     repo_full_name: 'acme/app',
   };
 
-  it('never shows integration sessions in All sessions view', () => {
-    expect(isSessionShownInAllSessionsView(integrationSession, repos)).toBe(false);
+  it('shows integration sessions in All sessions view', () => {
+    expect(isSessionShownInAllSessionsView(integrationSession, repos)).toBe(true);
     expect(isSessionShownInAllSessionsView(plainGlobalSession, repos)).toBe(true);
     expect(isSessionShownInAllSessionsView(repoSession, repos)).toBe(true);
   });
@@ -158,10 +158,10 @@ describe('integration session filter isolation', () => {
     expect(sessionMatchesListQuery(repoSession, intQuery, repos, { currentUserId: 1 })).toBe(false);
   });
 
-  it('excludes integration sessions from All sessions and plain Global queries', () => {
+  it('includes integration sessions in All sessions and Global queries', () => {
     const allQuery = { include_archived: true, include_loop_runs: true, all_sessions: true };
     expect(sessionMatchesListQuery(integrationSession, allQuery, repos, { currentUserId: 1 })).toBe(
-      false
+      true
     );
     expect(sessionMatchesListQuery(plainGlobalSession, allQuery, repos, { currentUserId: 1 })).toBe(
       true
@@ -176,7 +176,7 @@ describe('integration session filter isolation', () => {
     ).toBe(true);
   });
 
-  it('includes shared integration sessions in Shared with me and Global while keeping them out of owner All sessions', () => {
+  it('includes shared integration sessions in Shared with me, owner All sessions, and Global', () => {
     const sharedIntegrationSession = {
       ...integrationSession,
       user_id: 1,
@@ -207,7 +207,7 @@ describe('integration session filter isolation', () => {
     const ownerAllQuery = { include_archived: true, include_loop_runs: true, all_sessions: true };
     expect(
       sessionMatchesListQuery(sharedIntegrationSession, ownerAllQuery, repos, { currentUserId: 1 })
-    ).toBe(false);
+    ).toBe(true);
 
     const ownerGlobalQuery = { include_archived: true, include_loop_runs: true, is_global: true };
     expect(

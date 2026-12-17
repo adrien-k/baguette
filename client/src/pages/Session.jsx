@@ -66,6 +66,8 @@ export default function Session() {
   const fromAllSessions = isAllSessionsPath(pathname);
   const fromSharedWithMe = isSharedWithMePath(pathname);
   const isGlobalSessionsRoute = pathname.startsWith('/global/');
+  const groupIntegrations =
+    fromAllSessions || fromSharedWithMe || pathname === '/global' || isGlobalSessionsRoute;
   const isIntegrationRoute = isIntegrationPath(pathname);
   const activeIntegrationId = integrationIdFromPathname(pathname);
   const { getIntegrationById } = useIntegrationsContext();
@@ -574,6 +576,7 @@ export default function Session() {
             sessionListFilters={sessionListFilters}
             sessionListSearchQ={sessionListSearchQ}
             sessionsLoading={sessionsLoading}
+            groupIntegrations={groupIntegrations}
           />
 
           <div
