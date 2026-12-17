@@ -25,8 +25,8 @@ function PricingTooltipContent({ pricing }) {
 /** Model name on the Usage page; shows list prices on hover when known. */
 export default function UsageModelLabel({ model, className = '', title }) {
   const label = usageModelLabel(model);
-  const { customPricingByModel } = useUsageModelPricing({ enabled: Boolean(model) });
-  const customRates = model ? customPricingByModel.get(model) : null;
+  const { getCustomPricing } = useUsageModelPricing({ enabled: Boolean(model) });
+  const customRates = model ? getCustomPricing(model) : null;
   let pricing = null;
   if (model) {
     pricing = customRates ? describeRatesPricing(customRates) : describeAgentModelPricing(model);

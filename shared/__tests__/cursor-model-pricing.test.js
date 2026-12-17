@@ -8,7 +8,9 @@ import {
   hasCursorModelPricing,
   lookupAgentModelPricing,
   lookupCursorModelPricing,
+  modelIdPricingCandidates,
   normalizeModelIdForPricing,
+  stripModelProviderPrefix,
 } from '../agent-model-pricing.js';
 
 describe('cursor-model-pricing', () => {
@@ -65,6 +67,22 @@ describe('cursor-model-pricing', () => {
     );
     expect(normalizeModelIdForPricing('glm-5.3-flash')).toBe('glm-5p3-flash');
     expect(hasAgentModelPricing('glm-5.3-flash', [])).toBe(true);
+    expect(lookupAgentModelPricing('opencode-go/glm-5.3-flash', [])).toEqual(
+      lookupCursorModelPricing('glm-5p3-flash', [])
+    );
+    expect(hasAgentModelPricing('opencode-go/glm-5.3-flash', [])).toBe(true);
+    expect(lookupAgentModelPricing('anthropic/claude-sonnet-4-5', [])).toEqual(
+      lookupCursorModelPricing('claude-sonnet-4-5', [])
+    );
+    expect(lookupAgentModelPricing('opencode-go/muse-ember-1.1', [])).toBeNull();
+    expect(stripModelProviderPrefix('opencode-go/muse-ember-1.1')).toBe('muse-ember-1.1');
+    expect(stripModelProviderPrefix('claude-sonnet-4-5')).toBe('claude-sonnet-4-5');
+    expect(modelIdPricingCandidates('opencode-go/glm-5.3-flash')).toEqual([
+      'opencode-go/glm-5.3-flash',
+      'opencode-go/glm-5p3-flash',
+      'glm-5.3-flash',
+      'glm-5p3-flash',
+    ]);
     expect(lookupCursorModelPricing('glm-5p3-flash', [])).toEqual({
       input: 0.15,
       cacheWrite: null,
