@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { modelIdPricingCandidates } from '@baguette/shared/agent-model-pricing.js';
 import { usageModelPricingService } from '../feathers.js';
 import { usageModelPricingKeys } from '../queries/keys.js';
 import { feathersFind } from '../queries/feathersFinders.js';
@@ -18,6 +19,14 @@ export function useUsageModelPricing({ enabled = true } = {}) {
 
   const rows = useMemo(() => query.data ?? [], [query.data]);
 
+  const rowByModel = useMemo(() => {
+    const map = new Map();
+    for (const row of rows) {
+      if (row?.model_id) map.set(row.model_id, row);
+    }
+    return map;
+  }, [rows]);
+
   const customPricingByModel = useMemo(() => {
     const map = new Map();
     for (const row of rows) {
@@ -33,9 +42,37 @@ export function useUsageModelPricing({ enabled = true } = {}) {
     return map;
   }, [rows]);
 
+  const getPricingRow = useCallback(
+    (modelId) => {
+      let fallback = null;
+      for (const id of modelIdPricingCandidates(modelId)) {
+        const row = rowByModel.get(id);
+        if (!row) continue;
+        if (row.source && row.source !== 'missing') return row;
+        if (!fallback) fallback = row;
+      }
+      return fallback;
+    },
+    [rowByModel]
+  );
+
+  const getCustomPricing = useCallback(
+    (modelId) => {
+      for (const id of modelIdPricingCandidates(modelId)) {
+        const rates = customPricingByModel.get(id);
+        if (rates) return rates;
+      }
+      return null;
+    },
+    [customPricingByModel]
+  );
+
   return {
     rows,
     customPricingByModel,
+    getPricingRow,
+    getCustomPricing,
     loading: query.isPending,
+    error: query.isError,
   };
 }

@@ -37,6 +37,39 @@ export function normalizeModelIdForPricing(modelId) {
   return String(modelId).replace(/(\d)\.(\d)/g, '$1p$2');
 }
 
+/**
+ * Strip leading provider prefix(es) from a model id (e.g. `opencode-go/muse-ember-1.1` → `muse-ember-1.1`).
+ * @param {string|null|undefined} modelId
+ */
+export function stripModelProviderPrefix(modelId) {
+  if (!modelId) return modelId;
+  const s = String(modelId);
+  const idx = s.lastIndexOf('/');
+  if (idx < 0) return s;
+  return s.slice(idx + 1) || s;
+}
+
+/**
+ * Candidate model ids to try when resolving pricing, from most specific to bare/normalized.
+ * @param {string|null|undefined} modelId
+ * @returns {string[]}
+ */
+export function modelIdPricingCandidates(modelId) {
+  if (!modelId) return [];
+  const raw = String(modelId);
+  const candidates = [raw];
+  const add = (id) => {
+    if (id && !candidates.includes(id)) candidates.push(id);
+  };
+  add(normalizeModelIdForPricing(raw));
+  const bare = stripModelProviderPrefix(raw);
+  if (bare !== raw) {
+    add(bare);
+    add(normalizeModelIdForPricing(bare));
+  }
+  return candidates;
+}
+
 const M = 1_000_000;
 
 /** @param {number} input @param {number|null|undefined} cacheWrite @param {number|null|undefined} cacheRead @param {number} output */
@@ -217,11 +250,7 @@ export function lookupAgentModelPricing(modelId, modelParams) {
     ? paramMapFromParamsArray(modelParams)
     : (modelParams ?? {});
 
-  const ids = [String(modelId)];
-  const normalized = normalizeModelIdForPricing(modelId);
-  if (normalized && normalized !== ids[0]) ids.push(normalized);
-
-  for (const id of ids) {
+  for (const id of modelIdPricingCandidates(modelId)) {
     const candidates = PRICING_RULES.filter((rule) => ruleMatches(rule, id, pmap));
     if (!candidates.length) continue;
     candidates.sort((a, b) => ruleSpecificity(b) - ruleSpecificity(a));

@@ -1,6 +1,7 @@
 import {
   estimateCostUsdFromRates,
   lookupAgentModelPricing,
+  modelIdPricingCandidates,
   parseModelParamsJson,
 } from '../../shared/agent-model-pricing.js';
 
@@ -42,6 +43,18 @@ export async function warmUsageModelPricingCache(db) {
 }
 
 /**
+ * @param {Map<string, ReturnType<typeof ratesFromDbRow>>} overrides
+ * @param {string} modelId
+ */
+function lookupCustomOverride(overrides, modelId) {
+  for (const id of modelIdPricingCandidates(modelId)) {
+    const hit = overrides.get(id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/**
  * @param {string|null|undefined} modelId
  * @param {Record<string, string>|null|undefined} modelParams
  */
@@ -50,7 +63,7 @@ function resolveModelPricingRatesSync(modelId, modelParams) {
   if (!usageModelPricingOverrides) {
     throw new Error('usage_model_pricing cache not warmed; call warmUsageModelPricingCache first');
   }
-  const custom = usageModelPricingOverrides.get(modelId);
+  const custom = lookupCustomOverride(usageModelPricingOverrides, modelId);
   if (custom) return custom;
   return lookupAgentModelPricing(modelId, modelParams ?? {});
 }
@@ -74,7 +87,7 @@ export function estimateTurnCostUsdSync(turnUsage, modelId, modelParamsJson) {
 export async function resolveModelPricingRates(db, modelId, modelParams) {
   if (!modelId) return null;
   const overrides = await loadUsageModelPricingOverrides(db);
-  const custom = overrides.get(modelId);
+  const custom = lookupCustomOverride(overrides, modelId);
   if (custom) return custom;
   return lookupAgentModelPricing(modelId, modelParams ?? {});
 }
@@ -97,7 +110,7 @@ export async function estimateTurnCostUsd(db, turnUsage, modelId, modelParamsJso
  */
 export async function pricingSourceForModel(db, modelId) {
   const overrides = await loadUsageModelPricingOverrides(db);
-  const custom = overrides.get(modelId);
+  const custom = lookupCustomOverride(overrides, modelId);
   if (custom) return { source: 'custom', rates: custom, editable: true };
   const builtin = lookupAgentModelPricing(modelId, {});
   if (builtin) return { source: 'builtin', rates: builtin, editable: true };
