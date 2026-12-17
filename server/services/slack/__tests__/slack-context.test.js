@@ -89,6 +89,20 @@ describe('header', () => {
     );
   });
 
+  it('names a 1:1 DM and uses the private-message reminder', async () => {
+    slack.getChannelInfo.mockResolvedValue({
+      name: null,
+      isPrivate: false,
+      isDirect: true,
+      topic: null,
+      purpose: null,
+    });
+    const text = await context({ ...tagEvent, type: 'message', channel_type: 'im', channel: 'D1' });
+    expect(text).toContain('Channel: direct message (D1)');
+    expect(text).toContain('this is a private direct message');
+    expect(text).not.toContain('everyone in the company can read this Slack channel');
+  });
+
   it('asks Slack about a channel only once', async () => {
     const { slackContext } = createSlackContext();
     await slackContext(slackApp, tagEvent, '5.5', { userId: 7 });
@@ -267,12 +281,28 @@ describe('attached files', () => {
     expect(files.attachmentsContext.mock.calls[0][1]).toEqual([{ id: 'F2', name: 'b.txt' }]);
   });
 
-  it('does not look anything up for ordinary messages, and survives a failed lookup', async () => {
+  it('does not look anything up for ordinary channel messages, and survives a failed lookup', async () => {
     await context({ ...tagEvent, type: 'message' });
     expect(slack.getMessageFiles).not.toHaveBeenCalled();
 
     slack.getMessageFiles.mockRejectedValue(new Error('boom'));
     expect(await context()).toContain('Message from Jan');
+  });
+
+  it('looks the files up for a DM that does not carry them', async () => {
+    slack.getMessageFiles.mockResolvedValue([{ id: 'F3', name: 'c.txt' }]);
+    await context({
+      type: 'message',
+      channel_type: 'im',
+      user: 'U1',
+      channel: 'D1',
+      ts: '5.5',
+    });
+    expect(slack.getMessageFiles).toHaveBeenCalledWith('xoxb-1', {
+      channel: 'D1',
+      ts: '5.5',
+      threadTs: '5.5',
+    });
   });
 });
 

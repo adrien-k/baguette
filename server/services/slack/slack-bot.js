@@ -2,10 +2,11 @@
  * Inbound Slack bot: hands what people say in Slack to their Slack global session and posts its
  * answers back to the thread.
  *
- * A Slack global session is a global session (one per Slack thread, owned by the Baguette user whose
- * message started it) that stays free to answer because it hands real work to other sessions. The bot
- * only listens to its owner — a Baguette user who linked their Slack account — and to the people the
- * owner allowed. Everyone else is ignored.
+ * A Slack global session is a global session (one per Slack thread, or one per 1:1 DM, owned by the
+ * Baguette user whose message started it) that stays free to answer because it hands real work to
+ * other sessions. The bot only listens to its owner — a Baguette user who linked their Slack
+ * account — and to the people the owner allowed. Everyone else is ignored. Direct messages do not
+ * need an @mention.
  */
 import { isApprovedUser } from '../../../shared/user-status.js';
 import { slackMessageMeta } from '../../../shared/slack-user-message.js';
@@ -26,11 +27,13 @@ import { createSlackContext } from './slack-context.js';
 import { nudgeToLogIn, say, sayPrivately, updateOrSay } from './slack-replies.js';
 import { resolveSlackText } from './slack-mentions.js';
 import { createSlackStatus } from './slack-status.js';
-import { stripBotMention } from './slack-text.js';
+import { isSlackDirectMessage, stripBotMention } from './slack-text.js';
 import { slackUserLabel, slackUserName } from './slack-users.js';
 import { handleSlackInteractive } from './slack-interactive.js';
 import {
+  bindSlackThread,
   ensureSlackThreadSession,
+  findLiveChannelSessions,
   findLiveThreadSessions,
   isSlackUserAllowed,
   slackIdOf,
@@ -50,15 +53,32 @@ export function createSlackBot(app) {
   /** sessionId → the thread of the message the global session is answering right now. */
   const replyTargets = new Map();
 
-  /** Slack redelivers events it thinks were not acknowledged; handle each event id once. */
-  function isDuplicateEvent(eventId) {
-    const now = Date.now();
+  function pruneSeen(now = Date.now()) {
     for (const [id, at] of seenEvents) {
       if (now - at > EVENT_DEDUP_TTL_MS) seenEvents.delete(id);
     }
+    return now;
+  }
+
+  /** Slack redelivers events it thinks were not acknowledged; handle each event id once. */
+  function isDuplicateEvent(eventId) {
+    const now = pruneSeen();
     if (!eventId) return false;
     if (seenEvents.has(eventId)) return true;
     seenEvents.set(eventId, now);
+    return false;
+  }
+
+  /**
+   * A DM can arrive as both `message.im` and `app_mention`. Same channel+ts is one user message.
+   * Only call this for events we are about to handle, so edits and chatter don't consume the key.
+   */
+  function isDuplicateMessage(channel, ts) {
+    if (!channel || !ts) return false;
+    const now = pruneSeen();
+    const key = `msg:${channel}:${ts}`;
+    if (seenEvents.has(key)) return true;
+    seenEvents.set(key, now);
     return false;
   }
 
@@ -81,6 +101,19 @@ export function createSlackBot(app) {
   // ── Who a message is for ────────────────────────────────────────────────────────────────
 
   /**
+   * Sessions this message can join. Exact thread first; unthreaded 1:1 DMs reuse the live session
+   * already serving that IM (Slack's DM UI is a flat transcript).
+   */
+  async function servingSessions(slackApp, event, threadTs) {
+    const exact = await findLiveThreadSessions(db(), slackApp.id, event.channel, threadTs);
+    if (exact.length) return exact;
+    if (isSlackDirectMessage(event) && !event.thread_ts) {
+      return findLiveChannelSessions(db(), slackApp.id, event.channel);
+    }
+    return [];
+  }
+
+  /**
    * The global sessions a message goes to. The global session serving the thread when the sender owns
    * it or its owner allowed them. A thread nobody serves yet gets a new global session, owned by the
    * sender, when they are a linked Baguette user and tagged the bot (`session: null`). Nobody else
@@ -89,7 +122,7 @@ export function createSlackBot(app) {
   async function routesFor({ slackApp, event, threadTs }) {
     const link = await findLink(slackApp, event.user);
     const sender = await approvedUser(link?.user_id);
-    const serving = await findLiveThreadSessions(db(), slackApp.id, event.channel, threadTs);
+    const serving = await servingSessions(slackApp, event, threadTs);
     const routes = [];
 
     if (sender) {
@@ -321,6 +354,7 @@ export function createSlackBot(app) {
         threadTs,
         prompt: body,
         messageMeta: meta,
+        reuseChannel: isSlackDirectMessage(event) && !event.thread_ts,
       });
       if (!created && session.user_id !== owner.id) {
         // Someone else's message started this thread's session while this one was being prepared.
@@ -368,7 +402,7 @@ export function createSlackBot(app) {
 
   // ── Events ──────────────────────────────────────────────────────────────────────────────
 
-  /** A message in a channel that tagged the bot (`app_mention`). */
+  /** A message addressed to the bot (`app_mention` in a channel, or any message in a 1:1 DM). */
   async function handleMessage({ slackApp, event, text }) {
     const threadTs = event.thread_ts ?? event.ts;
     const { routes, sender, serving } = await routesFor({ slackApp, event, threadTs });
@@ -380,8 +414,14 @@ export function createSlackBot(app) {
     }
     for (const route of routes) {
       const message = { slackApp, event, threadTs, text, untagged: false, ...route };
-      if (route.session) await sendToGlobalSession(message);
-      else await startGlobalSession(message);
+      if (route.session) {
+        if (isSlackDirectMessage(event)) {
+          await bindSlackThread(app, slackApp.id, event.channel, threadTs, route.session.id);
+        }
+        await sendToGlobalSession(message);
+      } else {
+        await startGlobalSession(message);
+      }
     }
   }
 
@@ -441,7 +481,9 @@ export function createSlackBot(app) {
       return;
     }
 
-    if (event.type !== 'app_mention') return;
+    const dm = isSlackDirectMessage(event);
+    if (event.type !== 'app_mention' && !(event.type === 'message' && dm)) return;
+    if (isDuplicateMessage(event.channel, event.ts)) return;
 
     await handleMessage({
       slackApp,

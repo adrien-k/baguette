@@ -168,6 +168,16 @@ const threadMessage = (user, channel, threadTs, text, extra = {}) => ({
   ...extra,
 });
 
+const dmMessage = (user, channel, ts, text, extra = {}) => ({
+  type: 'message',
+  channel_type: 'im',
+  user,
+  channel,
+  ts,
+  text,
+  ...extra,
+});
+
 // ── Baguette side ─────────────────────────────────────────────────────────────────────────
 
 /** Adds a Slack app (as the logged-in admin) and waits for its Socket Mode connection. */
@@ -343,6 +353,49 @@ test.describe('Slack global session', () => {
       // A global session owned by Jan.
       const globalSession = await soleNewGlobalSession(slackApp, beforeIds);
       expect(globalSession).toMatchObject({ is_global: 1, label: 'Global session' });
+    });
+
+    test('a direct message creates a private chat session and follow-ups need no mention', async ({
+      request,
+    }) => {
+      const { slackApp } = world;
+      const beforeIds = await sessionIdsOf(slackApp);
+      const dmChannel = 'D0123ABCD';
+      const first = nextTs();
+      const second = nextTs();
+      const answersOnDm = async () =>
+        (await slackCalls(request)).filter(
+          (c) =>
+            c.method === 'chat.postMessage' &&
+            c.args.channel === dmChannel &&
+            slackCallText(c.args).includes(ANSWER)
+        ).length;
+
+      const firstEnv = await sendEvent(
+        request,
+        slackApp,
+        dmMessage('UJAN', dmChannel, first, ask('dm'))
+      );
+      await waitForEnvelopeAck(request, firstEnv);
+      await expect
+        .poll(async () => (await newGlobalSessions(slackApp, beforeIds)).length, {
+          timeout: 30_000,
+        })
+        .toBe(1);
+      await expect.poll(() => answersOnDm(), { timeout: 90_000 }).toBe(1);
+      await expect.poll(() => runningSlackAgentCount(), { timeout: 60_000 }).toBe(0);
+
+      const globalSession = await soleNewGlobalSession(slackApp, beforeIds);
+      const firstText = (await userMessagesOf(globalSession.id))
+        .map((m) => textOf(m) ?? JSON.stringify(m))
+        .join('\n');
+      expect(firstText).toContain('direct message');
+
+      await sendEvent(request, slackApp, dmMessage('UJAN', dmChannel, second, ask('follow-up')));
+      await expect.poll(() => answersOnDm(), { timeout: 90_000 }).toBe(2);
+      await expect.poll(() => runningSlackAgentCount(), { timeout: 60_000 }).toBe(0);
+      expect(await userMessagesOf(globalSession.id)).toHaveLength(2);
+      expect(await newGlobalSessions(slackApp, beforeIds)).toHaveLength(1);
     });
 
     test('creates one global session per thread across channels, answering where it was asked', async ({
@@ -782,7 +835,7 @@ test.describe('Slack global session', () => {
   });
 
   test.describe('events that are ignored', () => {
-    test('bots, edits, direct messages, chatter and repeated deliveries', async ({ request }) => {
+    test('bots, edits, chatter and repeated deliveries', async ({ request }) => {
       const { slackApp } = world;
       const beforeIds = await sessionIdsOf(slackApp);
       const thread = nextTs();
@@ -796,7 +849,6 @@ test.describe('Slack global session', () => {
         mention('UJAN', 'C1', nextTs(), ask('a bot message'), { bot_id: 'B1' }),
         threadMessage('UJAN', 'C1', thread, ask('edited'), { subtype: 'message_changed' }),
         threadMessage('UJAN', 'C1', thread, ask('deleted'), { subtype: 'message_deleted' }),
-        { ...threadMessage('UJAN', 'D1', nextTs(), `baguette ${ask('dm')}`), channel_type: 'im' },
         {
           type: 'message',
           channel_type: 'channel',

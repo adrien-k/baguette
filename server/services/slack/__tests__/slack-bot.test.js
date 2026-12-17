@@ -76,6 +76,18 @@ const addressedTalk = (overrides = {}) =>
     text: '<@UBOT> also add tests',
     ...overrides,
   });
+const dm = (overrides = {}) => ({
+  event_id: `Ev${(eventCounter += 1)}`,
+  event: {
+    type: 'message',
+    channel_type: 'im',
+    user: 'UOWNER',
+    channel: 'D1',
+    ts: '5.5',
+    text: 'fix the login test',
+    ...overrides,
+  },
+});
 
 /** An owner linked to Slack, a bot, and a stand-in for the CreateSession tool. */
 async function world({ linked = true, createFails = null } = {}) {
@@ -159,9 +171,9 @@ async function world({ linked = true, createFails = null } = {}) {
     toolCalls,
     bot,
     /** The owner's global session, already running in a thread. */
-    async globalSessionInThread({ threadTs = '5.5', status } = {}) {
+    async globalSessionInThread({ threadTs = '5.5', status, channel_id = 'C1' } = {}) {
       const sessionId = await insertGlobalSession(db, ownerId, appId, status ? { status } : {});
-      await insertThread(db, sessionId, { thread_ts: threadTs });
+      await insertThread(db, sessionId, { thread_ts: threadTs, channel_id });
       return sessionId;
     },
     /** The owner allowed this Slack user to talk to the global session. */
@@ -213,12 +225,6 @@ describe('which events are ignored', () => {
     nothingSaid();
   });
 
-  it('direct messages', async () => {
-    const w = await world();
-    await w.bot.handleEventCallback(w.slackApp, talk({ channel_type: 'im', text: 'hi' }));
-    expect(w.toolCalls).toHaveLength(0);
-  });
-
   it('channel chatter that is neither a tag nor in a thread', async () => {
     const w = await world();
     await w.bot.handleEventCallback(w.slackApp, talk({ thread_ts: undefined, text: 'lunch?' }));
@@ -231,6 +237,63 @@ describe('which events are ignored', () => {
     await w.bot.handleEventCallback(w.slackApp, payload);
     await w.bot.handleEventCallback(w.slackApp, payload);
     expect(w.toolCalls).toHaveLength(1);
+  });
+
+  it('a tag and a DM event for the same message only once', async () => {
+    const w = await world();
+    await w.bot.handleEventCallback(w.slackApp, tag({ channel: 'D1', ts: '5.5' }));
+    await w.bot.handleEventCallback(w.slackApp, dm({ ts: '5.5' }));
+    expect(w.toolCalls).toHaveLength(1);
+  });
+});
+
+describe('direct messages', () => {
+  it('starts a global session from a 1:1 DM without a mention', async () => {
+    const w = await world();
+    await w.bot.handleEventCallback(w.slackApp, dm());
+
+    expect(w.toolCalls).toHaveLength(1);
+    expect(w.toolCalls[0].args.is_global).toBe(true);
+    expect(w.toolCalls[0].args.initial_prompt).toContain('fix the login test');
+    expect(w.toolCalls[0].args.initial_prompt).toContain('channel D1, thread_ts 5.5');
+  });
+
+  it('keeps talking in the same session for later unthreaded DMs', async () => {
+    const w = await world();
+    const sessionId = await w.globalSessionInThread({ channel_id: 'D1' });
+    await w.bot.handleEventCallback(w.slackApp, dm({ ts: '9.9', text: 'and add tests' }));
+
+    expect(w.toolCalls).toHaveLength(0);
+    expect(w.messages).toHaveLength(1);
+    expect(w.messageText()).toContain('and add tests');
+    expect(w.messageJson().slack.untagged).toBe(false);
+    expect(w.bot.replyTarget(sessionId)).toEqual({ channel: 'D1', threadTs: '9.9' });
+    expect(
+      await db('integration_threads').where({
+        session_id: sessionId,
+        external_chat_id: 'D1',
+        external_thread_id: '9.9',
+      })
+    ).toHaveLength(1);
+  });
+
+  it('starts a separate session for a threaded DM conversation', async () => {
+    const w = await world();
+    await w.globalSessionInThread({ channel_id: 'D1', threadTs: '5.5' });
+    await w.bot.handleEventCallback(
+      w.slackApp,
+      dm({ ts: '9.1', thread_ts: '9.0', text: 'a new assistant thread' })
+    );
+    expect(w.toolCalls).toHaveLength(1);
+    expect(w.messages).toHaveLength(0);
+  });
+
+  it('nudges an unlinked person who DMs the bot to log in', async () => {
+    const w = await world();
+    await w.bot.handleEventCallback(w.slackApp, dm({ user: 'USTRANGER' }));
+    expect(w.toolCalls).toHaveLength(0);
+    expect(slack.postEphemeral).toHaveBeenCalledTimes(1);
+    expect(slack.postEphemeral.mock.calls[0][1]).toMatchObject({ user: 'USTRANGER' });
   });
 });
 

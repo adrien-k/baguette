@@ -48,10 +48,17 @@ function respond(method, args) {
       return { user: PEOPLE[args.user] ?? { id: args.user, name: args.user } };
     case 'users.list':
       return { members: Object.values(PEOPLE) };
-    case 'conversations.info':
+    case 'conversations.info': {
+      const isIm = String(args.channel || '').startsWith('D');
       return {
-        channel: { id: args.channel, name: `chan-${args.channel}`, is_private: false },
+        channel: {
+          id: args.channel,
+          name: isIm ? null : `chan-${args.channel}`,
+          is_private: false,
+          is_im: isIm,
+        },
       };
+    }
     case 'conversations.replies':
       return { messages: replies.get(`${args.channel}:${args.ts}`) ?? [], has_more: false };
     case 'conversations.history':

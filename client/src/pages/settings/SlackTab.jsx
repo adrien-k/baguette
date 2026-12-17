@@ -75,8 +75,8 @@ function SlackTestResultBanner({ identity }) {
       ) : null}
       {identity.socket_mode_configured === false ? (
         <p className="text-faint pl-5">
-          No Socket Mode app token (<code>xapp-…</code>) saved — incoming @mentions require Socket
-          Mode.
+          No Socket Mode app token (<code>xapp-…</code>) saved — incoming @mentions and DMs require
+          Socket Mode.
         </p>
       ) : null}
     </div>
@@ -422,9 +422,10 @@ export function SlackTab() {
   return (
     <div>
       <SettingsTabHeader title="Slack">
-        Connect Slack apps so people can talk to their Baguette global session from Slack (each
-        person links their own Baguette account the first time) and agents can post updates.
-        Instance-wide — available to every session once at least one app is saved.
+        Connect Slack apps so people can talk to their Baguette global session from Slack — tag the
+        bot in a channel, or send it a direct message (each person links their own Baguette account
+        the first time). Agents can post updates. Instance-wide — available to every session once at
+        least one app is saved.
       </SettingsTabHeader>
       <SettingsSection
         title="Apps"

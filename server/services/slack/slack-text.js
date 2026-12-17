@@ -2,6 +2,12 @@
 
 const SLACK_REPLY_MAX_CHARS = 3500;
 
+/** 1:1 DMs with the bot (`channel_type: im` or a `D…` channel id). Group DMs are not. */
+export function isSlackDirectMessage(event) {
+  if (event?.channel_type === 'im') return true;
+  return typeof event?.channel === 'string' && event.channel.startsWith('D');
+}
+
 /** Removes the `<@BOTID>` mention(s) from a message. */
 export function stripBotMention(text, botUserId) {
   return String(text ?? '')

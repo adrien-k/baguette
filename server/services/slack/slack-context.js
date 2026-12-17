@@ -13,8 +13,8 @@ import {
 import { attachmentsContext, slackFilesDir } from './slack-files.js';
 import { resolveSlackText } from './slack-mentions.js';
 import { slackUserLabel } from './slack-users.js';
-import { SENSITIVE_REMINDER } from './slack-agent-notes.js';
-import { stripBotMention } from './slack-text.js';
+import { SENSITIVE_REMINDER, SENSITIVE_REMINDER_DM } from './slack-agent-notes.js';
+import { isSlackDirectMessage, stripBotMention } from './slack-text.js';
 
 const MESSAGE_MAX_CHARS = 800;
 const THREAD_MAX_MESSAGES = 30;
@@ -124,6 +124,7 @@ export function createSlackContext() {
       }
     }
     const info = channelInfos.get(key);
+    if (info?.isDirect) return `direct message (${channelId})`;
     if (!info?.name) return channelId;
     const details = [
       info.isPrivate && 'private channel',
@@ -133,10 +134,10 @@ export function createSlackContext() {
     return `#${info.name} (${channelId})${details.length ? ` — ${details.join('; ')}` : ''}`;
   }
 
-  /** Files on the tagging message. `app_mention` events may not carry them, so look them up. */
+  /** Files on the tagging / DM message. `app_mention` events may not carry them, so look them up. */
   async function filesOfEvent(slackApp, event, threadTs) {
     if (event.files) return event.files.map(normalizeSlackFile);
-    if (event.type !== 'app_mention') return [];
+    if (event.type !== 'app_mention' && !isSlackDirectMessage(event)) return [];
     try {
       return await getMessageFiles(slackApp.bot_token, {
         channel: event.channel,
@@ -172,6 +173,7 @@ export function createSlackContext() {
       threadContext(slackApp, event, threadTs, { sinceLastBotReply: followUp }),
       channelContext(slackApp, event, threadTs),
     ]);
+    const reminder = isSlackDirectMessage(event) ? SENSITIVE_REMINDER_DM : SENSITIVE_REMINDER;
     const header =
       `Message from ${sender}${untagged ? ' (not tagged to you)' : ''}\n` +
       `Channel: ${channel}\n` +
@@ -179,7 +181,7 @@ export function createSlackContext() {
       'to answer there, SlackPostMessage with this channel and thread_ts';
     return (
       '\n\n---\nSlack context (provided automatically; use the Slack tools only for more):\n' +
-      `${SENSITIVE_REMINDER}\n` +
+      `${reminder}\n` +
       header +
       sections.join('')
     );

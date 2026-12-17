@@ -29,6 +29,26 @@ export async function findLiveThreadSessions(db, integrationId, channelId, threa
     .select('sessions.*');
 }
 
+/** Live global sessions serving any thread in a Slack channel (one row per session). */
+export async function findLiveChannelSessions(db, integrationId, channelId) {
+  const rows = await db('sessions')
+    .join('integration_threads as t', 't.session_id', 'sessions.id')
+    .where({
+      'sessions.integration_id': integrationId,
+      't.integration_id': integrationId,
+      't.external_chat_id': channelId,
+    })
+    .whereNull('sessions.archived_at')
+    .orderBy('sessions.updated_at', 'desc')
+    .select('sessions.*');
+  const seen = new Set();
+  return rows.filter((session) => {
+    if (seen.has(session.id)) return false;
+    seen.add(session.id);
+    return true;
+  });
+}
+
 /** Whether a global session serves any thread in a Slack channel. */
 export async function servesSlackChannel(db, sessionId, channelId) {
   const row = await db('integration_threads')
@@ -38,7 +58,7 @@ export async function servesSlackChannel(db, sessionId, channelId) {
 }
 
 /** Binds a Slack thread to a global session through the integrations service. */
-async function bindThreadSession(app, integrationId, channelId, threadTs, sessionId) {
+export async function bindSlackThread(app, integrationId, channelId, threadTs, sessionId) {
   await app.service('integrations').setThreadSession(integrationId, channelId, threadTs, sessionId);
 }
 
@@ -82,7 +102,7 @@ async function startSlackThreadSession(
     { provider: undefined }
   );
   // Bound to its thread before anything else can look for it.
-  await bindThreadSession(app, slackApp.id, channelId, threadTs, session.id);
+  await bindSlackThread(app, slackApp.id, channelId, threadTs, session.id);
   const refreshed = await db('sessions').where({ id: session.id }).first();
   return { session: refreshed, created: true };
 }
@@ -94,14 +114,23 @@ async function startSlackThreadSession(
  */
 export async function ensureSlackThreadSession(
   app,
-  { slackApp, user, channelId, threadTs, prompt, messageMeta }
+  { slackApp, user, channelId, threadTs, prompt, messageMeta, reuseChannel = false }
 ) {
   const db = app.get('db');
   const [existing] = await findLiveThreadSessions(db, slackApp.id, channelId, threadTs);
   if (existing) return { session: existing, created: false };
+  if (reuseChannel) {
+    const [channelExisting] = await findLiveChannelSessions(db, slackApp.id, channelId);
+    if (channelExisting) {
+      await bindSlackThread(app, slackApp.id, channelId, threadTs, channelExisting.id);
+      return { session: channelExisting, created: false };
+    }
+  }
 
   const starting = startingMapFor(db);
-  const key = `${slackApp.id}:${channelId}:${threadTs}`;
+  const key = reuseChannel
+    ? `${slackApp.id}:${channelId}`
+    : `${slackApp.id}:${channelId}:${threadTs}`;
   if (!starting.has(key)) {
     const start = startSlackThreadSession(app, {
       slackApp,
@@ -114,7 +143,12 @@ export async function ensureSlackThreadSession(
     starting.set(key, start);
     start.finally(() => starting.delete(key)).catch(() => {});
   }
-  return starting.get(key);
+  const result = await starting.get(key);
+  if (!reuseChannel) return result;
+  const [exact] = await findLiveThreadSessions(db, slackApp.id, channelId, threadTs);
+  if (exact) return { session: result.session, created: result.created };
+  await bindSlackThread(app, slackApp.id, channelId, threadTs, result.session.id);
+  return { session: result.session, created: false };
 }
 
 /** Slack user ids the owner allowed to talk to the global session. */

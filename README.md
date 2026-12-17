@@ -138,7 +138,7 @@ For details on the data directory layout, git worktree strategy, and web server 
 
 ## Slack
 
-Tag the Baguette app in a Slack channel and a Slack global session (one global session per Slack thread, owned by the person who tagged it) answers right away. It never blocks on the work: it starts a session for the task, stays free for your next message, and reports progress, the PR link and the branch back in the thread when that session finishes. It reacts only when tagged (`@baguette …`); it does not follow untagged conversation or messages that only say its name. You have to be logged in to Baguette and have linked your Slack account; the global session only listens to you and the people you allow (in the session's Details tab) and ignores everyone else.
+Tag the Baguette app in a Slack channel, or send it a **direct message**, and a Slack global session (one global session per Slack thread, or one per 1:1 DM, owned by the person who started it) answers right away. It never blocks on the work: it starts a session for the task, stays free for your next message, and reports progress, the PR link and the branch back in the thread when that session finishes. In channels it reacts only when tagged (`@baguette …`); it does not follow untagged conversation or messages that only say its name. In a DM you do not need to tag it — every message goes to that private chat's session. You have to be logged in to Baguette and have linked your Slack account; the global session only listens to you and the people you allow (in the session's Details tab) and ignores everyone else.
 
 Baguette connects to Slack over [Socket Mode](https://api.slack.com/apis/socket-mode): it opens an outbound connection, so **no public URL, tunnel or open port is needed**. It works locally and behind a firewall.
 
@@ -146,22 +146,23 @@ Baguette connects to Slack over [Socket Mode](https://api.slack.com/apis/socket-
 
 1. Create the app at <https://api.slack.com/apps> → **Create New App → From scratch**.
 2. **Socket Mode** → enable it. Then **Basic Information → App-Level Tokens → Generate Token and Scopes**, add the `connections:write` scope, and copy the token (`xapp-…`).
-3. **OAuth & Permissions** → add the **Bot Token Scopes** `app_mentions:read`, `users:read`, `files:read`, `chat:write`, `assistant:write`, `channels:read`, `groups:read`, `channels:history`, `groups:history`, then **Install to Workspace** and copy the **Bot User OAuth Token** (`xoxb-…`) shown on that same page.
-4. **Event Subscriptions** → switch **Enable Events** on. Under **Subscribe to bot events** (not "on behalf of users"), click **Add Bot User Event** and add **`app_mention`** and **`agent_session_stopped`**, then **Save Changes**. Without this Slack sends the bot nothing, and tagging it does nothing. No Request URL is needed in Socket Mode.
-5. **Interactivity & Shortcuts** → turn **Interactivity** on. Socket Mode delivers CreateSession Approve/Reject and AskUserQuestions buttons.
-6. **Install App → Reinstall to Workspace** (Slack shows a banner after you change scopes or events), and copy the **Bot User OAuth Token** again if it changed.
+3. **OAuth & Permissions** → add the **Bot Token Scopes** `app_mentions:read`, `users:read`, `files:read`, `chat:write`, `assistant:write`, `channels:read`, `groups:read`, `im:read`, `channels:history`, `groups:history`, `im:history`, then **Install to Workspace** and copy the **Bot User OAuth Token** (`xoxb-…`) shown on that same page.
+4. **Event Subscriptions** → switch **Enable Events** on. Under **Subscribe to bot events** (not "on behalf of users"), click **Add Bot User Event** and add **`app_mention`**, **`message.im`**, and **`agent_session_stopped`**, then **Save Changes**. Without this Slack sends the bot nothing, and tagging it does nothing. `message.im` is what delivers 1:1 DMs. No Request URL is needed in Socket Mode.
+5. **App Home** → turn **Messages Tab** on (and leave it writable) so people can DM the bot. **Agents & AI Apps** should be on as well — that is also what shows the working status and Stop button in threads.
+6. **Interactivity & Shortcuts** → turn **Interactivity** on. Socket Mode delivers CreateSession Approve/Reject and AskUserQuestions buttons.
+7. **Install App → Reinstall to Workspace** (Slack shows a banner after you change scopes or events), and copy the **Bot User OAuth Token** again if it changed.
    While the agent works, Slack shows its native animated status under the thread: "Baguette is cooking… 🥖". That needs `assistant:write` (step 3) and **Agents & AI Apps** switched on in the app's settings. With the `agent_session_stopped` event from step 4 it also gets a **Stop button**; clicking it stops the session like Stop in the Baguette UI (owner only).
    `users:read` is required for the session's Details tab and the bot to show real Slack usernames; without it they appear as raw ids like `U0EXAMPLE1` (the server logs `Slack user lookup failed … missing_scope`). If your app was installed before you added the scope, add it under **OAuth & Permissions** and reinstall — Slack only applies new scopes on reinstall.
-7. Give Baguette the two tokens, either in **Settings → Integrations → Add Slack app** (name, app-level token, bot token — or use the **Create Slack App** manifest button there), or in `.env`:
+8. Give Baguette the two tokens, either in **Settings → Integrations → Add Slack app** (name, app-level token, bot token — or use the **Create Slack App** manifest button there), or in `.env`:
    ```
    SLACK_BOT_TOKEN=xoxb-…
    SLACK_APP_TOKEN=xapp-…
    ```
-8. In Slack, invite the bot to a channel (`/invite @<your app name>`) and tag it: `@<your app name> fix the flaky login test`. The first time, it replies privately with a link: log in to Baguette, confirm that the Slack account is yours, then tag it again. Without a default builder model (Settings → Agent) the Slack global session falls back to Haiku or Composer.
+9. In Slack, invite the bot to a channel (`/invite @<your app name>`) and tag it: `@<your app name> fix the flaky login test`. Or open a **direct message** with the app (from Apps, or Agents & AI Apps) and write to it without tagging. The first time, it replies privately with a link: log in to Baguette, confirm that the Slack account is yours, then message it again. Without a default builder model (Settings → Agent) the Slack global session falls back to Haiku or Composer.
 
 Say which repository you mean in plain words; it asks when it is unclear. You can limit an app to chosen repositories under **Settings → Integrations**.
 
-The **Stop** button under the working status interrupts the Slack global session. Messages from Slack show up in the session chat as "Slack (name)". Attach json, txt, csv, svg, images… to a message and the agent gets them. Slack is visible to the whole company, so the bot never posts secrets or anything sensitive there — it points you to the session chat or pull request instead.
+The **Stop** button under the working status interrupts the Slack global session. Messages from Slack show up in the session chat as "Slack (name)". Attach json, txt, csv, svg, images… to a message and the agent gets them. Slack channels are visible to the whole company (and DMs can still be exported), so the bot never posts secrets or anything sensitive there — it points you to the session chat or pull request instead.
 
 See **[docs/slack.md](docs/slack.md)** for scope details.
 

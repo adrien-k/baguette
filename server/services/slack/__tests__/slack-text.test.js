@@ -2,7 +2,23 @@
  * Pure Slack text helpers.
  */
 import { describe, expect, it } from 'vitest';
-import { extractAssistantText, stripBotMention, toSlackMrkdwn } from '../slack-text.js';
+import {
+  extractAssistantText,
+  isSlackDirectMessage,
+  stripBotMention,
+  toSlackMrkdwn,
+} from '../slack-text.js';
+
+describe('isSlackDirectMessage', () => {
+  it('is true for 1:1 DMs, not channels or group DMs', () => {
+    expect(isSlackDirectMessage({ channel_type: 'im', channel: 'D1' })).toBe(true);
+    expect(isSlackDirectMessage({ channel: 'D1' })).toBe(true);
+    expect(isSlackDirectMessage({ channel_type: 'channel', channel: 'C1' })).toBe(false);
+    expect(isSlackDirectMessage({ channel_type: 'mpim', channel: 'G1' })).toBe(false);
+    expect(isSlackDirectMessage({ channel: 'C1' })).toBe(false);
+    expect(isSlackDirectMessage({})).toBe(false);
+  });
+});
 
 describe('stripBotMention', () => {
   it('removes the bot mention only', () => {

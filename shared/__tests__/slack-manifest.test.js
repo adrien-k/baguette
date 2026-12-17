@@ -20,6 +20,7 @@ describe('slack-manifest', () => {
     expect(yaml).toContain('socket_mode_enabled: true');
     expect(yaml).toContain('is_enabled: true');
     expect(yaml).toContain('assistant_view:');
+    expect(yaml).toContain('messages_tab_enabled: true');
     for (const scope of SLACK_REQUIRED_BOT_SCOPES) {
       expect(yaml).toContain(`- ${scope}`);
     }

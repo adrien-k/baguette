@@ -13,6 +13,7 @@ import { sessionRepoScope } from '../slack/slack-repo-scope.js';
 import {
   allowedSlackIds,
   ensureSlackThreadSession,
+  findLiveChannelSessions,
   findLiveThreadSessions,
   isSlackUserAllowed,
   servesSlackChannel,
@@ -122,6 +123,25 @@ describe('findLiveThreadSessions', () => {
   });
 });
 
+describe('findLiveChannelSessions', () => {
+  it('returns each live session in a channel once, newest first', async () => {
+    const { userId, appId } = await setup();
+    const older = await insertGlobalSession(db, userId, appId);
+    const newer = await insertGlobalSession(db, userId, appId);
+    await db('sessions').where({ id: older }).update({ updated_at: '2026-01-01T00:00:00.000Z' });
+    await db('sessions').where({ id: newer }).update({ updated_at: '2026-06-01T00:00:00.000Z' });
+    await insertThread(db, older, { channel_id: 'D1', thread_ts: '1.1' });
+    await insertThread(db, older, { channel_id: 'D1', thread_ts: '1.2' });
+    await insertThread(db, newer, { channel_id: 'D1', thread_ts: '2.2' });
+
+    expect((await findLiveChannelSessions(db, appId, 'D1')).map((s) => s.id)).toEqual([
+      newer,
+      older,
+    ]);
+    expect(await findLiveChannelSessions(db, appId, 'C1')).toEqual([]);
+  });
+});
+
 describe('ensureSlackThreadSession', () => {
   it('creates the thread’s global session through CreateSession, owned by the user and typed with the app', async () => {
     const { user, userId, slackApp, appId } = await setup();
@@ -182,6 +202,27 @@ describe('ensureSlackThreadSession', () => {
     expect(created).toBe(false);
     expect(session.id).toBe(existing);
     expect(calls).toHaveLength(0);
+  });
+
+  it('reuses the channel’s live session and binds the new thread when asked', async () => {
+    const { user, slackApp, userId, appId } = await setup();
+    const existing = await insertGlobalSession(db, userId, appId);
+    await insertThread(db, existing, { channel_id: 'D1', thread_ts: '1.1' });
+    const calls = stubCreateSession();
+    const { session, created } = await ensureSlackThreadSession(testApp(), {
+      slackApp,
+      user,
+      channelId: 'D1',
+      threadTs: '2.2',
+      prompt: 'later',
+      reuseChannel: true,
+    });
+    expect(created).toBe(false);
+    expect(session.id).toBe(existing);
+    expect(calls).toHaveLength(0);
+    expect((await findLiveThreadSessions(db, appId, 'D1', '2.2')).map((s) => s.id)).toEqual([
+      existing,
+    ]);
   });
 
   it('gives another thread of the same user its own global session', async () => {

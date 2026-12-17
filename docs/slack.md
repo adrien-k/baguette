@@ -1,6 +1,6 @@
 # Slack integration
 
-Baguette starts a Slack global session for every Slack thread you tag it in (it starts and follows sessions for you), and agents can post to Slack on your behalf.
+Baguette starts a Slack global session for every Slack thread you tag it in, and for every 1:1 DM with the bot (it starts and follows sessions for you), and agents can post to Slack on your behalf.
 The integration is configured under **Settings → Integrations → Slack**; each Slack app is stored
 as an `integrations` row (`type = slack`). Agents post through a
 `SlackPostMessage` tool on the built-in `baguette` MCP server.
@@ -10,15 +10,15 @@ added to Slack global session sessions.
 
 ## Talking to Baguette from Slack
 
-Every Slack thread you tag the bot in gets its own **Slack global session**: a
+Every Slack thread you tag the bot in — and every 1:1 DM with it — gets its own **Slack global session**: a
 [global session](sessions-and-agents.md) owned by you (a Baguette user who linked their Slack
-account), serving only that thread. Tag the bot
-(`@baguette fix the flaky login test`) and it answers right away. It never does the work itself —
+account), serving only that thread or DM. Tag the bot
+(`@baguette fix the flaky login test`) or message it privately and it answers right away. It never does the work itself —
 it starts a session for the task (`CreateSession` — Approve / Reject as Slack buttons in the
 thread; turn **Interactivity** on in the Slack app, Socket Mode delivers the clicks), tells you so, and stays free for your next message. When that session finishes or needs
 an answer, the Slack global session is woken up and reports back in the thread: what happened, the
-pull request link, who it needs something from. The first tag in a thread creates it (it is named
-after the request and listed under **Integrations**); after that the thread keeps talking to the
+pull request link, who it needs something from. The first tag in a thread (or first DM) creates it (it is named
+after the request and listed under **Integrations**); after that the thread or DM keeps talking to the
 same one. A thread has at most one, owned by
 whoever tagged first; someone else tagging in it is ignored unless the owner allowed them.
 
@@ -35,9 +35,11 @@ whoever tagged first; someone else tagging in it is ignored unless the owner all
   Baguette account (repos, GitHub token, agent defaults), so allow people you trust. Messages from
   allowed people are marked as such: it helps with the owner's work but never runs
   dangerous or destructive actions on their word.
-- **When it listens.** Only when tagged (`@baguette …`). Follow-ups in a thread the Slack global
-  session already serves are ignored unless they tag it again. Channel chatter, DMs, and messages
-  that only say the bot's name are ignored.
+- **When it listens.** In channels, only when tagged (`@baguette …`). Follow-ups in a thread the Slack global
+  session already serves are ignored unless they tag it again. Channel chatter and messages
+  that only say the bot's name are ignored. **Direct messages** do not need a tag: every message in
+  a 1:1 DM with the bot goes to that chat's session (needs `im:history`, `im:read`, the `message.im`
+  bot event, and **App Home → Messages Tab**). Group DMs are not treated as private chats.
 - **Which model.** It works without any model setup. The Slack global session and the sessions it
   starts use your default builder model (Settings → Agent) when you set one, otherwise the newest
   Haiku, else Composer, from your agent configurations. The "Agent-created sessions and subagents"
@@ -74,7 +76,7 @@ whoever tagged first; someone else tagging in it is ignored unless the owner all
 - **Attachments.** Files attached to a message reach the agent: text-like files (json, txt, csv,
   svg, md, logs, code…) inline (up to 20 KB each), everything else — images, PDFs, archives — saved
   to disk, outside any repo. Up to five files per message, 25 MB each. Needs `files:read`.
-- **Nothing sensitive in Slack.** Slack is visible to everyone in the company, so the Slack global session is
+- **Nothing sensitive in Slack.** Channel messages are visible to everyone in the company, and even a DM can be exported by workspace admins, so the Slack global session is
   told — as its most important rule — never to post secrets or anything sensitive: keys, tokens,
   passwords, `.env` or config contents, credentials, personal data, files or logs that might contain
   them. Even when asked to send such a file, it refuses and points to the session or pull request.

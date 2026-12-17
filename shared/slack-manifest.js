@@ -11,11 +11,13 @@ export const SLACK_REQUIRED_BOT_SCOPES = [
   'assistant:write',
   'channels:read',
   'groups:read',
+  'im:read',
   'channels:history',
   'groups:history',
+  'im:history',
 ];
 
-export const SLACK_RECOMMENDED_BOT_EVENTS = ['app_mention', 'agent_session_stopped'];
+export const SLACK_RECOMMENDED_BOT_EVENTS = ['app_mention', 'message.im', 'agent_session_stopped'];
 
 export const DEFAULT_SLACK_APP_NAME = 'baguette';
 
@@ -51,7 +53,7 @@ export function buildSlackManifestYaml(appName = DEFAULT_SLACK_APP_NAME) {
     'features:',
     '  app_home:',
     '    home_tab_enabled: false',
-    '    messages_tab_enabled: false',
+    '    messages_tab_enabled: true',
     '    messages_tab_read_only_enabled: false',
     '  bot_user:',
     `    display_name: "${safeName}"`,

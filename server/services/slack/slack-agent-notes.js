@@ -24,3 +24,9 @@ export const allowedPersonNote = (from, owner) =>
 export const SENSITIVE_REMINDER =
   'Reminder: everyone in the company can read this Slack channel. Never post secrets or anything ' +
   'sensitive here — check every reply first, and if in doubt point to the session chat instead.';
+
+/** Same rule for a 1:1 DM, where the channel is not company-wide. */
+export const SENSITIVE_REMINDER_DM =
+  'Reminder: this is a private direct message, but workspace admins can still export it. Never ' +
+  'post secrets or anything sensitive here — check every reply first, and if in doubt point to ' +
+  'the session chat instead.';
