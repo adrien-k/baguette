@@ -4,6 +4,7 @@ import { isGlobalSession } from '@baguette/shared/session-scope.js';
 import { sessionHasUnreadActivity } from '@baguette/shared/session-unread.js';
 import { useFilterRoutes } from '../hooks/useFilterRoutes.js';
 import CardRepoBadge from './CardRepoBadge.jsx';
+import SessionIdLabel from './SessionIdLabel.jsx';
 import CountChevronToggle from './CountChevronToggle.jsx';
 import ArchiveSession from './ArchiveSession.jsx';
 import StopSession, { isSessionStoppable } from './StopSession.jsx';
@@ -142,17 +143,18 @@ export default function MiniSessionEntry({
                 )}
                 {isReviewInProgress(s) && !isArchiving && <ReviewInProgressBadge compact />}
               </span>
-              {showRepo && (
-                <span className="mt-0.5 block truncate">
+              <span className="mt-0.5 flex items-center gap-1.5">
+                {showRepo && (
                   <CardRepoBadge
                     show
-                    className="text-[11px]"
+                    className="min-w-0 text-[11px]"
                     isGlobal={isGlobalSession(s)}
                     repoFullName={s.repo_full_name}
                     integrationId={s.integration_id}
                   />
-                </span>
-              )}
+                )}
+                <SessionIdLabel sessionId={s.id} />
+              </span>
             </Link>
             {agentTree.length > 0 && (
               <CountChevronToggle

@@ -7,6 +7,7 @@ import StopSession, { isSessionStoppable } from './StopSession.jsx';
 import { isGlobalSession } from '@baguette/shared/session-scope.js';
 import { useFilterRoutes } from '../hooks/useFilterRoutes.js';
 import CardRepoBadge from './CardRepoBadge.jsx';
+import SessionIdLabel from './SessionIdLabel.jsx';
 import SessionCardLayout from './SessionCardLayout.jsx';
 import SessionListIndicator, { SessionUnreadDot } from './SessionListIndicator.jsx';
 import ReviewInProgressBadge, { isReviewInProgress } from './ReviewInProgressBadge.jsx';
@@ -91,14 +92,17 @@ export default function SessionCard({ session, suppressRepoBadge = false }) {
       accentClassName={STATUS_ACCENT[session.status] ?? 'border-l-strong'}
       dimmed={isArchived || isArchiving}
       repo={
-        showRepoDetails && !suppressRepoBadge ? (
-          <CardRepoBadge
-            show
-            isGlobal={isGlobalSession(session)}
-            repoFullName={session.repo_full_name}
-            integrationId={session.integration_id}
-          />
-        ) : null
+        <span className="flex min-w-0 items-center gap-2">
+          {showRepoDetails && !suppressRepoBadge ? (
+            <CardRepoBadge
+              show
+              isGlobal={isGlobalSession(session)}
+              repoFullName={session.repo_full_name}
+              integrationId={session.integration_id}
+            />
+          ) : null}
+          <SessionIdLabel sessionId={session.id} />
+        </span>
       }
       indicator={<SessionListIndicator session={session} size="md" />}
       owner={!isOwner ? <ListOwnerLabel owner={session.owner} /> : null}

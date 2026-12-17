@@ -80,6 +80,7 @@ describe('MiniSessionEntry and MiniLoopEntry repo label visibility', () => {
     );
 
     expect(screen.getByText('acme/web')).toBeTruthy();
+    expect(screen.getByTestId('session-id-label').textContent).toBe('#42');
   });
 
   it('shows the repo label on MiniLoopEntry even when a single repo is selected', () => {
@@ -150,6 +151,7 @@ describe('MiniSessionEntry and MiniLoopEntry repo label visibility', () => {
 
     expect(screen.queryByTestId('session-integration-icon')).toBeNull();
     expect(screen.queryByText('Telegram Adrien')).toBeNull();
+    expect(screen.getByTestId('session-id-label').textContent).toBe('#99');
   });
 
   it('shows agent toggle on desktop for unselected sessions and expands/collapses on click', () => {
